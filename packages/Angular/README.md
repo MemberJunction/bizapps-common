@@ -91,18 +91,21 @@ Form Components (NgModule-declared, @RegisterClass)
 | `ContactMethodListComponent` | `<bizapps-contact-method-list>` | Full CRUD for contact methods (email, phone, social, etc.) with icon-coded types, copy-to-clipboard, and primary designation |
 | `RelationshipListComponent` | `<bizapps-relationship-list>` | Grouped relationship viewer organized by category (Employment, Personal, Business) with directional label logic and navigation events |
 
-### Dashboard Widgets
+### Dashboard & Shared Primitives Widgets
 
 | Component | Selector | Description |
 |---|---|---|
 | `DashboardFilterBarComponent` | `<bizapps-dashboard-filter-bar>` | Period dropdown (this/last/next quarter, this/last year, all time, custom range) and a multi-select company picker. Holds no data: the app supplies the companies, the selection, the period and the fiscal basis, and applies what the bar emits to its own reads. App-specific filters are projected between the tags |
+| `StatTileComponent` | `<bizapps-stat-tile>` | Standalone `OnPush` KPI tile composing `@memberjunction/ui-primitives-core/angular` (`<mj-stat-tile>`, `mjStatTileFooter`) with strict em-dash (`—`) rendering for `null`/`undefined`, subscription-aware `Clickable` precedence, and optional trend/delta/unit/badge passthrough |
+| `StatRowComponent` | `<bizapps-stat-row>` | Standalone `OnPush` responsive stat-tile grid composing `<mj-surface>`, `<mj-badge>`, and `<mj-icon>` for muted partial-data status reporting |
+| `RelatedChipsComponent` | `<bizapps-related-chips>` | Standalone `OnPush` related-record chip row composing `<mj-surface>`, `<mj-badge>`, and `<mj-icon>` with `[mjRecordLink]` preview/navigation, batched `RunViews` resolution, and generation-safe cancellation |
 
 ### Atomic Widgets — Hybrid Activity & Linked MJ Docs
 
 | Component | Selector | Description |
 |---|---|---|
 | `ActivityComposerComponent` | `<bizapps-activity-composer>` | Standalone `OnPush` `<2s` quick-capture composer for Note, Call, Meeting, and Email activities preserving `ArtifactID = null` by default (zero auto-created Artifacts) with a collapsed opt-in MJ Doc picker |
-| `ActivityArtifactBadgeComponent` | `<bizapps-activity-artifact-badge>` | Standalone `OnPush` clickable MJ Doc badge hydrated via batched `LoadActivityArtifactsByIDs` (`RunViews`, `ResultType: 'simple'`, `CacheLocal: false`, zero-call short-circuit) with graceful unavailable fallback state and `NavigationService` navigation |
+| `ActivityArtifactBadgeComponent` | `<bizapps-activity-artifact-badge>` | Standalone `OnPush` clickable MJ Doc badge composing `<mj-surface>`, `<mj-badge>`, and `<mj-icon>` hydrated via batched `LoadActivityArtifactsByIDs` (`RunViews`, `ResultType: 'simple'`, `CacheLocal: false`, zero-call short-circuit) with graceful unavailable fallback state and `OpenDoc`/`UnlinkDoc` outputs |
 | `ActivityArtifactSectionComponent` | `<bizapps-activity-artifact-section>` | Standalone `OnPush` opt-in MJ Doc link, atomic expand (`TransactionGroup` / compensating rollback), and safe unlink (preserving `Description`/`Details`) section embedded in Activity forms and drawers |
 
 ### Composed Detail Views

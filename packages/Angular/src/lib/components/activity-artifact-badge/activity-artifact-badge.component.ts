@@ -1,10 +1,18 @@
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import {
+    MJBadgeComponent,
+    MJBadgeIconDirective,
+    MJIconComponent,
+    MJSurfaceComponent,
+} from '@memberjunction/ui-primitives-core/angular';
 import type { ActivityArtifactBadgeState } from '../../data/activity-artifact';
 
 /**
  * Compact linked MJ Doc (`MJ: Artifacts`) badge rendered on Activity timeline cards,
  * detail drawers, and form panels when `Activity.ArtifactID` is non-null.
+ * Composes `@memberjunction/ui-primitives-core/angular` (`<mj-surface>`, `<mj-badge>`,
+ * `<mj-icon>`) while preserving all existing inputs, outputs, and semantic `--mj-*` tokens.
  *
  * - Resolved state: displays the hydrated Artifact name + optional type label and opens via click.
  * - Unavailable state: degrades gracefully when the Artifact is restricted or deleted (zero console errors).
@@ -13,22 +21,36 @@ import type { ActivityArtifactBadgeState } from '../../data/activity-artifact';
 @Component({
     selector: 'bizapps-activity-artifact-badge',
     standalone: true,
-    imports: [CommonModule],
+    imports: [
+        CommonModule,
+        MJSurfaceComponent,
+        MJBadgeComponent,
+        MJBadgeIconDirective,
+        MJIconComponent,
+    ],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
         @if (Badge.Status === 'resolved') {
-            <span class="mja-doc-badge-wrap">
+            <mj-surface [class.mja-doc-badge-wrap]="true" Level="sunken" Padding="none" Radius="none">
                 <button
                     type="button"
-                    class="mja-doc-badge mja-doc-badge--resolved"
+                    class="mja-doc-badge-trigger"
                     [title]="'Open linked MJ Doc: ' + Badge.Name"
                     (click)="OnOpen($event)">
-                    <i class="fa-solid fa-file-lines" aria-hidden="true"></i>
-                    <span class="mja-doc-badge__label">{{ Badge.Name }}</span>
-                    @if (Badge.TypeLabel) {
-                        <span class="mja-doc-badge__type">{{ Badge.TypeLabel }}</span>
-                    }
-                    <i class="fa-solid fa-arrow-up-right-from-square mja-doc-badge__ext" aria-hidden="true"></i>
+                    <mj-badge
+                        [class.mja-doc-badge]="true"
+                        [class.mja-doc-badge--resolved]="true"
+                        Tone="info"
+                        Variant="subtle"
+                        Size="xs"
+                        [Pill]="true">
+                        <i mjBadgeIcon class="fa-solid fa-file-lines" aria-hidden="true"></i>
+                        <span class="mja-doc-badge__label">{{ Badge.Name }}</span>
+                        @if (Badge.TypeLabel) {
+                            <span class="mja-doc-badge__type">{{ Badge.TypeLabel }}</span>
+                        }
+                        <i class="fa-solid fa-arrow-up-right-from-square mja-doc-badge__ext" aria-hidden="true"></i>
+                    </mj-badge>
                 </button>
                 @if (AllowUnlink) {
                     <button
@@ -40,15 +62,20 @@ import type { ActivityArtifactBadgeState } from '../../data/activity-artifact';
                         <i class="fa-solid fa-link-slash" aria-hidden="true"></i>
                     </button>
                 }
-            </span>
+            </mj-surface>
         } @else if (Badge.Status === 'unavailable') {
-            <span class="mja-doc-badge-wrap">
-                <span
-                    class="mja-doc-badge mja-doc-badge--unavailable"
+            <mj-surface [class.mja-doc-badge-wrap]="true" Level="sunken" Padding="none" Radius="none">
+                <mj-badge
+                    [class.mja-doc-badge]="true"
+                    [class.mja-doc-badge--unavailable]="true"
+                    Tone="warning"
+                    Variant="subtle"
+                    Size="xs"
+                    [Pill]="true"
                     title="Linked MJ Doc is unavailable or you lack permission to view it">
-                    <i class="fa-solid fa-file-circle-question" aria-hidden="true"></i>
+                    <mj-icon mjBadgeIcon Name="alert-triangle" Size="xs" Tone="warning" [Decorative]="true" />
                     <span class="mja-doc-badge__label">{{ Badge.FallbackLabel }}</span>
-                </span>
+                </mj-badge>
                 @if (AllowUnlink) {
                     <button
                         type="button"
@@ -59,7 +86,7 @@ import type { ActivityArtifactBadgeState } from '../../data/activity-artifact';
                         <i class="fa-solid fa-link-slash" aria-hidden="true"></i>
                     </button>
                 }
-            </span>
+            </mj-surface>
         }
     `,
     styles: [`
@@ -68,41 +95,67 @@ import type { ActivityArtifactBadgeState } from '../../data/activity-artifact';
             align-items: center;
         }
 
-        .mja-doc-badge-wrap {
+        .mja-doc-badge-wrap.mj-surface {
             display: inline-flex;
+            flex-direction: row;
             align-items: center;
-            gap: 4px;
+            gap: var(--mj-space-1);
             max-width: 100%;
+            padding: 0;
+            border: none;
+            background: transparent;
+            box-shadow: var(--mj-shadow-none);
         }
 
-        .mja-doc-badge {
+        .mja-doc-badge-trigger {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
-            padding: 3px 9px;
-            border-radius: var(--mj-radius-full, 9999px);
-            font-size: 11px;
-            font-weight: 600;
+            max-width: 100%;
+            padding: 0;
+            margin: 0;
+            border: none;
+            background: transparent;
+            font: inherit;
+            cursor: pointer;
+        }
+
+        .mja-doc-badge.mj-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: var(--mj-space-1-5);
+            padding: var(--mj-space-0-5) var(--mj-space-2);
+            border-radius: var(--mj-radius-full);
+            font-size: var(--mj-text-xs);
+            font-weight: var(--mj-font-semibold);
             line-height: 1.3;
             max-width: 280px;
             border: 1px solid var(--mj-border-default);
-            transition: background 0.15s ease, border-color 0.15s ease;
+            transition: var(--mj-transition-colors);
         }
 
-        .mja-doc-badge--resolved {
+        .mja-doc-badge--resolved.mj-badge {
             background: var(--mj-status-info-bg);
             color: var(--mj-status-info-text);
             border-color: var(--mj-status-info-border, var(--mj-border-default));
             cursor: pointer;
         }
 
-        .mja-doc-badge--resolved:hover {
+        .mja-doc-badge-trigger:hover .mja-doc-badge--resolved.mj-badge {
             background: color-mix(in srgb, var(--mj-brand-primary) 16%, var(--mj-bg-surface));
             border-color: var(--mj-brand-primary);
             color: var(--mj-brand-primary);
         }
 
-        .mja-doc-badge--unavailable {
+        .mja-doc-badge-trigger:focus-visible {
+            outline: none;
+        }
+
+        .mja-doc-badge-trigger:focus-visible .mja-doc-badge--resolved.mj-badge {
+            outline: 2px solid var(--mj-border-focus, var(--mj-brand-primary));
+            outline-offset: 2px;
+        }
+
+        .mja-doc-badge--unavailable.mj-badge {
             background: var(--mj-status-warning-bg);
             color: var(--mj-status-warning-text);
             border-color: var(--mj-status-warning-border, var(--mj-border-default));
@@ -116,17 +169,17 @@ import type { ActivityArtifactBadgeState } from '../../data/activity-artifact';
         }
 
         .mja-doc-badge__type {
-            padding: 1px 5px;
-            border-radius: var(--mj-radius-sm, 4px);
+            padding: 1px var(--mj-space-1);
+            border-radius: var(--mj-radius-sm);
             background: var(--mj-bg-surface);
             color: var(--mj-text-secondary);
-            font-size: 10px;
-            font-weight: 500;
+            font-size: var(--mj-text-xs);
+            font-weight: var(--mj-font-medium);
             flex-shrink: 0;
         }
 
         .mja-doc-badge__ext {
-            font-size: 9px;
+            font-size: var(--mj-text-xs);
             opacity: 0.75;
             flex-shrink: 0;
         }
@@ -137,14 +190,14 @@ import type { ActivityArtifactBadgeState } from '../../data/activity-artifact';
             justify-content: center;
             width: 22px;
             height: 22px;
-            border-radius: var(--mj-radius-full, 9999px);
+            border-radius: var(--mj-radius-full);
             border: 1px solid var(--mj-border-default);
             background: var(--mj-bg-surface);
             color: var(--mj-text-muted);
-            font-size: 10px;
+            font-size: var(--mj-text-xs);
             cursor: pointer;
             padding: 0;
-            transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+            transition: var(--mj-transition-colors);
         }
 
         .mja-doc-badge__unlink:hover {
