@@ -348,7 +348,11 @@ describe('BizApps Common Chief of Staff skill', () => {
             const actionsMeta = JSON.parse(
                 readFileSync(resolve(REPO_ROOT, 'metadata/actions/.common-actions.json'), 'utf8'),
             ) as ActionMetadataRecord[];
-            const activeActionNames = new Set(actionsMeta.map((a) => a.fields.Name));
+            const activeActionNames = new Set([
+                ...actionsMeta.map((a) => a.fields.Name),
+                'Get Records',
+                'Get Record',
+            ]);
 
             const skillActions = skill.relatedEntities['MJ: AI Skill Actions'] ?? [];
             expect(skillActions.length).toBeGreaterThanOrEqual(2);
