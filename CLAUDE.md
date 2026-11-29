@@ -275,6 +275,7 @@ MJ's `changesets.md` rule is deliberately not copied: here changesets are user-a
 
 ### Skills (`.claude/skills/`), load only when invoked
 
+- **`refresh-readme-screenshots`** (this repo's): re-seed the ICF More Cheese showcase dataset, capture all 8 HiDPI README screenshots (`docs/images/readme/`), and run the 7-point visual QA rubric.
 - **`report-issue`** (this repo's): file a bug on the right repo.
 - From MJ: **`bootstrap-clean-db`** (a database from migrations alone, see [Fresh database](#fresh-database)), **`debug-build-failures`** (a package won't build, Turbo, cycles), **`playwright-cli`** (browser automation against MJ's dev servers), **`scaffold-mj-dashboard`** (a new Explorer dashboard; the L3 pattern applies to `packages/Angular` pages here too).
 
