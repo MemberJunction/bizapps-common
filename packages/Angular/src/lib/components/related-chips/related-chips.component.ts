@@ -12,6 +12,12 @@ import {
 import { Metadata, RunView, type IMetadataProvider } from '@memberjunction/core';
 import { BaseFormsModule, type FormNavigationEvent } from '@memberjunction/ng-base-forms';
 import {
+    MJBadgeComponent,
+    MJBadgeIconDirective,
+    MJIconComponent,
+    MJSurfaceComponent,
+} from '@memberjunction/ui-primitives-core/angular';
+import {
     RelatedChipNavigation,
     ResolveRelatedChips,
     type BizAppsRelatedLink,
@@ -20,12 +26,9 @@ import {
 
 /**
  * `bizapps-related-chips` — the row of links from a record to the records linked to it.
- *
- * THE SHARED BIZAPPS "RELATED" ROW. A tester walking Deal → Order → Contract found no consistent way
- * to get from one record to the next: the Contract header linked its source Deal, the Deal form
- * buried its Order in a panel, the Order form pointed at nothing, and where a link did exist it
- * sometimes rendered a GUID. Each app had solved a slice of it differently. This is the one they
- * collapse into.
+ * Composes `@memberjunction/ui-primitives-core/angular` (`<mj-surface>`, `<mj-badge>`,
+ * `<mj-icon>`) while preserving `[mjRecordLink]` preview/navigation integration and the
+ * `Navigate` output contract.
  *
  * ## What a caller supplies, and what this owns
  *
@@ -54,23 +57,28 @@ import {
  *     [Provider]="FormComponent?.ProviderToUse ?? null"
  *     (Navigate)="FormComponent.OnFormNavigate($event)" />
  * ```
- *
- * ```typescript
- * public RelatedLinks: BizAppsRelatedLink[] = [
- *     { Key: 'order', EntityName: 'MJ_BizApps_Orders: Order Headers', RecordID: deal.OrderID, Label: 'Order' },
- *     { Key: 'contract', EntityName: 'MJ_BizApps_Contracts: Contracts', RecordID: deal.ContractID, Label: 'Contract' },
- * ];
- * ```
  */
 @Component({
     selector: 'bizapps-related-chips',
     standalone: true,
-    imports: [BaseFormsModule],
+    imports: [
+        BaseFormsModule,
+        MJSurfaceComponent,
+        MJBadgeComponent,
+        MJBadgeIconDirective,
+        MJIconComponent,
+    ],
     encapsulation: ViewEncapsulation.None,
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
         @if (Chips.length > 0) {
-            <div class="bizapps-related" role="group" aria-label="Related records">
+            <mj-surface
+                [class.bizapps-related]="true"
+                Level="sunken"
+                Padding="none"
+                Radius="none"
+                role="group"
+                aria-label="Related records">
                 @for (chip of Chips; track chip.Key) {
                     <button
                         type="button"
@@ -84,35 +92,56 @@ import {
                         (Navigate)="Navigate.emit($event)"
                         [attr.aria-label]="chip.AriaLabel"
                         (click)="Open(chip, $event)">
-                        @if (chip.Icon) {
-                            <i [class]="chip.Icon" aria-hidden="true"></i>
-                        }
-                        <span class="bizapps-related__label">{{ chip.Label }}</span>
-                        <span class="bizapps-related__name">{{ chip.Name || 'Open' }}</span>
+                        <mj-badge
+                            [class.bizapps-related__badge]="true"
+                            Tone="neutral"
+                            Variant="outline"
+                            Size="sm"
+                            [Pill]="true">
+                            @if (chip.Icon) {
+                                @if (IsFaIcon(chip.Icon)) {
+                                    <i mjBadgeIcon [class]="chip.Icon" aria-hidden="true"></i>
+                                } @else {
+                                    <mj-icon mjBadgeIcon [Name]="chip.Icon" Size="xs" [Decorative]="true" />
+                                }
+                            }
+                            <span class="bizapps-related__label">{{ chip.Label }}</span>
+                            <span class="bizapps-related__name">{{ chip.Name || 'Open' }}</span>
+                        </mj-badge>
                     </button>
                 }
-            </div>
+            </mj-surface>
         }
     `,
     styles: [
         `
-            /* Styles are the component's own and use design tokens only, under a class prefix of
-               their own: the app kits (orders-kit, contracts-kit) are global under
-               ViewEncapsulation.None, and .mj-chip / .mjc-chip / .mjo-* / .biz-hero__chip are all
-               already taken by unrelated things. A row that borrowed one of those would render
-               differently in each app, which is the failure this component exists to end. */
-            .bizapps-related {
+            .bizapps-related.mj-surface {
                 display: flex;
+                flex-direction: row;
                 flex-wrap: wrap;
                 align-items: center;
                 gap: var(--mj-space-2);
+                padding: 0;
+                background: transparent;
+                border: none;
+                box-shadow: var(--mj-shadow-none);
             }
             .bizapps-related__chip {
                 display: inline-flex;
                 align-items: center;
-                gap: var(--mj-space-1-5);
                 max-width: 100%;
                 margin: 0;
+                padding: 0;
+                font-family: inherit;
+                background: transparent;
+                border: none;
+                cursor: pointer;
+            }
+            .bizapps-related__badge.mj-badge {
+                display: inline-flex;
+                align-items: center;
+                gap: var(--mj-space-1-5);
+                max-width: 100%;
                 padding: var(--mj-space-1) var(--mj-space-3);
                 font-family: inherit;
                 font-size: var(--mj-text-xs);
@@ -121,14 +150,16 @@ import {
                 background: var(--mj-bg-surface-card);
                 border: 1px solid var(--mj-border-default);
                 border-radius: var(--mj-radius-full);
-                cursor: pointer;
                 transition: var(--mj-transition-colors);
             }
-            .bizapps-related__chip:hover {
+            .bizapps-related__chip:hover .bizapps-related__badge.mj-badge {
                 background: var(--mj-bg-surface-hover);
                 border-color: var(--mj-brand-primary);
             }
             .bizapps-related__chip:focus-visible {
+                outline: none;
+            }
+            .bizapps-related__chip:focus-visible .bizapps-related__badge.mj-badge {
                 outline: var(--mj-ring-width) solid var(--mj-focus-ring-color);
                 outline-offset: var(--mj-ring-offset);
             }
@@ -178,10 +209,6 @@ export class RelatedChipsComponent implements OnDestroy {
 
     /**
      * The relationships to offer, in the order they should read.
-     *
-     * A setter rather than `ngOnChanges`, per MJ's rule: the input's own setter is the one place that
-     * knows the value changed. Assign a NEW array to trigger a re-resolve; mutating the existing one
-     * in place will not, which is the same contract every other data-driven MJ input has.
      */
     @Input()
     public set Links(value: BizAppsRelatedLink[] | null | undefined) {
@@ -194,18 +221,6 @@ export class RelatedChipsComponent implements OnDestroy {
 
     /**
      * Metadata provider to read through. Falls back to the ambient one when not supplied.
-     *
-     * A form panel should pass `FormComponent.ProviderToUse`, so the chips read from the same place
-     * the record they describe came from. In a host with more than one provider the fallback reads
-     * the wrong database and the failure is a wrong ANSWER rather than an error, which is why this
-     * is worth passing even when there is only one today.
-     *
-     * A SETTER, and re-resolving, for the same reason. Angular assigns bound inputs in template
-     * order, and the usage above binds `[Links]` first — so a plain field would be read as `null` by
-     * the resolve the `Links` setter kicks off, silently reading the ambient provider, and would
-     * never be re-read once the real one arrived. `FormComponent?.ProviderToUse` starting out `null`
-     * and resolving a tick later has the same shape. Both resolve against the wrong database, and a
-     * wrong database here is a wrong answer rather than an error.
      */
     @Input()
     public set Provider(value: IMetadataProvider | null | undefined) {
@@ -218,16 +233,21 @@ export class RelatedChipsComponent implements OnDestroy {
 
     /**
      * Emitted when a chip is clicked, with `OpenInNewTab` set for ctrl/cmd-click.
-     *
-     * Wire it to the host form's `OnFormNavigate`. Nothing happens if it is left unbound — which is
-     * why the chip is drawn as a real `<button>` only because a click always has somewhere to go in
-     * practice; a host that binds nothing gets a row that looks live and is not.
      */
     @Output() public Navigate = new EventEmitter<FormNavigationEvent>();
 
     /** The provider actually used — the one passed in, or the ambient one. */
     public get ProviderToUse(): IMetadataProvider {
         return this.provider ?? Metadata.Provider;
+    }
+
+    /** True when the chip icon string specifies Font Awesome classes rather than an `<mj-icon>` slug. */
+    public IsFaIcon(icon: string | null | undefined): boolean {
+        const trimmed = icon?.trim() ?? '';
+        if (!trimmed) {
+            return false;
+        }
+        return trimmed.split(/\s+/).some((token) => token.startsWith('fa-'));
     }
 
     public Open(chip: ResolvedRelatedChip, event: MouseEvent): void {
@@ -239,19 +259,6 @@ export class RelatedChipsComponent implements OnDestroy {
         this.destroyed = true;
     }
 
-    /**
-     * Drop what is on screen and queue a fresh resolve for the next microtask.
-     *
-     * CLEARED FIRST because the chips on screen describe the record we just left. A form container
-     * reuses this instance across records, so a header moving from Deal A to Deal B that kept A's
-     * chips for the length of the reads would offer a click that navigates to A's related record —
-     * a wrong destination, not a slow one.
-     *
-     * QUEUED because every input that feeds a resolve is assigned in the same change-detection pass,
-     * one after another. Resolving inside the setter would read a half-applied set of inputs, and
-     * would read twice. The microtask runs once both have landed; the generation it was queued under
-     * makes each superseded one drop itself.
-     */
     private scheduleResolve(): void {
         const generation = ++this.generation;
         this.Chips = [];
@@ -263,13 +270,6 @@ export class RelatedChipsComponent implements OnDestroy {
         });
     }
 
-    /**
-     * Resolve every link concurrently, then publish the survivors in the caller's order.
-     *
-     * Published in one assignment rather than chip by chip: a row that grows an item at a time
-     * reflows the header under the reader, and the links are few enough that the slowest read is the
-     * whole wait either way.
-     */
     private async resolve(generation: number): Promise<void> {
         const links = this.links;
         if (links.length === 0) {
