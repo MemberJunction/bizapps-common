@@ -22,14 +22,14 @@ const COMPONENT_PATH = resolve(HERE, 'activity-artifact-badge.component.ts');
 interface AngularComponentMetadata {
     selectors?: string[][];
     standalone?: boolean;
-    dependencies?: Array<unknown> | (() => Array<unknown>);
+    dependencies?: Array<object> | (() => Array<object>);
 }
 
 interface ComponentWithAngularDef {
     ɵcmp?: AngularComponentMetadata;
 }
 
-function resolveComponentDependencies(cmp: AngularComponentMetadata | undefined): Array<unknown> {
+function resolveComponentDependencies(cmp: AngularComponentMetadata | undefined): Array<object> {
     if (!cmp?.dependencies) {
         return [];
     }
