@@ -29,17 +29,17 @@ describe('BaseFormPanel ClassFactory registrations for Common panels', () => {
         { cls: PersonHeaderPanel, key: 'form-panel:People:header', slot: 'before-fields', sortKey: 100 },
         { cls: ActivityContentPanel, key: 'form-panel:Activities:content', slot: 'after-fields', sortKey: 150 },
         { cls: ActivityLinksPanel, key: 'form-panel:Activities:links', slot: 'after-fields', sortKey: 80 },
-        { cls: ActivityFilesPanel, key: 'form-panel:Activities:files', slot: 'after-fields', sortKey: 70 },
-        { cls: OrganizationStaffPanel, key: 'form-panel:Organizations:staff', slot: 'after-fields', sortKey: 80 },
     ] as const;
 
-    const interactiveUnmodifiedPanels = [
+    const unmodifiedPanels = [
+        { cls: ActivityFilesPanel, key: 'form-panel:Activities:files' },
         { cls: ActivityHierarchyPanel, key: 'form-panel:Activities:hierarchy' },
         { cls: ActivityTypeHierarchyPanel, key: 'form-panel:ActivityTypes:hierarchy' },
         { cls: OrganizationHierarchyPanel, key: 'form-panel:Organizations:related:Organizations' },
         { cls: OrganizationAddressesPanel, key: 'form-panel:Organizations:addresses' },
         { cls: OrganizationContactMethodsPanel, key: 'form-panel:Organizations:related:ContactMethods' },
         { cls: OrganizationRelationshipsPanel, key: 'form-panel:Organizations:relationships' },
+        { cls: OrganizationStaffPanel, key: 'form-panel:Organizations:staff' },
         { cls: CompanySenderIdentitiesPanel, key: 'form-panel:Companies:sender-identities' },
         { cls: PersonAddressesPanel, key: 'form-panel:People:addresses' },
         { cls: PersonContactMethodsPanel, key: 'form-panel:People:related:ContactMethods' },
@@ -47,7 +47,7 @@ describe('BaseFormPanel ClassFactory registrations for Common panels', () => {
         { cls: PersonRelationshipsPanel, key: 'form-panel:People:relationships' },
     ] as const;
 
-    it('resolves all 7 migrated read-only BaseFormPanel subclasses with exact slot and sortKey metadata', () => {
+    it('resolves all 5 migrated read-only BaseFormPanel subclasses with exact slot and sortKey metadata', () => {
         const regs = MJGlobal.Instance.ClassFactory.GetAllRegistrations(BaseFormPanel);
         expect(migratedReadOnlyPanels.length).toBeLessThanOrEqual(8);
 
@@ -61,9 +61,9 @@ describe('BaseFormPanel ClassFactory registrations for Common panels', () => {
         }
     });
 
-    it('retains all 11 unmodified interactive BaseFormPanel registrations', () => {
+    it('retains all 13 unmodified BaseFormPanel registrations', () => {
         const regs = MJGlobal.Instance.ClassFactory.GetAllRegistrations(BaseFormPanel);
-        for (const expected of interactiveUnmodifiedPanels) {
+        for (const expected of unmodifiedPanels) {
             const match = regs.find((r) => r.SubClass === expected.cls);
             expect(match, `Missing registration for ${expected.cls.name}`).toBeDefined();
             expect(match?.Key).toBe(expected.key);

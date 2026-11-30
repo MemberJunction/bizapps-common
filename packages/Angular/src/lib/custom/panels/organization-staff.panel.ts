@@ -1,18 +1,8 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { CompositeKey, LogError, Metadata } from '@memberjunction/core';
+import { CompositeKey, Metadata } from '@memberjunction/core';
 import { RegisterClassEx } from '@memberjunction/global';
 import { BaseFormPanel, BaseFormsModule } from '@memberjunction/ng-base-forms';
-import { LinkDirectivesModule } from '@memberjunction/ng-link-directives';
-import {
-    MJBadgeComponent,
-    MJIconComponent,
-    MJRowComponent,
-    MJRowContentDirective,
-    MJRowLeadingDirective,
-    MJSurfaceComponent,
-} from '@memberjunction/ui-primitives-core/angular';
-import type { PrimitiveTone } from '@memberjunction/ui-primitives-core/core';
 import type { mjBizAppsCommonOrganizationEntity } from '@mj-biz-apps/common-entities';
 import { StatTileComponent } from '../../components/stat-tile/stat-tile.component';
 import { StatRowComponent } from '../../components/stat-tile/stat-row.component';
@@ -53,130 +43,79 @@ interface StaffTableColumn {
 @Component({
     selector: 'bizapps-organization-staff-panel',
     standalone: true,
-    imports: [
-        CommonModule,
-        BaseFormsModule,
-        LinkDirectivesModule,
-        MJSurfaceComponent,
-        MJRowComponent,
-        MJRowLeadingDirective,
-        MJRowContentDirective,
-        MJIconComponent,
-        MJBadgeComponent,
-        StatTileComponent,
-        StatRowComponent,
-    ],
+    imports: [CommonModule, BaseFormsModule, StatTileComponent, StatRowComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
-        <mj-surface Level="bare" [Frameless]="true" Padding="none">
-            <mj-collapsible-panel
-                SectionKey="staff"
-                SectionName="Staff"
-                Icon="fa-solid fa-id-badge"
-                [Form]="FormComponent"
-                [FormContext]="FormContext"
-                [BadgeCount]="Staff.length"
-                [DefaultExpanded]="true">
-                @if (!Record || !HasCurrentUser) {
-                    <mj-row Density="sm" Tone="neutral">
-                        <span mjRowLeading aria-hidden="true">
-                            <mj-icon Name="info" Size="sm" Tone="neutral" [Decorative]="true" />
-                        </span>
-                        <span mjRowContent class="bizapps-staff-empty">Staff roster unavailable.</span>
-                    </mj-row>
-                } @else if (!Record.IsSaved) {
-                    <mj-row Density="sm" Tone="neutral">
-                        <span mjRowLeading aria-hidden="true">
-                            <mj-icon Name="info" Size="sm" Tone="neutral" [Decorative]="true" />
-                        </span>
-                        <span mjRowContent class="bizapps-staff-empty">Save the organization to see its staff.</span>
-                    </mj-row>
-                } @else if (IsLoading) {
-                    <mj-row Density="sm" Tone="neutral">
-                        <span mjRowLeading aria-hidden="true">
-                            <mj-icon Name="activity" Size="sm" Tone="info" [Decorative]="true" />
-                        </span>
-                        <span mjRowContent class="bizapps-staff-empty">Loading staff…</span>
-                    </mj-row>
-                } @else if (LoadError) {
-                    <mj-row Density="sm" Tone="error" role="status">
-                        <span mjRowLeading aria-hidden="true">
-                            <mj-icon Name="alert-triangle" Size="sm" Tone="error" [Decorative]="true" />
-                        </span>
-                        <span mjRowContent class="bizapps-staff-error">{{ LoadError }}</span>
-                    </mj-row>
-                } @else if (Staff.length === 0) {
-                    <mj-row Density="sm" Tone="neutral">
-                        <span mjRowLeading aria-hidden="true">
-                            <mj-icon Name="user" Size="sm" Tone="neutral" [Decorative]="true" />
-                        </span>
-                        <span mjRowContent class="bizapps-staff-empty">No active staff on file. Staff are people with an active Employee relationship to this organization.</span>
-                    </mj-row>
-                } @else {
-                    <bizapps-stat-row [Error]="ContributorError">
-                        @for (figure of Figures; track $index) {
-                            <bizapps-stat-tile
-                                [Label]="figure.Label"
-                                [Icon]="figure.Icon ?? null"
-                                [Value]="figure.Value"
-                                [Detail]="figure.Detail ?? null"
-                                [Tone]="figure.Tone ?? 'none'"
-                                [Clickable]="false" />
-                        }
-                    </bizapps-stat-row>
-                    <div class="bizapps-staff-table-wrap">
-                        <table class="bizapps-staff-table">
-                            <thead>
+        <mj-collapsible-panel
+            SectionKey="staff"
+            SectionName="Staff"
+            Icon="fa-solid fa-id-badge"
+            [Form]="FormComponent"
+            [FormContext]="FormContext"
+            [BadgeCount]="Staff.length"
+            [DefaultExpanded]="true">
+            @if (!Record.IsSaved) {
+                <p class="bizapps-staff-empty">Save the organization to see its staff.</p>
+            } @else if (IsLoading) {
+                <div class="bizapps-staff-empty">Loading staff…</div>
+            } @else if (LoadError) {
+                <p class="bizapps-staff-error" role="status">{{ LoadError }}</p>
+            } @else if (Staff.length === 0) {
+                <p class="bizapps-staff-empty">No active staff on file. Staff are people with an active Employee relationship to this organization.</p>
+            } @else {
+                <bizapps-stat-row [Error]="ContributorError">
+                    @for (figure of Figures; track $index) {
+                        <bizapps-stat-tile
+                            [Label]="figure.Label"
+                            [Icon]="figure.Icon ?? null"
+                            [Value]="figure.Value"
+                            [Detail]="figure.Detail ?? null"
+                            [Tone]="figure.Tone ?? 'none'"
+                            [Clickable]="false" />
+                    }
+                </bizapps-stat-row>
+                <div class="bizapps-staff-table-wrap">
+                    <table class="bizapps-staff-table">
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Title</th>
+                                <th>Since</th>
+                                @for (col of Columns; track col.Id) {
+                                    <th>{{ col.Header }}</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (member of Staff; track member.PersonID) {
                                 <tr>
-                                    <th>Name</th>
-                                    <th>Title</th>
-                                    <th>Since</th>
+                                    <td>
+                                        <button type="button" class="bizapps-staff-link"
+                                                mjRecordLink
+                                                [EntityName]="'MJ_BizApps_Common: People'"
+                                                [RecordID]="member.PersonID"
+                                                [DisplayName]="member.Name"
+                                                [HandleClick]="false"
+                                                (click)="OpenPerson(member)">{{ member.Name }}</button>
+                                    </td>
+                                    <td>{{ member.Title || '—' }}</td>
+                                    <td>{{ member.StartDate ? (member.StartDate | date: 'MMM y' : 'UTC') : '—' }}</td>
                                     @for (col of Columns; track col.Id) {
-                                        <th>{{ col.Header }}</th>
+                                        @let cell = CellFor(member, col);
+                                        <td [class]="'bizapps-staff-cell bizapps-staff-cell--' + (cell?.Tone ?? 'none')" [attr.title]="cell?.Title ?? null">{{ cell?.Text ?? '—' }}</td>
                                     }
                                 </tr>
-                            </thead>
-                            <tbody>
-                                @for (member of Staff; track member.PersonID) {
-                                    <tr>
-                                        <td>
-                                            <button type="button" class="bizapps-staff-link"
-                                                    mjRecordLink
-                                                    [EntityName]="'MJ_BizApps_Common: People'"
-                                                    [RecordID]="member.PersonID"
-                                                    [DisplayName]="member.Name"
-                                                    [HandleClick]="false"
-                                                    (click)="OpenPerson(member)">{{ member.Name }}</button>
-                                        </td>
-                                        <td>{{ member.Title || '—' }}</td>
-                                        <td>{{ member.StartDate ? (member.StartDate | date: 'MMM y' : 'UTC') : '—' }}</td>
-                                        @for (col of Columns; track col.Id) {
-                                            @let cell = CellFor(member, col);
-                                            <td [class]="'bizapps-staff-cell bizapps-staff-cell--' + (cell?.Tone ?? 'none')" [attr.title]="cell?.Title ?? null">
-                                                @if (cell && cell.Tone && cell.Text) {
-                                                    <mj-badge [Tone]="CellTone(cell.Tone)" Variant="subtle" Size="xs">
-                                                        {{ cell.Text }}
-                                                    </mj-badge>
-                                                } @else {
-                                                    {{ cell?.Text ?? '—' }}
-                                                }
-                                            </td>
-                                        }
-                                    </tr>
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                }
-            </mj-collapsible-panel>
-        </mj-surface>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </mj-collapsible-panel>
     `,
     styles: [`
         :host { display: block; width: 100%; }
-        :host > mj-surface,
-        :host > mj-surface > mj-collapsible-panel { width: 100%; }
-        .bizapps-staff-empty { color: var(--mj-text-muted); font-size: 13px; margin: 0; }
-        .bizapps-staff-error { color: var(--mj-status-error-text); font-size: 13px; margin: 0; }
+        .bizapps-staff-empty { color: var(--mj-text-muted); font-size: 13px; margin: 0; padding: 8px 0; }
+        .bizapps-staff-error { color: var(--mj-status-error-text); font-size: 13px; margin: 0; padding: 8px 0; }
         .bizapps-staff-table-wrap { margin-top: 12px; max-height: 420px; overflow: auto; border: 1px solid var(--mj-border-default); border-radius: var(--mj-radius-md, 8px); }
         .bizapps-staff-table { width: 100%; border-collapse: collapse; font-size: 13px; }
         .bizapps-staff-table th { position: sticky; top: 0; background: var(--mj-bg-surface-sunken, var(--mj-bg-surface)); color: var(--mj-text-secondary); font-weight: 600; text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--mj-border-default); white-space: nowrap; }
@@ -202,27 +141,9 @@ export class OrganizationStaffPanel extends BaseFormPanel<mjBizAppsCommonOrganiz
     public ContributorError: string | null = null;
     private results: StaffContributorResult[] = [];
 
-    public get HasCurrentUser(): boolean {
-        return Boolean(Metadata.Provider?.CurrentUser);
-    }
-
     public async ngOnInit(): Promise<void> {
-        if (this.Record?.IsSaved && this.HasCurrentUser) {
+        if (this.Record?.IsSaved) {
             await this.load();
-        }
-    }
-
-    /** Maps a contributed staff cell tone onto the semantic MJ UI Primitives tone axis. */
-    public CellTone(tone: StaffCell['Tone']): PrimitiveTone {
-        switch (tone) {
-            case 'success':
-                return 'success';
-            case 'warn':
-                return 'warning';
-            case 'error':
-                return 'error';
-            default:
-                return 'neutral';
         }
     }
 
@@ -241,15 +162,10 @@ export class OrganizationStaffPanel extends BaseFormPanel<mjBizAppsCommonOrganiz
     }
 
     private async load(): Promise<void> {
-        const provider = Metadata.Provider;
-        if (!this.Record?.ID || !provider?.CurrentUser) {
-            this.Staff = [];
-            this.cdr.markForCheck();
-            return;
-        }
         this.IsLoading = true;
         this.cdr.detectChanges();
         try {
+            const provider = Metadata.Provider;
             this.Staff = await LoadOrganizationStaff(this.Record.ID, provider);
             if (this.Staff.length > 0) {
                 const request = { OrganizationID: this.Record.ID, Staff: this.Staff, Provider: provider };
@@ -257,7 +173,6 @@ export class OrganizationStaffPanel extends BaseFormPanel<mjBizAppsCommonOrganiz
             }
             this.applyResults();
         } catch (e) {
-            LogError('OrganizationStaffPanel.load failed', undefined, e);
             this.LoadError = e instanceof Error ? e.message : 'Could not load the organization\'s staff.';
         } finally {
             this.IsLoading = false;
