@@ -163,6 +163,7 @@ export {
 // Directory dashboard + People / Organizations lists / Graph / Activities (Explorer Custom nav)
 import './lib/sections/common-sections.component';
 import { LoadCommonSectionResources } from './lib/sections/common-sections.component';
+import { LoadCommonPluggableWidgets } from './lib/widgets';
 export {
     LoadCommonSectionResources,
     CommonDirectoryResource,
@@ -171,6 +172,62 @@ export {
     CommonRelationshipGraphResource,
     CommonActivitiesResource
 } from './lib/sections/common-sections.component';
+export {
+    BaseCommonWidgetComponent,
+    BuildPeopleDirectoryExtraFilter,
+    BuildPeopleDirectorySummary,
+    BuildRecentActivitySummary,
+    COMMON_PEOPLE_DIRECTORY_SUPPORTED_SURFACES,
+    COMMON_PEOPLE_DIRECTORY_WIDGET_CLASS,
+    COMMON_PEOPLE_DIRECTORY_WIDGET_METADATA,
+    COMMON_RECENT_ACTIVITY_SUPPORTED_SURFACES,
+    COMMON_RECENT_ACTIVITY_WIDGET_CLASS,
+    COMMON_RECENT_ACTIVITY_WIDGET_METADATA,
+    COMMON_WIDGET_CATEGORY,
+    COMMON_WIDGET_SOURCE_APP,
+    CommonPeopleDirectoryWidgetComponent,
+    CommonRecentActivityWidgetComponent,
+    DEFAULT_PEOPLE_DIRECTORY_MAX_ITEMS,
+    DEFAULT_RECENT_ACTIVITY_MAX_ITEMS,
+    LoadCommonPeopleDirectoryWidget,
+    LoadCommonPluggableWidgets,
+    LoadCommonRecentActivityWidget,
+    MAX_PEOPLE_DIRECTORY_ITEMS_CAP,
+    MAX_RECENT_ACTIVITY_ITEMS_CAP,
+    PEOPLE_DIRECTORY_ORDER_BY,
+    PEOPLE_DIRECTORY_QUERY_FIELDS,
+    RECENT_ACTIVITY_QUERY_FIELDS,
+    type CommonPeopleDirectoryItem,
+    type CommonPeopleDirectorySummary,
+    type CommonPrimitiveIconName,
+    type CommonPrimitiveTone,
+    type CommonRecentActivityItem,
+    type CommonRecentActivitySummary,
+    type CommonWidgetDiscoveryMetadata,
+    type CommonWidgetHostContext,
+    type CommonWidgetHostProps,
+    type CommonWidgetInvokeActionRequest,
+    type CommonWidgetInvokeActionResult,
+    type CommonWidgetJsonObject,
+    type CommonWidgetJsonValue,
+    type CommonWidgetNotifyRequest,
+    type CommonWidgetOpenRecordRequest,
+    type CommonWidgetSettingsSchema,
+    type CommonWidgetSizeClass,
+    type CommonWidgetStandardSizeClass,
+    type CommonWidgetStandardSurface,
+    type CommonWidgetSurface,
+    type PeopleDirectoryComputationInput,
+    type PeopleDirectoryStatusFilter,
+    type PeopleDirectoryWidgetRow,
+    type RecentActivityComputationInput,
+    type RecentActivityEntityScope,
+    type RecentActivityRecordKind,
+    type RecentActivityRecordRow,
+    type RecentOrganizationRecordRow,
+    type RecentPersonRecordRow,
+    type RecentRelationshipRecordRow,
+} from './lib/widgets';
 export { CommonDashboardPageComponent } from './lib/pages/common-dashboard.page';
 export { CommonPeoplePageComponent } from './lib/pages/people-list.page';
 export { CommonOrganizationsPageComponent } from './lib/pages/organizations-list.page';
@@ -213,4 +270,5 @@ export function LoadBizAppsCommonClient(): void {
     void GeneratedFormsModule;
     void CustomFormsModule;
     LoadCommonSectionResources();
+    LoadCommonPluggableWidgets();
 }
