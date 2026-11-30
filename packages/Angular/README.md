@@ -150,7 +150,24 @@ Read-only `BaseFormPanel` contributions wrap their root in `<mj-surface Level="b
 | `ActivityContentPanel` | `form-panel:Activities:content` | `after-fields` (`150`) | `<mj-surface>`, `<mj-card>`, `<mj-badge>`, `<mj-row>`, `<mj-icon>` |
 | `ActivityLinksPanel` | `form-panel:Activities:links` | `after-fields` (`80`) | `<mj-surface>`, `<mj-card>`, `<mj-badge>`, `<mj-row>`, `<mj-icon>` |
 
-Interactive CRUD, hierarchy-tree, and excluded candidate panels (`ActivityFilesPanel`, `AddressEditorComponent`, `ContactMethodListComponent`, `CompanySenderIdentitiesComponent`, `OrganizationStaffPanel`, `PersonJobFunctionsComponent`, `RelationshipListComponent`, `OrgHierarchyTreeComponent`, `ActivityHierarchyPanel`, `ActivityTypeHierarchyPanel`) remain unmodified in this slice.
+All 12 candidate panels evaluated in Wave S6.1 (5 migrated <= 8 cap; 7 interactive/excluded unmodified):
+
+| Candidate File | Panel Class | Classification | Decision |
+|---|---|---|---|
+| `panels/activity-header.panel.ts` | `ActivityHeaderPanel` | Read-Only Header | **Migrated** |
+| `panels/organization-header.panel.ts` | `OrganizationHeaderPanel` | Read-Only Header | **Migrated** |
+| `panels/person-header.panel.ts` | `PersonHeaderPanel` | Read-Only Header | **Migrated** |
+| `panels/activity-content.panel.ts` | `ActivityContentPanel` | Read-Only Summary/Reader | **Migrated** |
+| `panels/activity-links.panel.ts` | `ActivityLinksPanel` | Read-Only Summary Cards | **Migrated** |
+| `panels/activity-files.panel.ts` | `ActivityFilesPanel` | Excluded (`outOfScope`) | Unmodified |
+| `panels/activity-hierarchy.panel.ts` | `ActivityHierarchyPanel` | Interactive Hierarchy Tree | Unmodified |
+| `panels/activity-type-hierarchy.panel.ts` | `ActivityTypeHierarchyPanel` | Interactive Hierarchy Tree | Unmodified |
+| `panels/company-sender-identities.panel.ts` | `CompanySenderIdentitiesPanel` | Interactive CRUD Wrapper | Unmodified |
+| `panels/organization-addresses.panel.ts` | `OrganizationAddressesPanel` | Interactive CRUD Wrapper | Unmodified |
+| `panels/organization-contact-methods.panel.ts` | `OrganizationContactMethodsPanel` | Interactive CRUD Wrapper | Unmodified |
+| `panels/organization-hierarchy.panel.ts` | `OrganizationHierarchyPanel` | Interactive Hierarchy Tree | Unmodified |
+
+Additional CRUD and hierarchy panels (`AddressEditorComponent`, `ContactMethodListComponent`, `CompanySenderIdentitiesComponent`, `OrganizationStaffPanel`, `PersonJobFunctionsComponent`, `RelationshipListComponent`, `OrgHierarchyTreeComponent`) also remain unmodified in this slice.
 
 ---
 
