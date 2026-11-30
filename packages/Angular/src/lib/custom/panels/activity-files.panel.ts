@@ -1,8 +1,19 @@
 import { Component, ChangeDetectionStrategy, ChangeDetectorRef, inject, OnInit, OnChanges, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { CompositeKey, Metadata, RunView } from '@memberjunction/core';
+import { CompositeKey, LogError, Metadata, RunView } from '@memberjunction/core';
 import { RegisterClassEx } from '@memberjunction/global';
-import { BaseFormPanel, BaseFormsModule, FormNavigationEvent } from '@memberjunction/ng-base-forms';
+import { BaseFormPanel, BaseFormsModule } from '@memberjunction/ng-base-forms';
+import {
+    MJBadgeComponent,
+    MJCardComponent,
+    MJIconComponent,
+    MJRowComponent,
+    MJRowContentDirective,
+    MJRowLeadingDirective,
+    MJRowTrailingDirective,
+    MJSurfaceComponent,
+} from '@memberjunction/ui-primitives-core/angular';
+import type { PrimitiveTone } from '@memberjunction/ui-primitives-core/core';
 import type { mjBizAppsCommonActivityEntity } from '@mj-biz-apps/common-entities';
 import { EscapeFilterValue } from '../../data/directory-stats';
 
@@ -38,64 +49,112 @@ interface ActivityFileRow {
 @Component({
     selector: 'bizapps-activity-files-panel',
     standalone: true,
-    imports: [CommonModule, BaseFormsModule],
+    imports: [
+        CommonModule,
+        BaseFormsModule,
+        MJSurfaceComponent,
+        MJCardComponent,
+        MJBadgeComponent,
+        MJRowComponent,
+        MJRowLeadingDirective,
+        MJRowContentDirective,
+        MJRowTrailingDirective,
+        MJIconComponent,
+    ],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
-        <mj-collapsible-panel
-            SectionKey="activityFiles"
-            SectionName="Files"
-            Icon="fa-solid fa-paperclip"
-            [Form]="FormComponent"
-            [FormContext]="FormContext"
-            [BadgeCount]="Files.length"
-            [DefaultExpanded]="true">
-            @if (!Record.IsSaved) {
-                <p class="mja-files-empty">Save the activity to link or attach files.</p>
-            } @else if (IsLoading) {
-                <div class="mja-files-loading">Loading attachments...</div>
-            } @else if (Files.length === 0) {
-                <p class="mja-files-empty">No attachments or file records linked yet.</p>
-            } @else {
-                <div class="mja-files-grid">
-                    @for (file of Files; track file.ID) {
-                        <div class="mja-file-card" (click)="OpenFile(file)">
-                            <div class="mja-file-card__icon" [attr.data-kind]="file.Kind.toLowerCase()">
-                                <i [class]="getFileIcon(file)"></i>
-                            </div>
-                            <div class="mja-file-card__meta">
-                                <div class="mja-file-card__name">
-                                    {{ file.File || 'Unnamed File' }}
-                                </div>
-                                <div class="mja-file-card__sub">
-                                    <span class="mja-file-badge" [attr.data-kind]="file.Kind.toLowerCase()">
-                                        {{ file.Kind }}
+        <mj-surface Level="bare" [Frameless]="true" Padding="none">
+            <mj-collapsible-panel
+                SectionKey="activityFiles"
+                SectionName="Files"
+                Icon="fa-solid fa-paperclip"
+                [Form]="FormComponent"
+                [FormContext]="FormContext"
+                [BadgeCount]="Files.length"
+                [DefaultExpanded]="true">
+                @if (!Record || !HasCurrentUser) {
+                    <mj-row Density="sm" Tone="neutral">
+                        <span mjRowLeading aria-hidden="true">
+                            <mj-icon Name="info" Size="sm" Tone="neutral" [Decorative]="true" />
+                        </span>
+                        <span mjRowContent class="mja-files-empty">Attached files unavailable.</span>
+                    </mj-row>
+                } @else if (!Record.IsSaved) {
+                    <mj-row Density="sm" Tone="neutral">
+                        <span mjRowLeading aria-hidden="true">
+                            <mj-icon Name="info" Size="sm" Tone="neutral" [Decorative]="true" />
+                        </span>
+                        <span mjRowContent class="mja-files-empty">Save the activity to link or attach files.</span>
+                    </mj-row>
+                } @else if (IsLoading) {
+                    <mj-row Density="sm" Tone="neutral">
+                        <span mjRowLeading aria-hidden="true">
+                            <mj-icon Name="activity" Size="sm" Tone="info" [Decorative]="true" />
+                        </span>
+                        <span mjRowContent class="mja-files-loading">Loading attachments...</span>
+                    </mj-row>
+                } @else if (Files.length === 0) {
+                    <mj-row Density="sm" Tone="neutral">
+                        <span mjRowLeading aria-hidden="true">
+                            <mj-icon Name="info" Size="sm" Tone="neutral" [Decorative]="true" />
+                        </span>
+                        <span mjRowContent class="mja-files-empty">No attachments or file records linked yet.</span>
+                    </mj-row>
+                } @else {
+                    <div class="mja-files-grid">
+                        @for (file of Files; track file.ID) {
+                            <mj-card class="mja-file-card"
+                                     Level="base"
+                                     Elevation="none"
+                                     Padding="sm"
+                                     Gap="none"
+                                     [Interactive]="true"
+                                     (click)="OpenFile(file)">
+                                <mj-row class="mja-file-row" Density="sm" Tone="neutral">
+                                    <span mjRowLeading class="mja-file-card__icon" [attr.data-kind]="file.Kind.toLowerCase()">
+                                        <i [class]="getFileIcon(file)" aria-hidden="true"></i>
                                     </span>
-                                    @if (file.__mj_CreatedAt) {
-                                        <span class="mja-file-date">{{ file.__mj_CreatedAt | date:'shortDate' }}</span>
-                                    }
-                                </div>
-                            </div>
-                            <i class="fa-solid fa-arrow-up-right-from-square mja-file-card__open"></i>
-                        </div>
-                    }
-                </div>
-            }
-        </mj-collapsible-panel>
+                                    <div mjRowContent class="mja-file-card__meta">
+                                        <div class="mja-file-card__name">
+                                            {{ file.File || 'Unnamed File' }}
+                                        </div>
+                                        <div class="mja-file-card__sub">
+                                            <mj-badge [Tone]="KindTone(file.Kind)" Variant="subtle" Size="xs">
+                                                {{ file.Kind }}
+                                            </mj-badge>
+                                            @if (file.__mj_CreatedAt) {
+                                                <span class="mja-file-date">{{ file.__mj_CreatedAt | date:'shortDate' }}</span>
+                                            }
+                                        </div>
+                                    </div>
+                                    <span mjRowTrailing>
+                                        <i class="fa-solid fa-arrow-up-right-from-square mja-file-card__open" aria-hidden="true"></i>
+                                    </span>
+                                </mj-row>
+                            </mj-card>
+                        }
+                    </div>
+                }
+            </mj-collapsible-panel>
+        </mj-surface>
     `,
     styles: [`
         :host { display: block; width: 100%; margin-bottom: var(--mj-space-4, 16px); }
+
+        :host > mj-surface,
+        :host > mj-surface > mj-collapsible-panel {
+            width: 100%;
+        }
 
         .mja-files-empty {
             color: var(--mj-text-muted);
             font-size: 13px;
             margin: 0;
-            padding: 8px 0;
         }
 
         .mja-files-loading {
             color: var(--mj-text-muted);
             font-size: 13px;
-            padding: 12px 0;
         }
 
         .mja-files-grid {
@@ -105,21 +164,17 @@ interface ActivityFileRow {
             padding: 4px 0;
         }
 
-        .mja-file-card {
-            display: flex;
-            align-items: center;
-            gap: 12px;
+        .mja-file-card.mj-card {
             padding: 10px 14px;
-            border-radius: var(--mj-radius-md, 8px);
-            border: 1px solid var(--mj-border-default);
-            background: var(--mj-bg-surface);
-            cursor: pointer;
-            transition: all 0.15s ease;
+            gap: 0;
         }
 
-        .mja-file-card:hover {
-            border-color: var(--mj-brand-primary);
-            background: var(--mj-bg-surface-hover);
+        .mja-file-row.mj-row {
+            padding: 0;
+            min-height: auto;
+            border: none;
+            background: transparent;
+            width: 100%;
         }
 
         .mja-file-card__icon {
@@ -164,21 +219,6 @@ interface ActivityFileRow {
             color: var(--mj-text-muted);
         }
 
-        .mja-file-badge {
-            font-size: 10px;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-            padding: 1px 5px;
-            border-radius: 4px;
-            background: var(--mj-bg-surface-sunken);
-            color: var(--mj-text-secondary);
-        }
-
-        .mja-file-badge[data-kind="body"] { background: var(--mj-status-info-bg); color: var(--mj-status-info-text); }
-        .mja-file-badge[data-kind="attachment"] { background: var(--mj-status-warning-bg); color: var(--mj-status-warning-text); }
-        .mja-file-badge[data-kind="ics"] { background: var(--mj-color-violet-100); color: var(--mj-color-violet-700); }
-
         .mja-file-date {
             color: var(--mj-text-muted);
         }
@@ -189,7 +229,7 @@ interface ActivityFileRow {
             opacity: 0.6;
         }
 
-        .mja-file-card:hover .mja-file-card__open {
+        .mja-file-card.mj-card:hover .mja-file-card__open {
             opacity: 1;
             color: var(--mj-brand-primary);
         }
@@ -200,18 +240,26 @@ export class ActivityFilesPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
     public Files: ActivityFileRow[] = [];
     public IsLoading = false;
 
+    public get HasCurrentUser(): boolean {
+        return Boolean(Metadata.Provider?.CurrentUser);
+    }
+
     ngOnInit(): void {
-        this.loadFiles();
+        void this.loadFiles();
     }
 
     ngOnChanges(changes: SimpleChanges): void {
         if (changes['Record'] && this.Record?.IsSaved) {
-            this.loadFiles();
+            void this.loadFiles();
         }
     }
 
     public async loadFiles(): Promise<void> {
-        if (!this.Record?.ID || !this.Record.IsSaved) return;
+        if (!this.Record?.ID || !this.Record.IsSaved || !this.HasCurrentUser) {
+            this.Files = [];
+            this.cdr.markForCheck();
+            return;
+        }
         this.IsLoading = true;
         this.cdr.markForCheck();
 
@@ -226,12 +274,26 @@ export class ActivityFilesPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
             });
             if (res.Success && res.Results) {
                 this.Files = res.Results;
+            } else if (!res.Success) {
+                LogError(`ActivityFilesPanel.loadFiles failed: ${res.ErrorMessage ?? 'unknown error'}`);
             }
-        } catch {
-            // ignore
+        } catch (err) {
+            LogError('ActivityFilesPanel.loadFiles failed', undefined, err);
         } finally {
             this.IsLoading = false;
             this.cdr.markForCheck();
+        }
+    }
+
+    public KindTone(kind: ActivityFileRow['Kind']): PrimitiveTone {
+        switch (kind) {
+            case 'Attachment':
+                return 'warning';
+            case 'Body':
+            case 'Ics':
+                return 'info';
+            default:
+                return 'neutral';
         }
     }
 

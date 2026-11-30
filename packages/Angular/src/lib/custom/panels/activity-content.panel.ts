@@ -1,10 +1,24 @@
-import { Component, ChangeDetectionStrategy, ChangeDetectorRef, Input, OnInit, Optional } from '@angular/core';
+import { Component, ChangeDetectionStrategy, ChangeDetectorRef, Inject, Input, OnInit, Optional } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { IMetadataProvider, Metadata } from '@memberjunction/core';
+import { IMetadataProvider, LogError, Metadata } from '@memberjunction/core';
 import { NormalizeUUID, RegisterClassEx } from '@memberjunction/global';
 import { BaseFormPanel, BaseFormsModule } from '@memberjunction/ng-base-forms';
 import { NavigationService } from '@memberjunction/ng-shared';
+import {
+    MJBadgeComponent,
+    MJBadgeIconDirective,
+    MJCardBodyDirective,
+    MJCardComponent,
+    MJCardFooterDirective,
+    MJCardHeaderDirective,
+    MJIconComponent,
+    MJRowComponent,
+    MJRowContentDirective,
+    MJRowLeadingDirective,
+    MJRowTrailingDirective,
+    MJSurfaceComponent,
+} from '@memberjunction/ui-primitives-core/angular';
 import type { mjBizAppsCommonActivityEntity } from '@mj-biz-apps/common-entities';
 import { ActivityArtifactSectionComponent } from '../../components/activity-artifact-section/activity-artifact-section.component';
 import { ExpandActivityToArtifact, LinkExistingArtifactToActivity, LoadActivityArtifactsByIDs, OpenLinkedArtifact, ResolveActivityArtifactBadge, UnlinkArtifactFromActivity, type ActivityArtifactBadgeState, type ActivityArtifactSummary } from '../../data/activity-artifact';
@@ -25,101 +39,136 @@ import { ExpandActivityToArtifact, LinkExistingArtifactToActivity, LoadActivityA
 @Component({
     selector: 'bizapps-activity-content-panel',
     standalone: true,
-    imports: [CommonModule, FormsModule, BaseFormsModule, ActivityArtifactSectionComponent],
+    imports: [
+        CommonModule,
+        FormsModule,
+        BaseFormsModule,
+        MJSurfaceComponent,
+        MJCardComponent,
+        MJCardHeaderDirective,
+        MJCardBodyDirective,
+        MJCardFooterDirective,
+        MJBadgeComponent,
+        MJBadgeIconDirective,
+        MJRowComponent,
+        MJRowLeadingDirective,
+        MJRowContentDirective,
+        MJRowTrailingDirective,
+        MJIconComponent,
+        ActivityArtifactSectionComponent,
+    ],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
-        <mj-collapsible-panel
-            SectionKey="activityContent"
-            SectionName="Notes"
-            Icon="fa-solid fa-note-sticky"
-            [Form]="FormComponent"
-            [FormContext]="FormContext"
-            [DefaultExpanded]="true">
-            <div class="mja-content">
-                <bizapps-activity-artifact-section [Record]="Record" [EditMode]="EditMode" [FormComponent]="FormComponent" [Provider]="Provider"></bizapps-activity-artifact-section>
-                @if (EditMode) {
-                    <!-- EDIT MODE: Rich textarea -->
-                    <div class="mja-content__edit">
-                        <label class="mja-content__label" for="activity-notes-input">
-                            <span>Activity Notes &amp; Text</span>
-                            <span class="mja-content__stats-pill">{{ WordCount }} words &bull; {{ CharacterCount }} chars</span>
-                        </label>
-                        <textarea
-                            id="activity-notes-input"
-                            class="mja-content__textarea"
-                            rows="10"
-                            placeholder="Add call notes, meeting takeaways, email excerpts, or action items..."
-                            [ngModel]="Record.Description"
-                            (ngModelChange)="OnTextChange($event)">
-                        </textarea>
-                    </div>
+        <mj-surface Level="bare" [Frameless]="true" Padding="none">
+            <mj-collapsible-panel
+                SectionKey="activityContent"
+                SectionName="Notes"
+                Icon="fa-solid fa-note-sticky"
+                [Form]="FormComponent"
+                [FormContext]="FormContext"
+                [DefaultExpanded]="true">
+                @if (!Record) {
+                    <mj-row Density="sm" Tone="neutral">
+                        <span mjRowLeading aria-hidden="true">
+                            <mj-icon Name="info" Size="sm" Tone="neutral" [Decorative]="true" />
+                        </span>
+                        <span mjRowContent class="mja-content__empty-text">No activity record available.</span>
+                    </mj-row>
                 } @else {
-                    <!-- READ MODE: Formatted reader pane -->
-                    @if (HasContent) {
-                        <div class="mja-content__reader">
-                            <div class="mja-content__toolbar">
-                                <div class="mja-content__stats">
-                                    <span class="mja-pill">
-                                        <i class="fa-solid fa-file-lines"></i>
-                                        {{ WordCount }} words
-                                    </span>
-                                    <span class="mja-pill mja-pill--muted">
-                                        {{ CharacterCount }} characters
-                                    </span>
-                                </div>
-                                <div class="mja-content__actions">
-                                    <button
-                                        type="button"
-                                        class="mja-btn-subtle"
-                                        (click)="CopyToClipboard()"
-                                        [title]="Copied ? 'Copied to clipboard!' : 'Copy notes text'">
-                                        <i [class]="Copied ? 'fa-solid fa-check text-success' : 'fa-regular fa-copy'"></i>
-                                        <span>{{ Copied ? 'Copied!' : 'Copy' }}</span>
-                                    </button>
-                                </div>
+                    <div class="mja-content">
+                        <bizapps-activity-artifact-section [Record]="Record" [EditMode]="EditMode" [FormComponent]="FormComponent" [Provider]="Provider"></bizapps-activity-artifact-section>
+                        @if (EditMode) {
+                            <!-- EDIT MODE: Rich textarea -->
+                            <div class="mja-content__edit">
+                                <label class="mja-content__label" for="activity-notes-input">
+                                    <span>Activity Notes &amp; Text</span>
+                                    <mj-badge Tone="neutral" Variant="subtle" Size="xs" [Pill]="true">
+                                        {{ WordCount }} words &bull; {{ CharacterCount }} chars
+                                    </mj-badge>
+                                </label>
+                                <textarea
+                                    id="activity-notes-input"
+                                    class="mja-content__textarea"
+                                    rows="10"
+                                    placeholder="Add call notes, meeting takeaways, email excerpts, or action items..."
+                                    [ngModel]="Record.Description"
+                                    (ngModelChange)="OnTextChange($event)">
+                                </textarea>
                             </div>
+                        } @else {
+                            <!-- READ MODE: Formatted reader pane -->
+                            @if (HasContent) {
+                                <mj-card class="mja-content__reader" Level="base" Elevation="sm" Padding="none" Gap="none">
+                                    <div mjCardHeader class="mja-content__toolbar">
+                                        <div class="mja-content__stats">
+                                            <mj-badge Tone="neutral" Variant="subtle" Size="xs" [Pill]="true">
+                                                <i mjBadgeIcon class="fa-solid fa-file-lines" aria-hidden="true"></i>
+                                                {{ WordCount }} words
+                                            </mj-badge>
+                                            <mj-badge Tone="neutral" Variant="outline" Size="xs" [Pill]="true">
+                                                {{ CharacterCount }} characters
+                                            </mj-badge>
+                                        </div>
+                                        <div class="mja-content__actions">
+                                            <button
+                                                type="button"
+                                                class="mja-btn-subtle"
+                                                (click)="CopyToClipboard()"
+                                                [title]="Copied ? 'Copied to clipboard!' : 'Copy notes text'">
+                                                <i [class]="Copied ? 'fa-solid fa-check text-success' : 'fa-solid fa-copy'" aria-hidden="true"></i>
+                                                <span>{{ Copied ? 'Copied!' : 'Copy' }}</span>
+                                            </button>
+                                        </div>
+                                    </div>
 
-                            <div
-                                class="mja-content__body"
-                                [class.is-collapsed]="!IsExpanded && IsLongContent"
-                                [class.is-expanded]="IsExpanded">
-                                {{ Record.Description }}
-                            </div>
+                                    <div
+                                        mjCardBody
+                                        class="mja-content__body"
+                                        [class.is-collapsed]="!IsExpanded && IsLongContent"
+                                        [class.is-expanded]="IsExpanded">
+                                        {{ Record.Description }}
+                                    </div>
 
-                            @if (IsLongContent) {
-                                <div class="mja-content__expand-footer">
-                                    <button
-                                        type="button"
-                                        class="mja-btn-expand"
-                                        (click)="ToggleExpanded()">
-                                        <i [class]="IsExpanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down'"></i>
-                                        <span>{{ IsExpanded ? 'Show less' : 'Read full text' }}</span>
-                                    </button>
-                                </div>
+                                    @if (IsLongContent) {
+                                        <div mjCardFooter class="mja-content__expand-footer">
+                                            <button
+                                                type="button"
+                                                class="mja-btn-expand"
+                                                (click)="ToggleExpanded()">
+                                                <i [class]="IsExpanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down'" aria-hidden="true"></i>
+                                                <span>{{ IsExpanded ? 'Show less' : 'Read full text' }}</span>
+                                            </button>
+                                        </div>
+                                    }
+                                </mj-card>
+                            } @else {
+                                <mj-card class="mja-content__empty" Level="sunken" Elevation="none" Padding="md" Gap="sm">
+                                    <mj-row class="mja-content__empty-row" Density="md" Tone="neutral">
+                                        <span mjRowLeading class="mja-content__empty-icon" aria-hidden="true">
+                                            <i class="fa-solid fa-note-sticky"></i>
+                                        </span>
+                                        <div mjRowContent class="mja-content__empty-copy">
+                                            <h4>No Notes Recorded</h4>
+                                            <p>There is no full text or notes saved for this activity yet.</p>
+                                        </div>
+                                        @if (FormComponent) {
+                                            <span mjRowTrailing>
+                                                <button
+                                                    type="button"
+                                                    class="mja-btn-add"
+                                                    (click)="EnableEdit()">
+                                                    <i class="fa-solid fa-plus" aria-hidden="true"></i> Add Notes
+                                                </button>
+                                            </span>
+                                        }
+                                    </mj-row>
+                                </mj-card>
                             }
-                        </div>
-                    } @else {
-                        <div class="mja-content__empty">
-                            <div class="mja-content__empty-icon">
-                                <i class="fa-regular fa-note-sticky"></i>
-                            </div>
-                            <div class="mja-content__empty-copy">
-                                <h4>No Notes Recorded</h4>
-                                <p>There is no full text or notes saved for this activity yet.</p>
-                            </div>
-                            @if (FormComponent) {
-                                <button
-                                    type="button"
-                                    class="mja-btn-add"
-                                    (click)="EnableEdit()">
-                                    <i class="fa-solid fa-plus"></i> Add Notes
-                                </button>
-                            }
-                        </div>
-                    }
+                        }
+                    </div>
                 }
-            </div>
-        </mj-collapsible-panel>
+            </mj-collapsible-panel>
+        </mj-surface>
     `,
     styles: [`
         :host {
@@ -128,8 +177,18 @@ import { ExpandActivityToArtifact, LinkExistingArtifactToActivity, LoadActivityA
             margin-bottom: var(--mj-space-4, 16px);
         }
 
+        :host > mj-surface,
+        :host > mj-surface > mj-collapsible-panel {
+            width: 100%;
+        }
+
         .mja-content {
             padding: 4px 0;
+        }
+
+        .mja-content__empty-text {
+            font-size: 13px;
+            color: var(--mj-text-muted);
         }
 
         /* EDIT MODE STYLES */
@@ -148,13 +207,6 @@ import { ExpandActivityToArtifact, LinkExistingArtifactToActivity, LoadActivityA
             color: var(--mj-text-secondary);
             text-transform: uppercase;
             letter-spacing: 0.04em;
-        }
-
-        .mja-content__stats-pill {
-            font-size: 11px;
-            font-weight: 500;
-            text-transform: none;
-            color: var(--mj-text-muted);
         }
 
         .mja-content__textarea {
@@ -180,12 +232,8 @@ import { ExpandActivityToArtifact, LinkExistingArtifactToActivity, LoadActivityA
         }
 
         /* READ MODE STYLES */
-        .mja-content__reader {
-            border: 1px solid var(--mj-border-default);
-            border-radius: var(--mj-radius-md);
-            background: var(--mj-bg-surface);
+        .mja-content__reader.mj-card {
             overflow: hidden;
-            box-shadow: var(--mj-shadow-sm);
         }
 
         .mja-content__toolbar {
@@ -201,24 +249,6 @@ import { ExpandActivityToArtifact, LinkExistingArtifactToActivity, LoadActivityA
             display: flex;
             align-items: center;
             gap: 8px;
-        }
-
-        .mja-pill {
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-            font-size: 11px;
-            font-weight: 600;
-            color: var(--mj-text-secondary);
-            background: var(--mj-bg-surface-sunken);
-            padding: 2px 8px;
-            border-radius: 9999px;
-        }
-
-        .mja-pill--muted {
-            background: transparent;
-            color: var(--mj-text-muted);
-            font-weight: 500;
         }
 
         .mja-btn-subtle {
@@ -292,21 +322,19 @@ import { ExpandActivityToArtifact, LinkExistingArtifactToActivity, LoadActivityA
         }
 
         /* EMPTY STATE STYLES */
-        .mja-content__empty {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            text-align: center;
-            padding: 32px 16px;
-            border: 1px dashed var(--mj-border-default);
-            border-radius: var(--mj-radius-md);
-            background: var(--mj-bg-surface-card);
+        .mja-content__empty.mj-card {
+            border-style: dashed;
+        }
+
+        .mja-content__empty-row.mj-row {
+            padding: 0;
+            border: none;
+            background: transparent;
         }
 
         .mja-content__empty-icon {
-            font-size: 28px;
+            font-size: 24px;
             color: var(--mj-text-muted);
-            margin-bottom: 8px;
         }
 
         .mja-content__empty-copy h4 {
@@ -317,7 +345,7 @@ import { ExpandActivityToArtifact, LinkExistingArtifactToActivity, LoadActivityA
         }
 
         .mja-content__empty-copy p {
-            margin: 0 0 16px;
+            margin: 0;
             font-size: 12px;
             color: var(--mj-text-muted);
         }
@@ -345,7 +373,10 @@ import { ExpandActivityToArtifact, LinkExistingArtifactToActivity, LoadActivityA
 export class ActivityContentPanel extends BaseFormPanel<mjBizAppsCommonActivityEntity> implements OnInit {
     @Input() public Provider?: IMetadataProvider;
 
-    constructor(@Optional() private cdr?: ChangeDetectorRef, @Optional() private navService?: NavigationService) {
+    constructor(
+        @Optional() @Inject(ChangeDetectorRef) private cdr?: ChangeDetectorRef,
+        @Optional() @Inject(NavigationService) private navService?: NavigationService,
+    ) {
         super();
     }
 
@@ -383,6 +414,7 @@ export class ActivityContentPanel extends BaseFormPanel<mjBizAppsCommonActivityE
     }
 
     public OnTextChange(val: string): void {
+        if (!this.Record) return;
         this.Record.Description = val;
         this.cdr?.markForCheck();
     }
@@ -402,8 +434,8 @@ export class ActivityContentPanel extends BaseFormPanel<mjBizAppsCommonActivityE
                 this.cdr?.markForCheck();
             // UX: Display clipboard copy confirmation badge for 2000 ms.
             }, 2000);
-        } catch {
-            // fallback
+        } catch (err) {
+            LogError('ActivityContentPanel.CopyToClipboard failed', undefined, err);
         }
     }
 
@@ -419,15 +451,22 @@ export class ActivityContentPanel extends BaseFormPanel<mjBizAppsCommonActivityE
 
     public async HydrateArtifactBadge(): Promise<void> {
         const artifactID = this.Record?.ArtifactID ?? null;
-        if (!artifactID) {
+        const provider = this.Provider ?? Metadata.Provider;
+        if (!artifactID || !provider?.CurrentUser) {
             this.HydratedArtifacts.clear();
             this.ArtifactHydrated = true;
             this.cdr?.markForCheck();
             return;
         }
-        this.HydratedArtifacts = await LoadActivityArtifactsByIDs([artifactID], this.Provider ?? Metadata.Provider);
-        this.ArtifactHydrated = true;
-        this.cdr?.markForCheck();
+        try {
+            this.HydratedArtifacts = await LoadActivityArtifactsByIDs([artifactID], provider);
+        } catch (err) {
+            LogError('ActivityContentPanel.HydrateArtifactBadge failed', undefined, err);
+            this.HydratedArtifacts.clear();
+        } finally {
+            this.ArtifactHydrated = true;
+            this.cdr?.markForCheck();
+        }
     }
 
     public get ArtifactBadge(): ActivityArtifactBadgeState {
