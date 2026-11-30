@@ -231,7 +231,7 @@ export class ActivityLinksPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
     }
 
     ngOnChanges(changes: SimpleChanges): void {
-        if (changes['Record'] && this.Record?.IsSaved) {
+        if (changes['Record']) {
             void this.loadLinks();
         }
     }

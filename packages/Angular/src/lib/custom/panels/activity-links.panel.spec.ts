@@ -159,5 +159,34 @@ describe('ActivityLinksPanel (DOM + Registration parity)', () => {
             undefined,
             expect.any(Error),
         );
+
+        // Fail-closed clearing when Record changes to undefined or unsaved
+        H.runView.mockResolvedValueOnce({
+            Success: true,
+            Results: [
+                {
+                    ID: 'link-3',
+                    Role: 'Attendee',
+                    EntityID: 'e-1',
+                    RecordID: 'p-2',
+                    Entity: 'MJ_BizApps_Common: People',
+                    IdentityKind: 'Person',
+                    IdentityValue: 'Jean Dupont',
+                },
+            ],
+        });
+        const swapFixture = TestBed.createComponent(ActivityLinksPanel);
+        const swapPanel = swapFixture.componentInstance;
+        swapPanel.FormComponent = { EditMode: false } as BaseFormComponent;
+        const prevRec = { ID: '77777777-7777-4777-8777-777777777777', IsSaved: true } as mjBizAppsCommonActivityEntity;
+        swapPanel.Record = prevRec;
+        swapFixture.detectChanges();
+        await vi.waitFor(() => expect(swapPanel.Links).toHaveLength(1));
+
+        swapPanel.Record = undefined!;
+        swapPanel.ngOnChanges({
+            Record: { previousValue: prevRec, currentValue: undefined, firstChange: false, isFirstChange: () => false },
+        });
+        await vi.waitFor(() => expect(swapPanel.Links).toHaveLength(0));
     });
 });
