@@ -100,6 +100,22 @@ Form Components (NgModule-declared, @RegisterClass)
 | `StatRowComponent` | `<bizapps-stat-row>` | Standalone `OnPush` responsive stat-tile grid composing `<mj-surface>`, `<mj-badge>`, and `<mj-icon>` for muted partial-data status reporting |
 | `RelatedChipsComponent` | `<bizapps-related-chips>` | Standalone `OnPush` related-record chip row composing `<mj-surface>`, `<mj-badge>`, and `<mj-icon>` with `[mjRecordLink]` preview/navigation, batched `RunViews` resolution, and generation-safe cancellation |
 
+## Pluggable Dashboard Widgets
+
+`@mj-biz-apps/common-ng` publishes two standalone compiled Angular `BaseDashboardPart` widgets implementing `WidgetHostProps` (`CompiledWidgetComponentInstance`) and exposing `static readonly WidgetDiscoveryMetadata`:
+
+| Component | Registration Key (`classRegistrationKey`) | Selector | Icon | Supported Surfaces | `kind` / `sourceApp` | Default Span |
+|---|---|---|---|---|---|---|
+| `CommonRecentActivityWidgetComponent` | `CommonRecentActivityWidget` | `<bizapps-common-recent-activity-widget>` | `fa-solid fa-clock-rotate-left` | `['home', 'dashboard', 'mobile', 'tray']` | `'compiled-angular'` / `'Common'` | `6 × 2` |
+| `CommonPeopleDirectoryWidgetComponent` | `CommonPeopleDirectoryWidget` | `<bizapps-common-people-directory-widget>` | `fa-solid fa-address-book` | `['home', 'dashboard', 'desktop-widget']` | `'compiled-angular'` / `'Common'` | `6 × 2` |
+
+### Discovery & Tree-Shake Retention
+
+1. Call `LoadBizAppsCommonClient()` (which invokes `LoadCommonPluggableWidgets()`) during application startup so `@RegisterClass(BaseDashboardPart, ...)` registrations stay live in `MJGlobal.Instance.ClassFactory`.
+2. Discover registered compiled widgets via `DiscoverCompiledWidgets(BaseDashboardPart)` or `DiscoverPluggableWidgets(provider, surface)` from `@memberjunction/ng-dashboard-viewer`, or resolve directly via `MJGlobal.Instance.ClassFactory.GetRegistration(BaseDashboardPart, 'CommonRecentActivityWidget' | 'CommonPeopleDirectoryWidget')`.
+3. Both widgets render strictly `@memberjunction/ui-primitives-core/angular` primitives (`<mj-card>`, `<mj-stat-tile>`, `<mj-metric>`, `<mj-row>`, `<mj-icon>`, `<mj-badge>`) inside `<mj-surface Level="bare" [Frameless]="true" Padding="none">` using semantic `--mj-*` design tokens and `UserInfoEngine.Instance` preference persistence (zero `localStorage` or raw color literals).
+4. **Data Access**: `CommonRecentActivityWidgetComponent` issues one batched `RunViews` call (`ResultType: 'simple'`, `CacheLocal: false`, `OrderBy: '__mj_UpdatedAt DESC'`, bounded `MaxRows`) across readable Common entities (`Activities`, `People`, `Organizations`, `Relationships`) and merges client-side by timestamp. `CommonPeopleDirectoryWidgetComponent` issues one bounded `RunView` call on `MJ_BizApps_Common: People` (`ResultType: 'simple'`, `CacheLocal: false`, explicit `Fields`, `OrderBy`, optional `ExtraFilter`).
+
 ### Atomic Widgets — Hybrid Activity & Linked MJ Docs
 
 | Component | Selector | Description |
