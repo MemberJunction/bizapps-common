@@ -6,414 +6,201 @@
   </picture>
 </p>
 
-<h1 align="center">BizApps Common</h1>
+<h1 align="center">MemberJunction BizApps — Common (v6.3)</h1>
 
 <p align="center">
-  <strong>Foundational business entities for the <a href="https://github.com/MemberJunction/MJ">MemberJunction</a> platform</strong>
+  <strong>The shared party directory, organizational hierarchy, communication consent, relationship graph, and unified activity timeline for every MemberJunction Open App.</strong>
 </p>
 
 <p align="center">
-  <a href="#installation">Install</a> &middot;
-  <a href="#entity-model">Entity Model</a> &middot;
-  <a href="#angular-components">Components</a> &middot;
-  <a href="docs/">Documentation</a>
+  <a href="#visual-tour">Visual Tour</a> &middot;
+  <a href="docs/SHOWCASE_GUIDE.md">More Cheese Showcase Guide</a> &middot;
+  <a href="#architecture">Architecture</a> &middot;
+  <a href="#quick-start">Quick Start</a> &middot;
+  <a href="#testing--verification">Testing</a> &middot;
+  <a href="#refreshing-readme-screenshots">Screenshot Skill</a>
 </p>
 
 <p align="center">
   <img alt="MJ Version" src="https://img.shields.io/badge/MemberJunction-6.3%2B-blue?style=flat-square" />
   <img alt="Angular" src="https://img.shields.io/badge/Angular-21-DD0031?style=flat-square&logo=angular&logoColor=white" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white" />
+  <img alt="Databases" src="https://img.shields.io/badge/SQL_Server_%26_PostgreSQL-Dual_Dialect-336791?style=flat-square" />
   <a href="./LICENSE"><img alt="License: BUSL-1.1" src="https://img.shields.io/badge/License-BUSL--1.1-green?style=flat-square" /></a>
-  <img alt="Node" src="https://img.shields.io/badge/Node-18%2B-339933?style=flat-square&logo=node.js&logoColor=white" />
 </p>
 
----
+![BizApps Common Directory Command Center — ICF Party Overview](docs/images/readme/01-directory-command-center.png)
 
-Business applications repeatedly implement the same foundational entities -- people, organizations, addresses, contact information, and relationships. BizApps Common solves this by providing a production-ready, schema-complete, fully-typed set of reusable business entities as a **MemberJunction Open App**.
-
-Other MJ applications (Committees, Events, Membership, etc.) depend on these shared entities rather than building their own, eliminating duplication and enabling cross-application data sharing.
+> **Interactive Functional Walkthrough:** Explore the full end-to-end **International Cheese Federation (More Cheese)** persona journeys, AI Chief of Staff prompts, consent & visibility architecture, and live test matrix in **[`docs/SHOWCASE_GUIDE.md`](docs/SHOWCASE_GUIDE.md)**.
 
 ---
 
-## Integration tests
+## Why BizApps Common?
 
-The suite in `@mj-biz-apps/common-integration-tests` is **GraphQL-wire only**. It bootstraps
-`GraphQLDataProvider` against a running MJAPI and never opens a SQL pool. `common-world` (000)
-upserts COM-WORLD people / orgs / addresses / contacts / relationships on top of shipped type
-metadata; later bundles stress CRUD, filters, exclusivity, and hierarchy.
+Every business application — CRM, collaboration portals, committees, voting, task management, orders, and strategic planning — needs a single source of truth for **who people are**, **how organizations nest**, **how they connect**, **whether you may contact them**, and **what happened across every touchpoint**.
 
-```bash
-# MJAPI must be running (GRAPHQL_PORT + MJ_API_KEY)
-pnpm --filter @mj-biz-apps/common-integration-tests build
-pnpm run test:integration
-```
+Instead of duplicating `Contacts` and `Accounts` in every silo, **BizApps Common (`__mj_BizAppsCommon`)** ships as the foundational **MemberJunction Open App** that every downstream BizApps application builds on:
 
-See [`packages/IntegrationTests/README.md`](packages/IntegrationTests/README.md).
-
-## Installation
-
-BizApps Common is a [MemberJunction Open App](https://github.com/MemberJunction/MJ/tree/main/packages/OpenApp). Install it into any MJ environment using the [MJ CLI](https://github.com/MemberJunction/MJ/tree/main/packages/MJCLI):
-
-```bash
-mj app install https://github.com/MemberJunction/mj-bizapps-common
-```
-
-This single command:
-
-1. Fetches the `mj-app.json` manifest from this repository
-2. Validates MJ version compatibility (`>=6.3.0-edge.1 <7.0.0`)
-3. Creates the `__mj_BizAppsCommon` database schema
-4. Runs Skyway migrations to create all 11 tables
-5. Installs npm packages into your MJAPI and MJExplorer workspaces
-6. Configures server bootstrap (`@mj-biz-apps/common-server`) in `mj.config.cjs`
-7. Adds client bootstrap (`@mj-biz-apps/common-ng`) to `open-app-bootstrap.generated.ts`
-
-After installation, restart MJAPI and rebuild MJExplorer to activate.
-
-### Manage the App
-
-```bash
-mj app list                    # See installed apps
-mj app info mj-bizapps-common     # Show details and version
-mj app upgrade mj-bizapps-common  # Upgrade to latest release
-mj app disable mj-bizapps-common  # Temporarily disable
-mj app enable mj-bizapps-common   # Re-enable
-mj app remove mj-bizapps-common   # Uninstall (--keep-data to preserve schema)
-```
-
-See [Open App Installation Guide](docs/open-app.md) for full details on how the Open App lifecycle works.
+| Pillar | What Ships Out of the Box |
+|---|---|
+| **Unified Party Directory** | `People` and `Organizations` with rich identity headers, `LinkedUserID` MJ user binding, `SupervisorPersonID` reporting chains, `Job Functions`, `Seniority Levels`, and multi-level `ParentID` organization hierarchies |
+| **Polymorphic Addresses & Contact Methods** | Shared `Addresses` + `AddressLinks` attached to any MJ entity, plus typed `ContactMethods` (Email, Phone, LinkedIn, Website) with primary-per-type enforcement |
+| **Auditable Communication Consent** | `ContactMethodConsents` + immutable `ContactMethodConsentHistories` tracking `Opted In`, `Opted Out`, and `Not Specified` per `ConsentPurpose` (`Marketing`, `Transactional`) and requesting organization |
+| **Interactive Relationship Network Graph** | Directional `Relationships` (`Employee`, `Board Member`, `Member`, `Partner`, `Vendor`, `Consultant`, `Reports To`) rendered in Force, Hierarchy, and Circular network layouts |
+| **Unified Cross-App Activity Timeline** | `Activities` + polymorphic `ActivityLinks` + optional `MJ Docs` (`ArtifactID`) + pluggable mailbox/calendar sync (`ActivitySyncConnections`, `ActivitySyncRuleSets`) with `Internal` vs `Private` visibility |
+| **AI Chief of Staff Integration** | Native **`Common Directory & Activity`** skill with RLS-safe `Get Records` / `Get Record` + `Common.GetPartySignals` + `Common.LogActivity` actions for grounded executive briefings |
 
 ---
 
-## What You Get
+## Visual Tour
 
-### 11 Database Tables
+> All screenshots below are captured automatically at `1440×900` HiDPI (`@2x`) from the repeatable, 100% public-safe **International Cheese Federation (More Cheese)** showcase dataset (`pnpm run seed:showcase` + `pnpm run screenshots:refresh`).
 
-All tables live in the `__mj_BizAppsCommon` SQL schema, deployed via migrations.
+### 1. Directory Command Center
+Staff and executives land on the operational **Directory** dashboard showing live party metrics, chapter & creamery coverage, quick creation triggers, and recent directory momentum.
 
-| Category | Tables | Purpose |
-|----------|--------|---------|
-| **Core Entities** | Person, Organization, Address, ContactMethod, Relationship | The business objects themselves |
-| **Type Lookups** | OrganizationType, AddressType, ContactType, RelationshipType | Configurable categorization |
-| **Linking** | AddressLink | Polymorphic address attachment to any entity |
+![Common Directory Command Center](docs/images/readme/01-directory-command-center.png)
 
-### 4 TypeScript Packages
+### 2. People Directory
+Browse and filter every person across the federation — staff, board chairs, master cheesemakers, researchers, and outside reviewers — complete with avatar monograms, current organization, primary contact details, and active status.
+
+![People Directory](docs/images/readme/02-people-directory.png)
+
+### 3. Person Profile, Contact Methods, Consent & Relationships
+Opening any person (e.g., *Bianca Fonseca*, Standards Chair at *Alpine Heritage Creamery*) brings together the **Identity Header**, `<bizapps-contact-method-list>`, Marketing/Transactional consent state, `<bizapps-address-editor>`, and `<bizapps-relationship-list>` in one cohesive workspace.
+
+![Person Detail — Contacts, Consent & Relationships](docs/images/readme/03-person-profile-contacts-consent.png)
+
+### 4. Organizations Directory
+Manage trade associations, regional chapters, member creameries, cooperatives, LLCs, and accredited laboratories with type badges, websites, cities, and monogram branding.
+
+![Organizations Directory](docs/images/readme/04-organizations-directory.png)
+
+### 5. Organization Detail & Multi-Level Hierarchy Tree
+Opening *International Cheese Federation* reveals `<bizapps-org-hierarchy-tree>` displaying the live parent-child hierarchy across all four regional chapters (*Europe & Alpine*, *North America*, *Asia-Pacific*, *Iberia & Latin America*) alongside headquarters addresses and cross-org ties.
+
+![Organization Detail & Hierarchy Tree](docs/images/readme/05-organization-hierarchy-tree.png)
+
+### 6. Interactive Relationship Network Graph
+Explore multi-party affiliations visually in **Force**, **Hierarchy**, or **Circular** layouts — seeing how board members, chapters, creameries, research labs, and cold-chain partners connect in real time.
+
+![Interactive Relationship Network Graph](docs/images/readme/06-relationship-network-graph.png)
+
+### 7. Unified Activity Timeline
+Track meetings, calls, emails, site inspection notes, and automated entity events across every party on one chronological timeline with instant **Quick Log**, type filters, and period controls.
+
+![Unified Activity Timeline](docs/images/readme/07-unified-activity-timeline.png)
+
+### 8. Chief of Staff AI Directory Copilot
+Ask natural-language directory questions in `/app/chat` — the **`Common Directory & Activity`** Chief of Staff skill queries live `MJ_BizApps_Common` entities under the caller's exact permissions to deliver grounded ICF briefings with zero unintended mutations.
+
+![Chief of Staff AI Directory Copilot](docs/images/readme/08-chief-of-staff-directory-copilot.png)
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph UI["BizApps Common Angular App (@mj-biz-apps/common-ng)"]
+        DIR["Directory Command Center · People · Organizations · Activities"]
+        GRAPH["Interactive Relationship Graph (Force · Hierarchy · Circular)"]
+        WIDGETS["Reusable Widgets: Address Editor · Contact Method List · Relationship List · Org Hierarchy Tree"]
+    end
+
+    subgraph Server["Domain & Server Layer (@mj-biz-apps/common-entities · core-entities-server · actions · server)"]
+        ENT["Typed BaseEntity Subclasses + Zod Schemas + Reporting Chain & Contact Preference Engines"]
+        SYNC["ActivitySync Engine (Microsoft365 · Gmail · Zoom · RuleSets · Exclusions)"]
+        ACT["Typed Actions: Common.GetPartySignals · Common.LogActivity · Common.SyncActivities"]
+        COS["Chief of Staff Skill: Common Directory & Activity (RLS-Safe Get Records + Get Record)"]
+    end
+
+    subgraph Schema["Dual-Dialect Schema (__mj_BizAppsCommon — SQL Server & PostgreSQL)"]
+        PARTY["People · Organizations · Relationships · JobFunctions · SeniorityLevels"]
+        REACH["Addresses · AddressLinks · ContactMethods · ContactMethodConsents"]
+        ACTDB["Activities · ActivityLinks · ActivityFiles · ActivitySync*"]
+    end
+
+    subgraph Downstream["Downstream BizApps Open Apps"]
+        APPS["Collaboration · Tasks · Voting · Planning · Committees · Orders · Sales · Contracts"]
+    end
+
+    UI --> Server
+    Server --> Schema
+    Downstream --> Schema
+    Downstream --> WIDGETS
+```
+
+### Package Map
 
 | Package | NPM Name | Role |
-|---------|----------|------|
-| **Entities** | `@mj-biz-apps/common-entities` | Strongly-typed entity classes with Zod validation |
-| **Actions** | `@mj-biz-apps/common-actions` | Server-side action handlers (e.g., postal code lookup) |
-| **Server** | `@mj-biz-apps/common-server` | GraphQL resolvers and server bootstrap |
-| **Angular** | `@mj-biz-apps/common-ng` | UI components, form overrides, CRUD widgets |
-
-### 4 Reusable Angular Components
-
-Production-ready, standalone Angular widgets that handle their own data loading, editing, and saving:
-
-| Component | Selector | Features |
-|-----------|----------|----------|
-| **Address Editor** | `<bizapps-address-editor>` | Two-table CRUD, postal code autocomplete via Google Geocoding, primary management, inline editing |
-| **Contact Method List** | `<bizapps-contact-method-list>` | Type-based icons, copy-to-clipboard, primary-per-type, open links |
-| **Relationship List** | `<bizapps-relationship-list>` | Grouped timeline, directional labels, typeahead search, date ranges |
-| **Org Hierarchy Tree** | `<bizapps-org-hierarchy-tree>` | Parent/child tree, click-to-navigate, batch loading |
-
-### Explorer Directory
-
-The **Common** application is a first-class Explorer app with three tabs:
-
-| Tab | Driver class | What it is |
-|-----|--------------|------------|
-| **Directory** | `CommonDirectoryResource` | Operational home — active counts, gap queues (missing email / org / type / website), people added this week, organization-type mix, latest people, and named attention items |
-| **People** | `CommonPeopleResource` | Searchable people list; **New person** opens `/record/.../new` |
-| **Organizations** | `CommonOrganizationsResource` | Searchable organization list; **New organization** same pattern |
-
-Every figure on the dashboard is a cheap count over rows already loaded (one `RunViews` batch). Queues are clickable and open the matching tab. Tiles and rows open the person or organization record.
-
-### Custom Form Layouts
-
-Polished form overrides for Person and Organization records with sectioned layouts and embedded CRUD widgets.
-
-The identity header (name, title, org / legal name, website) is the hero on
-those forms. In **edit** mode each field is a labeled column — wrapped so
-`mj-form-field`'s `display: contents` cannot leak into the parent grid —
-stacked vertically, then two-across only when the hero is at least `52rem`
-wide. URLs and description still span the full row. The read-only summary
-line is hidden while editing so it does not compete with the live fields.
+|---|---|---|
+| `packages/Entities` | `@mj-biz-apps/common-entities` | Generated `BaseEntity` subclasses, Zod schemas, `ReportingChain`, `ContactPreferenceEngine`, `PersonUserLink` |
+| `packages/CoreEntitiesServer` | `@mj-biz-apps/common-core-entities-server` | Server-authoritative entity subclasses (`Activity` immutability, consent history auditing, primary invariants) |
+| `packages/ActivitySync` | `@mj-biz-apps/common-activity-sync` | Pluggable mailbox/calendar ingestion contracts, rule-set evaluation, and exclusion filters |
+| `packages/Actions` | `@mj-biz-apps/common-actions` | Generated typed action wrappers |
+| `packages/Server` | `@mj-biz-apps/common-server` | Server bootstrap (`LoadBizAppsCommonServer`), GraphQL resolvers, `Common.GetPartySignals`, `Common.LogActivity` |
+| `packages/Angular` | `@mj-biz-apps/common-ng` | Explorer `Common` application (5 tabs), custom forms, and 15+ standalone reusable UI widgets |
+| `packages/IntegrationTests` | `@mj-biz-apps/common-integration-tests` | GraphQL-wire integration bundles (`common-world`, `people`, `organizations`, `contacts-addresses`, `relationships`, `activities`) |
 
 ---
 
-## Entity Model
+## Installation & Quick Start
 
-```
-                        ┌──────────────────┐
-                        │  OrganizationType │
-                        └────────┬─────────┘
-                                 │
-┌──────────┐            ┌────────┴─────────┐           ┌──────────────┐
-│  Person  │◄──────────►│  Organization    │◄─────────►│ Organization │
-│          │            │                  │  (parent)  │  (children)  │
-└────┬─────┘            └────────┬─────────┘           └──────────────┘
-     │                           │
-     │    ┌──────────────────────┐│
-     ├───►│   ContactMethod     │◄┘
-     │    │  (PersonID or       │
-     │    │   OrganizationID)   │──────► ContactType ──────► MJ: Communication
-     │    └─────────┬────────────┘                            Base Message Type
-     │              │ 1:M                                     (Email, Phone, SMS)
-     │    ┌─────────┴────────────┐
-     │    │ ContactMethodConsent│──────► ConsentPurpose
-     │    │  (purpose and       │         (Marketing,
-     │    │   requesting org,   │          Transactional, ...)
-     │    │   both optional)    │
-     │    │   ConsentStatus     │
-     │    └─────────┬────────────┘
-     │              │ 1:M
-     │    ┌─────────┴────────────┐
-     │    │ ContactMethodConsent │
-     │    │ History              │
-     │    │  NewConsentStatus,   │
-     │    │  ConsentStatusAt,    │
-     │    │  ConsentSource,      │
-     │    │  ConsentDetails      │
-     │    └──────────────────────┘
-     │
-     │    ┌──────────────────────┐       ┌─────────────┐
-     ├───►│   AddressLink       │──────►│   Address    │
-     │    │  (EntityID+RecordID)│       └─────────────┘
-     │    │                     │──────► AddressType
-     │    └──────────────────────┘
-     │
-     │    ┌──────────────────────┐
-     ├───►│   Relationship      │──────► RelationshipType
-     │    │  (From/To Person    │         (ForwardLabel,
-     └───►│   or Organization)  │          ReverseLabel,
-          └──────────────────────┘          IsDirectional)
-```
-
-### Key Design Patterns
-
-**Polymorphic Address Linking** -- Addresses are standalone records joined to any entity via `AddressLink(EntityID, RecordID)`. This means any entity in the system can have addresses without schema changes.
-
-**Directional Relationships** -- Each RelationshipType defines `ForwardLabel` and `ReverseLabel` (e.g., "is employee of" / "employs"). The UI automatically selects the correct label based on perspective.
-
-**Supervisor Hierarchy & Reporting Chain** -- `Person.SupervisorPersonID` models direct reporting lines with `vwPersonReportingChain` (`PersonID`, `SupervisorPersonID`, `Depth`) for cycle-safe transitive lookups and `SyncEmployeesToPeople` for employee-to-person synchronization. `PersonEntity` rejects direct, 2-node, and multi-hop reporting cycles in `Validate()`, `ValidateAsync()`, and `Save()`, and atomically synchronizes dated `'Reports To'` rows in `Relationships` inside the provider's `EntityTransactionScope` so `People.SupervisorPersonID` and active `'Reports To'` links never diverge.
-
-**Contact Method Flexibility** -- ContactMethods attach to either a Person or Organization via nullable FKs. Primary flags are scoped per ContactType, so a person can have a primary email AND a primary phone.
-
-**Per-Method Consent** -- Consent hangs off each ContactMethod the way contact methods hang off a person: a `ContactMethodConsent` row per purpose (`ConsentPurpose`: Marketing, Transactional, ...) or for anything, and per requesting organization or for anyone on the installation, holds the current `ConsentStatus` (Not Specified, Opted In or Opted Out). The most specific row answers, down to the general one, so one email can be opted in in general, out of marketing, and out for one organization. `RequestingOrganizationID` is the organization that asked, not the owner of the address. Every change is kept in `ContactMethodConsentHistory`: the new status, when it took effect (`ConsentStatusAt`), where it came from (`ConsentSource`: Web Form, Unsubscribe Link, Import, Staff or Other, default Staff), the specifics (`ConsentDetails`) and who recorded it, and `ConsentStatus` always matches the row with the latest `ConsentStatusAt`. Each ContactType links to MJ's communication message types (Email, Phone, SMS), so code never matches on type names. Use `ContactPreferenceEngine` to read and set consent; it writes the history row and the current status together, and refuses a purpose name the installation does not have.
-
-See [Entity Model Reference](docs/entity-model.md) for the complete schema documentation.
-
----
-
-## Using BizApps Common in Your Code
-
-### Referencing Entities
-
-```typescript
-import { Metadata } from '@memberjunction/core';
-import { mjBizAppsCommonPersonEntity } from '@mj-biz-apps/common-entities';
-
-const md = new Metadata();
-const person = await md.GetEntityObject<mjBizAppsCommonPersonEntity>(
-    'MJ.BizApps.Common: People'
-);
-person.FirstName = 'Jane';
-person.LastName = 'Smith';
-person.Email = 'jane@example.com';
-await person.Save();
-```
-
-### Querying Data
-
-```typescript
-import { RunView } from '@memberjunction/core';
-
-const rv = new RunView();
-const result = await rv.RunView<mjBizAppsCommonPersonEntity>({
-    EntityName: 'MJ.BizApps.Common: People',
-    ExtraFilter: "LastName = 'Smith'",
-    OrderBy: 'FirstName ASC',
-    ResultType: 'entity_object'
-});
-
-if (result.Success) {
-    for (const person of result.Results) {
-        console.log(`${person.FirstName} ${person.LastName}`);
-    }
-}
-```
-
-### Embedding Widgets in Your Angular Components
-
-```html
-<bizapps-address-editor
-    [EntityName]="'MJ.BizApps.Common: People'"
-    [RecordID]="person.ID"
-    [EditMode]="true"
-    (DataChanged)="onRefresh()">
-</bizapps-address-editor>
-
-<bizapps-contact-method-list
-    [PersonID]="person.ID"
-    [EditMode]="true"
-    (DataChanged)="onRefresh()">
-</bizapps-contact-method-list>
-
-<bizapps-relationship-list
-    [PersonID]="person.ID"
-    [EntityName]="'MJ.BizApps.Common: People'"
-    [EditMode]="true"
-    (Navigate)="onNavigate($event)">
-</bizapps-relationship-list>
-```
-
----
-
-## Seed Data
-
-Deployed via migrations. Fully customizable per deployment.
-
-| Type Table | Included Records |
-|------------|-----------------|
-| **OrganizationType** | Company, Non-Profit, Association, Government, Educational Institution, Healthcare |
-| **AddressType** | Home, Work, Mailing, Billing, Shipping, Legal |
-| **ContactType** | Phone, Mobile, Email, LinkedIn, Website, Fax, Twitter/X |
-| **RelationshipType** | Spouse, Parent/Child, Sibling, Friend, Employee, Board Member, Member, Volunteer, Customer, Consultant, Subsidiary, Partner, Vendor, Affiliate |
-
----
-
-## Building an App That Depends on BizApps Common
-
-If you're building your own MJ Open App that references these entities (e.g., a Committees app that links members to Person records), declare the dependency in your `mj-app.json`:
-
-```json
-{
-  "dependencies": {
-    "mj-bizapps-common": {
-      "version": ">=1.0.0",
-      "repository": "https://github.com/MemberJunction/mj-bizapps-common"
-    }
-  }
-}
-```
-
-When users install your app, the MJ CLI will automatically install BizApps Common first if it isn't already present.
-
----
-
-## Contributing (Developer Setup)
-
-To work on BizApps Common itself (not just use it), clone the repo and set up a local development environment:
+Install as a MemberJunction Open App (`>=6.3.0-edge.1 <7.0.0`):
 
 ```bash
-git clone https://github.com/MemberJunction/mj-bizapps-common.git
-cd mj-bizapps-common
-npm install
+mj app install https://github.com/MemberJunction/bizapps-common
 ```
 
-### Configure Environment
-
-Create a `.env` file at the repo root:
-
-```env
-DB_HOST=localhost
-DB_PORT=1433
-DB_DATABASE=YourDatabase
-DB_USERNAME=sa
-DB_PASSWORD=yourpassword
-GRAPHQL_PORT=4101
-```
-
-### Deploy and Build
+Or run locally in a MemberJunction workspace:
 
 ```bash
-npm run mj:migrate                    # Create schema and tables
-npx mj-sync push --dir ./metadata    # Load seed data
-npm run mj:codegen                    # Generate TypeScript/GraphQL/Angular code
-npm run build                         # Build all packages (Turborepo)
+# 1. Build all packages
+pnpm run build:packages
+
+# 2. Run all unit tests across 7 packages
+pnpm run test
+
+# 3. Apply SQL Server migrations & push metadata (from a staging copy)
+pnpm run mj:migrate
+npx mj sync push --dir ./metadata --ci
+
+# 4. Seed the International Cheese Federation (More Cheese) showcase world
+pnpm run seed:showcase
 ```
 
-The seed push above loads `metadata/` into your dev database only; what ships to installs is the per-release `Metadata_Sync` migration. See [`migrations/README.md`](migrations/README.md).
+---
 
-### Run Development Servers
+## Testing & Verification
+
+| Command | What It Verifies |
+|---|---|
+| `pnpm run test` | Fast Vitest unit suites across `Entities`, `ActivitySync`, `Server`, `Angular`, and `IntegrationTests` |
+| `pnpm run test:integration` | GraphQL-wire integration bundles against a live `MJAPI` (`common-world`, `people`, `organizations`, `contacts-addresses`, `relationships`, `activities`, `party-lookup`, `sender-identities`) |
+| `pnpm run test:integration:live` | End-to-end live full-stack suite against `MJAPI` + seeded More Cheese DB: **(1)** Org hierarchy, Person, AddressLink, Consent, Relationship & Activity CRUD with clean teardown; **(2)** multi-persona GraphQL wire reads across `Claire Dubois`, `Bianca Fonseca`, and `Sofia Morales`; **(3)** live-LLM `Chief of Staff` execution verifying `Common Directory & Activity` skill activation, grounded ICF answers, real token usage, and zero mutations |
+| `pnpm run check:uuid` | Verifies all hand-written TS compares record IDs with `UUIDsEqual` for SQL Server / PostgreSQL parity |
+
+---
+
+## Refreshing README Screenshots
+
+Refresh all 8 screenshots in `docs/images/readme/` deterministically whenever UI views evolve:
 
 ```bash
-npm run start:api      # GraphQL server at localhost:4101
-npm run start:explorer # Angular app at localhost:4301
+# 1. Re-seed the idempotent International Cheese Federation (More Cheese) party directory
+pnpm run seed:showcase
+
+# 2. Capture & optimize all 8 HiDPI (1440x900 @2x, < 500 KB) PNGs with 0-console-error assertions
+pnpm run screenshots:refresh -- --url http://localhost:4205 --out docs/images/readme
 ```
 
-See [Development Guide](docs/development.md) for the full workflow including build commands, code generation, debugging, and conventions.
-
----
-
-## Repository Structure
-
-```
-mj-bizapps-common/
-├── mj-app.json                    # MJ Open App manifest
-├── apps/
-│   ├── MJAPI/                     # GraphQL API server (port 4101)
-│   └── MJExplorer/                # Angular UI application (port 4301)
-├── packages/
-│   ├── Entities/                   # @mj-biz-apps/common-entities
-│   ├── Actions/                    # @mj-biz-apps/common-actions
-│   ├── Server/                     # @mj-biz-apps/common-server
-│   └── Angular/                    # @mj-biz-apps/common-ng
-├── migrations/                     # Skyway SQL migrations
-├── metadata/                       # Seed data (synced via mj-sync)
-├── Demos/                          # Sample SQL data
-└── docs/                           # Documentation
-```
-
-### Build Dependency Graph
-
-```
-Entities ──► Actions ──► Server ──► MJAPI
-    │                      │
-    └──────► Angular ──────┴──► MJExplorer
-```
-
----
-
-## Documentation
-
-| Document | Description |
-|----------|-------------|
-| [Open App Installation](docs/open-app.md) | How the MJ Open App lifecycle works -- install, upgrade, remove |
-| [Getting Started (Contributors)](docs/getting-started.md) | Full local dev setup with prerequisites and troubleshooting |
-| [Architecture](docs/architecture.md) | System architecture, Open App pattern, data flow, and design decisions |
-| [Entity Model](docs/entity-model.md) | Complete schema reference, ER diagram, relationships, and access patterns |
-| [Company → Organization Mirroring](docs/company-organization-mirroring.md) | Canonical `Organization.LinkedCompanyID` bridge, server auto-mirroring, and `BizAppsCommon.SyncCompaniesToOrganizations` Remotable Operation |
-| [Angular Components](docs/angular-components.md) | Component API reference, usage examples, and styling guide |
-| [Development Guide](docs/development.md) | Build system, code generation, TypeScript conventions, and Git workflow |
-| [API & Server](docs/api-server.md) | GraphQL API, server bootstrap, actions system, and deployment |
-| [Configuration](docs/configuration.md) | Environment variables, manifest files, and port reference |
-
----
-
-## Tech Stack
-
-| Layer | Technology | Version |
-|-------|-----------|---------|
-| **Platform** | [MemberJunction](https://github.com/MemberJunction/MJ) | 6.3.0-edge |
-| **Runtime** | Node.js | 18+ |
-| **Language** | TypeScript | 5.9 |
-| **Database** | SQL Server / Azure SQL | 2019+ |
-| **API** | GraphQL (Apollo Server) | -- |
-| **UI Framework** | Angular | 21 |
-| **Build** | Turborepo | 2.7 |
-| **Validation** | Zod | 3.24 |
-| **Auth** | MSAL / Auth0 | -- |
+- **Reusable Agent Skill**: [`.claude/skills/refresh-readme-screenshots/SKILL.md`](.claude/skills/refresh-readme-screenshots/SKILL.md) (mirrored in [`.agents/skills/refresh-readme-screenshots/SKILL.md`](.agents/skills/refresh-readme-screenshots/SKILL.md))
+- **Playbook & 7-Point Visual QA Rubric**: [`docs/README_SCREENSHOTS_PLAYBOOK.md`](docs/README_SCREENSHOTS_PLAYBOOK.md)
+- **Full Functional Walkthrough**: [`docs/SHOWCASE_GUIDE.md`](docs/SHOWCASE_GUIDE.md)
 
 ---
 
 ## License
 
 Business Source License 1.1 — see [LICENSE](./LICENSE) for details.
-
----
-
-<p align="center">
-  Built on <a href="https://github.com/MemberJunction/MJ">MemberJunction</a> -- the metadata-driven application platform.
-</p>
