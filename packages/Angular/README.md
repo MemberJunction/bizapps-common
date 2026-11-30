@@ -139,6 +139,8 @@ Six read-only header and overview `BaseFormPanel` contributions (plus their iden
 
 Six audited interactive/specialized panels remain intentionally untouched (`ActivityHierarchyPanel`, `ActivityTypeHierarchyPanel`, `CompanySenderIdentitiesPanel`, `OrganizationAddressesPanel`, `OrganizationContactMethodsPanel`, and `OrganizationHierarchyPanel`).
 
+Visual verification is performed only in the live running MJ Explorer app.
+
 ### Composed Detail Views
 
 | Component | Selector | Description |
