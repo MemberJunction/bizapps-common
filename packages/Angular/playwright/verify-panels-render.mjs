@@ -276,41 +276,6 @@ function buildBeforeBodies(identityCss) {
         </div>
       </section>`;
 
-    const activityFiles = `
-      <section class="collapsible-mock" data-panel="activity-files">
-        <div class="collapsible-mock__hdr"><i class="fa-solid fa-paperclip"></i> Files</div>
-        <div class="collapsible-mock__body">
-          <div class="mja-files-grid">
-            <div class="mja-file-card">
-              <div class="mja-file-card__icon" data-kind="attachment"><i class="fa-solid fa-file-pdf"></i></div>
-              <div class="mja-file-card__meta"><div class="mja-file-card__name">Accreditation_Schedule_2026.pdf</div><div class="mja-file-card__sub"><span class="mja-file-badge" data-kind="attachment">Attachment</span><span class="mja-file-date">11/30/26</span></div></div>
-              <i class="fa-solid fa-arrow-up-right-from-square mja-file-card__open"></i>
-            </div>
-            <div class="mja-file-card">
-              <div class="mja-file-card__icon" data-kind="ics"><i class="fa-solid fa-calendar-check"></i></div>
-              <div class="mja-file-card__meta"><div class="mja-file-card__name">Geneva_Summit_Invite.ics</div><div class="mja-file-card__sub"><span class="mja-file-badge" data-kind="ics">Ics</span><span class="mja-file-date">11/30/26</span></div></div>
-              <i class="fa-solid fa-arrow-up-right-from-square mja-file-card__open"></i>
-            </div>
-          </div>
-        </div>
-      </section>`;
-
-    const orgStaff = `
-      <section class="collapsible-mock" data-panel="organization-staff">
-        <div class="collapsible-mock__hdr"><i class="fa-solid fa-id-badge"></i> Staff</div>
-        <div class="collapsible-mock__body">
-          <div class="bizapps-staff-table-wrap">
-            <table class="bizapps-staff-table">
-              <thead><tr><th>Name</th><th>Title</th><th>Since</th></tr></thead>
-              <tbody>
-                <tr><td><button type="button" class="bizapps-staff-link">Claire Moreau</button></td><td>VP of Member Standards</td><td>Jan 2023</td></tr>
-                <tr><td><button type="button" class="bizapps-staff-link">Henri Laurent</button></td><td>Chief Inspector</td><td>May 2021</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>`;
-
     const extraCss = `
       ${identityCss}
       .mja-content__reader { border: 1px solid var(--mj-border-default); border-radius: var(--mj-radius-md); background: var(--mj-bg-surface); overflow: hidden; box-shadow: var(--mj-shadow-sm); }
@@ -329,27 +294,10 @@ function buildBeforeBodies(identityCss) {
       .mja-link-card__name { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--mj-text-primary); }
       .mja-link-card__entity { font-size: 11px; color: var(--mj-text-muted); }
       .mja-link-card__open { font-size: 12px; color: var(--mj-text-muted); opacity: 0.6; }
-      .mja-files-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; padding: 4px 0; }
-      .mja-file-card { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: var(--mj-radius-md, 8px); border: 1px solid var(--mj-border-default); background: var(--mj-bg-surface); }
-      .mja-file-card__icon { width: 36px; height: 36px; border-radius: var(--mj-radius-sm, 6px); display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; background: var(--mj-bg-surface-sunken); color: var(--mj-text-secondary); }
-      .mja-file-card__icon[data-kind="attachment"] { background: var(--mj-status-warning-bg); color: var(--mj-status-warning-text); }
-      .mja-file-card__icon[data-kind="ics"] { background: var(--mj-color-violet-100); color: var(--mj-color-violet-700); }
-      .mja-file-card__meta { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-      .mja-file-card__name { font-size: 13px; font-weight: 600; color: var(--mj-text-primary); }
-      .mja-file-card__sub { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--mj-text-muted); }
-      .mja-file-badge { font-size: 10px; font-weight: 700; text-transform: uppercase; padding: 1px 5px; border-radius: 4px; background: var(--mj-bg-surface-sunken); color: var(--mj-text-secondary); }
-      .mja-file-badge[data-kind="attachment"] { background: var(--mj-status-warning-bg); color: var(--mj-status-warning-text); }
-      .mja-file-badge[data-kind="ics"] { background: var(--mj-color-violet-100); color: var(--mj-color-violet-700); }
-      .mja-file-card__open { font-size: 12px; color: var(--mj-text-muted); opacity: 0.6; }
-      .bizapps-staff-table-wrap { max-height: 420px; overflow: auto; border: 1px solid var(--mj-border-default); border-radius: var(--mj-radius-md, 8px); }
-      .bizapps-staff-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-      .bizapps-staff-table th { background: var(--mj-bg-surface-sunken); color: var(--mj-text-secondary); font-weight: 600; text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--mj-border-default); }
-      .bizapps-staff-table td { padding: 7px 10px; border-bottom: 1px solid var(--mj-border-subtle, var(--mj-border-default)); color: var(--mj-text-primary); }
-      .bizapps-staff-link { background: none; border: none; padding: 0; font: inherit; color: var(--mj-brand-primary); text-align: left; }
     `;
 
     return {
-        bodyHtml: [activityHero, orgHero, personHero, activityContent, activityLinks, activityFiles, orgStaff].join('\n'),
+        bodyHtml: [activityHero, orgHero, personHero, activityContent, activityLinks].join('\n'),
         extraCss,
         panels: [
             { id: 'activity-header', selector: '[data-panel="activity-header"]' },
@@ -357,8 +305,6 @@ function buildBeforeBodies(identityCss) {
             { id: 'person-header', selector: '[data-panel="person-header"]' },
             { id: 'activity-content', selector: '[data-panel="activity-content"]' },
             { id: 'activity-links', selector: '[data-panel="activity-links"]' },
-            { id: 'activity-files', selector: '[data-panel="activity-files"]' },
-            { id: 'organization-staff', selector: '[data-panel="organization-staff"]' },
         ],
     };
 }
@@ -369,9 +315,6 @@ function buildAfterBodies(coreMod, identityCss) {
         ComputeCardProps,
         ComputeBadgeProps,
         ComputeRowProps,
-        ComputeStatTileProps,
-        ComputeIconProps,
-        ResolveIconSvgPaths,
     } = coreMod;
 
     const surfaceBare = ComputeSurfaceProps({ Level: 'bare', Frameless: true, Padding: 'none' }).ClassName;
@@ -388,24 +331,6 @@ function buildAfterBodies(coreMod, identityCss) {
           ${iconClass ? `<i mjBadgeIcon class="mj-badge-icon ${iconClass}" aria-hidden="true"></i>` : ''}
           <span mjBadgeLabel class="mj-badge-label">${label}</span>
         </mj-badge>`;
-    }
-
-    function iconTag(name, size = 'sm', tone = 'neutral') {
-        const props = ComputeIconProps({ Name: name, Size: size, Tone: tone, Decorative: true });
-        const paths = ResolveIconSvgPaths(props.SafeName).map((d) => `<path d="${d}" />`).join('');
-        const vars = Object.entries(props.CssVars).map(([k, v]) => `${k}: ${v}`).join('; ');
-        return `<mj-icon class="${props.ClassName}" style="${vars}" aria-hidden="true"><svg viewBox="0 0 24 24">${paths}</svg></mj-icon>`;
-    }
-
-    function statTileTag(label, value, iconName, tone) {
-        const props = ComputeStatTileProps({ Level: 'base', Elevation: 'none', Size: 'md', Label: label, Value: String(value), IconName: iconName, Tone: tone });
-        return `<mj-stat-tile class="${props.ClassName} bizapps-stat">
-          <div class="mj-stat-tile-header">
-            <span class="mj-stat-tile-icon">${iconTag(iconName, 'sm', tone)}</span>
-            <span class="mj-metric-label">${label}</span>
-          </div>
-          <div class="mj-metric-value">${value}</div>
-        </mj-stat-tile>`;
     }
 
     const activityHero = `
@@ -529,53 +454,6 @@ function buildAfterBodies(coreMod, identityCss) {
         </section>
       </mj-surface>`;
 
-    const activityFiles = `
-      <mj-surface class="${surfaceBare}" data-panel="activity-files">
-        <section class="collapsible-mock">
-          <div class="collapsible-mock__hdr"><i class="fa-solid fa-paperclip"></i> Files</div>
-          <div class="collapsible-mock__body">
-            <div class="mja-files-grid">
-              <mj-card class="${cardInteractive} mja-file-card">
-                <mj-row class="${rowStat}">
-                  <span mjRowLeading class="mj-row-leading mja-file-card__icon" data-kind="attachment"><i class="fa-solid fa-file-pdf"></i></span>
-                  <div mjRowContent class="mj-row-content mja-file-card__meta"><div class="mja-file-card__name">Accreditation_Schedule_2026.pdf</div><div class="mja-file-card__sub">${badgeTag('Attachment', 'warning', 'subtle', false)}<span class="mja-file-date">11/30/26</span></div></div>
-                  <span mjRowTrailing class="mj-row-trailing"><i class="fa-solid fa-arrow-up-right-from-square mja-file-card__open"></i></span>
-                </mj-row>
-              </mj-card>
-              <mj-card class="${cardInteractive} mja-file-card">
-                <mj-row class="${rowStat}">
-                  <span mjRowLeading class="mj-row-leading mja-file-card__icon" data-kind="ics"><i class="fa-solid fa-calendar-check"></i></span>
-                  <div mjRowContent class="mj-row-content mja-file-card__meta"><div class="mja-file-card__name">Geneva_Summit_Invite.ics</div><div class="mja-file-card__sub">${badgeTag('Ics', 'info', 'subtle', false)}<span class="mja-file-date">11/30/26</span></div></div>
-                  <span mjRowTrailing class="mj-row-trailing"><i class="fa-solid fa-arrow-up-right-from-square mja-file-card__open"></i></span>
-                </mj-row>
-              </mj-card>
-            </div>
-          </div>
-        </section>
-      </mj-surface>`;
-
-    const orgStaff = `
-      <mj-surface class="${surfaceBare}" data-panel="organization-staff">
-        <section class="collapsible-mock">
-          <div class="collapsible-mock__hdr"><i class="fa-solid fa-id-badge"></i> Staff</div>
-          <div class="collapsible-mock__body">
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px;margin-bottom:12px;">
-              ${statTileTag('Active Staff', 2, 'user', 'neutral')}
-              ${statTileTag('Chapters', 14, 'activity', 'info')}
-            </div>
-            <div class="bizapps-staff-table-wrap">
-              <table class="bizapps-staff-table">
-                <thead><tr><th>Name</th><th>Title</th><th>Since</th></tr></thead>
-                <tbody>
-                  <tr><td><button type="button" class="bizapps-staff-link">Claire Moreau</button></td><td>VP of Member Standards</td><td>Jan 2023</td></tr>
-                  <tr><td><button type="button" class="bizapps-staff-link">Henri Laurent</button></td><td>Chief Inspector</td><td>May 2021</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-      </mj-surface>`;
-
     const extraCss = `
       ${identityCss}
       .biz-hero.mj-card { padding: 20px 24px; border-radius: var(--mj-radius-xl, 16px); gap: var(--mj-space-4); background: var(--mj-bg-surface-card); }
@@ -587,29 +465,15 @@ function buildAfterBodies(coreMod, identityCss) {
       .mja-btn-subtle { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12px; font-weight: 500; color: var(--mj-text-secondary); background: transparent; border: 1px solid var(--mj-border-default); border-radius: 6px; }
       .mja-content__body { padding: 16px 18px; font-size: 14px; line-height: 1.65; color: var(--mj-text-primary); }
       .mja-links-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; padding: 4px 0; }
-      .mja-link-card.mj-card, .mja-file-card.mj-card { padding: 10px 12px; gap: 0; }
-      .mja-link-row.mj-row, .mja-file-card .mj-row { padding: 0; min-height: auto; border: none; background: transparent; width: 100%; }
+      .mja-link-card.mj-card { padding: 10px 12px; gap: 0; }
+      .mja-link-row.mj-row { padding: 0; min-height: auto; border: none; background: transparent; width: 100%; }
       .mja-link-card__name { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--mj-text-primary); }
       .mja-link-card__entity { font-size: 11px; color: var(--mj-text-muted); }
-      .mja-link-card__open, .mja-file-card__open { font-size: 12px; color: var(--mj-text-muted); opacity: 0.6; }
-      .mja-files-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; padding: 4px 0; }
-      .mja-file-card__icon { width: 36px; height: 36px; border-radius: var(--mj-radius-sm, 6px); display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; background: var(--mj-bg-surface-sunken); color: var(--mj-text-secondary); }
-      .mja-file-card__icon[data-kind="attachment"] { background: var(--mj-status-warning-bg); color: var(--mj-status-warning-text); }
-      .mja-file-card__icon[data-kind="ics"] { background: var(--mj-color-violet-100); color: var(--mj-color-violet-700); }
-      .mja-file-card__name { font-size: 13px; font-weight: 600; color: var(--mj-text-primary); }
-      .mja-file-card__sub { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--mj-text-muted); }
-      .bizapps-stat.mj-stat-tile { display: flex; flex: 1; flex-direction: column; gap: var(--mj-space-1); padding: var(--mj-space-4); background: var(--mj-bg-surface); border: 1px solid var(--mj-border-default); border-radius: var(--mj-radius-md); }
-      .bizapps-stat .mj-metric-label { font-size: var(--mj-text-xs); font-weight: var(--mj-font-semibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--mj-text-muted); }
-      .bizapps-stat .mj-metric-value { font-size: var(--mj-text-2xl); font-weight: var(--mj-font-bold); color: var(--mj-text-primary); }
-      .bizapps-staff-table-wrap { max-height: 420px; overflow: auto; border: 1px solid var(--mj-border-default); border-radius: var(--mj-radius-md, 8px); }
-      .bizapps-staff-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-      .bizapps-staff-table th { background: var(--mj-bg-surface-sunken); color: var(--mj-text-secondary); font-weight: 600; text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--mj-border-default); }
-      .bizapps-staff-table td { padding: 7px 10px; border-bottom: 1px solid var(--mj-border-subtle, var(--mj-border-default)); color: var(--mj-text-primary); }
-      .bizapps-staff-link { background: none; border: none; padding: 0; font: inherit; color: var(--mj-brand-primary); text-align: left; }
+      .mja-link-card__open { font-size: 12px; color: var(--mj-text-muted); opacity: 0.6; }
     `;
 
     return {
-        bodyHtml: [activityHero, orgHero, personHero, activityContent, activityLinks, activityFiles, orgStaff].join('\n'),
+        bodyHtml: [activityHero, orgHero, personHero, activityContent, activityLinks].join('\n'),
         extraCss,
         panels: [
             { id: 'activity-header', selector: '[data-panel="activity-header"]' },
@@ -617,8 +481,6 @@ function buildAfterBodies(coreMod, identityCss) {
             { id: 'person-header', selector: '[data-panel="person-header"]' },
             { id: 'activity-content', selector: '[data-panel="activity-content"]' },
             { id: 'activity-links', selector: '[data-panel="activity-links"]' },
-            { id: 'activity-files', selector: '[data-panel="activity-files"]' },
-            { id: 'organization-staff', selector: '[data-panel="organization-staff"]' },
         ],
     };
 }
