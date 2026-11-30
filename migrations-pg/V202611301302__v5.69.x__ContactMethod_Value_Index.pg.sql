@@ -1,5 +1,5 @@
 -- =============================================================================
--- PostgreSQL counterpart of V202611251719__v5.69.x__ContactMethod_Value_Index.sql
+-- PostgreSQL counterpart of V202611301302__v5.69.x__ContactMethod_Value_Index.sql
 -- =============================================================================
 -- Index ContactMethod.Value, so Activity Sync's address lookup
 -- (Value IN (...), packages/ActivitySync/src/identity.ts) seeks instead of
