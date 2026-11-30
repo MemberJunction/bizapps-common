@@ -250,7 +250,7 @@ function buildBeforeBodies(identityCss) {
                 <span class="mja-pill"><i class="fa-solid fa-file-lines"></i> 18 words</span>
                 <span class="mja-pill mja-pill--muted">124 characters</span>
               </div>
-              <button type="button" class="mja-btn-subtle"><i class="fa-regular fa-copy"></i> <span>Copy</span></button>
+              <button type="button" class="mja-btn-subtle"><i class="fa-solid fa-copy"></i> <span>Copy</span></button>
             </div>
             <div class="mja-content__body">Confirmed Q4 accreditation audit schedule and updated delegate list for all 14 regional chapters ahead of the Geneva summit.</div>
           </div>
@@ -278,6 +278,85 @@ function buildBeforeBodies(identityCss) {
 
     const extraCss = `
       ${identityCss}
+      .biz-hero {
+        display: flex;
+        flex-direction: column;
+        gap: var(--mj-space-4);
+        padding: 20px 24px;
+        margin-bottom: var(--mj-space-4);
+        background: var(--mj-bg-surface-card);
+        border: 1px solid var(--mj-border-default);
+        border-radius: var(--mj-radius-xl, 16px);
+        box-shadow: var(--mj-shadow-md);
+        position: relative;
+        overflow: hidden;
+      }
+      .biz-hero::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 3.5px;
+        background: linear-gradient(90deg, var(--mj-brand-primary) 0%, var(--mj-brand-accent) 50%, var(--mj-status-success) 100%);
+      }
+      .biz-hero__entity-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 8px;
+        border-radius: var(--mj-radius-sm);
+        background: var(--mj-status-info-bg);
+        color: var(--mj-brand-primary);
+        font-size: var(--mj-text-xs);
+        font-weight: var(--mj-font-semibold);
+      }
+      .biz-hero__chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 9px;
+        border-radius: var(--mj-radius-full);
+        font-size: var(--mj-text-xs);
+        font-weight: var(--mj-font-semibold);
+        letter-spacing: 0.02em;
+        background: var(--mj-bg-surface-sunken);
+        color: var(--mj-text-secondary);
+        border: 1px solid var(--mj-border-default);
+      }
+      .biz-hero__chip[data-tone='info'] {
+        background: var(--mj-status-info-bg);
+        color: var(--mj-status-info-text);
+        border-color: var(--mj-status-info-border);
+      }
+      .biz-hero__chip[data-tone='purple'] {
+        background: var(--mj-color-violet-100);
+        color: var(--mj-color-violet-700);
+        border-color: var(--mj-border-default);
+      }
+      .biz-hero__chip[data-tone='success'] {
+        background: var(--mj-status-success-bg);
+        color: var(--mj-status-success-text);
+        border-color: var(--mj-status-success-border);
+      }
+      .biz-hero__chip[data-tone='success']::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--mj-status-success);
+      }
+      .biz-hero__chip[data-tone='warning'] {
+        background: var(--mj-status-warning-bg);
+        color: var(--mj-status-warning-text);
+        border-color: var(--mj-status-warning-border);
+      }
+      .biz-hero__stat {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+      }
       .mja-content__reader { border: 1px solid var(--mj-border-default); border-radius: var(--mj-radius-md); background: var(--mj-bg-surface); overflow: hidden; box-shadow: var(--mj-shadow-sm); }
       .mja-content__toolbar { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--mj-bg-surface-card); border-bottom: 1px solid var(--mj-border-default); }
       .mja-content__stats { display: flex; align-items: center; gap: 8px; }
