@@ -124,6 +124,21 @@ Form Components (NgModule-declared, @RegisterClass)
 | `ActivityArtifactBadgeComponent` | `<bizapps-activity-artifact-badge>` | Standalone `OnPush` clickable MJ Doc badge composing `<mj-surface>`, `<mj-badge>`, and `<mj-icon>` hydrated via batched `LoadActivityArtifactsByIDs` (`RunViews`, `ResultType: 'simple'`, `CacheLocal: false`, zero-call short-circuit) with graceful unavailable fallback state and `OpenDoc`/`UnlinkDoc` outputs |
 | `ActivityArtifactSectionComponent` | `<bizapps-activity-artifact-section>` | Standalone `OnPush` opt-in MJ Doc link, atomic expand (`TransactionGroup` / compensating rollback), and safe unlink (preserving `Description`/`Details`) section embedded in Activity forms and drawers |
 
+### Header & Overview Form Panels (`ui-primitives-core`)
+
+Six read-only header and overview `BaseFormPanel` contributions (plus their identity header strips) compose `@memberjunction/ui-primitives-core/angular` (`<mj-card>`, `<mj-badge>`, `<mj-row>`, `<mj-icon>`) inside `<mj-surface Level="bare" [Frameless]="true" Padding="none">` while preserving exact `ClassFactory` `slot`/`sortKey` registrations, field order, labels, and bindings:
+
+| Panel | Entity & Slot / `sortKey` | Migrated Primitives & Hardening |
+|---|---|---|
+| `ActivityHeaderPanel` (`ActivityIdentityComponent`) | `MJ_BizApps_Common: Activities` (`before-fields`, `100`) | `<mj-surface>` + `<mj-card>`, `<mj-badge>`, `<mj-row>`; guards non-UUID/absent IDs and missing `CurrentUser` with zero `RunView` calls and `LogError` on load failure |
+| `OrganizationHeaderPanel` (`OrganizationIdentityComponent`) | `MJ_BizApps_Common: Organizations` (`before-fields`, `100`) | `<mj-surface>` + `<mj-card>`, `<mj-badge>`, `<mj-row>`; preserves `Parent Org`, `Website`, `Email`, `Location` order and `[mjRecordLink]` navigation |
+| `PersonHeaderPanel` (`PersonIdentityComponent`) | `MJ_BizApps_Common: People` (`before-fields`, `100`) | `<mj-surface>` + `<mj-card>`, `<mj-badge>` (interactive job-function toggle), `<mj-row>`; guards `ToggleAllFunctions` with UUID/`CurrentUser` checks, `CacheLocal: false`, and `LogError` |
+| `ActivityContentPanel` | `MJ_BizApps_Common: Activities` (`after-fields`, `150`) | `<mj-surface>` + `<mj-card>` reader/empty states, `<mj-badge>` word/character pills, `<mj-icon>`; hardens `HydrateArtifactBadge` and `CopyToClipboard` with `LogError` |
+| `ActivityFilesPanel` | `MJ_BizApps_Common: Activities` (`after-fields`, `70`) | `<mj-surface>` + `<mj-card>`, `<mj-row>`, `<mj-badge>` kind chips, `<mj-icon>`; guards unsaved/non-UUID/missing `CurrentUser` with zero `RunView` calls and `LogError` |
+| `ActivityLinksPanel` | `MJ_BizApps_Common: Activities` (`after-fields`, `80`) | `<mj-surface>` + `<mj-card>`, `<mj-row>`, `<mj-badge>` role chips, `<mj-icon>`; guards unsaved/non-UUID/missing `CurrentUser` with zero `RunView` calls and `LogError` |
+
+Six audited interactive/specialized panels remain intentionally untouched (`ActivityHierarchyPanel`, `ActivityTypeHierarchyPanel`, `CompanySenderIdentitiesPanel`, `OrganizationAddressesPanel`, `OrganizationContactMethodsPanel`, and `OrganizationHierarchyPanel`).
+
 ### Composed Detail Views
 
 | Component | Selector | Description |
