@@ -1,9 +1,18 @@
-import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Input, OnInit, Optional, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { CompositeKey, LogError, RunView } from '@memberjunction/core';
+import { CompositeKey, IMetadataProvider, LogError, Metadata, RunView, UserInfo } from '@memberjunction/core';
+import { IsValidUUID } from '@memberjunction/global';
 import { UserInfoEngine } from '@memberjunction/core-entities';
 import { BaseFormsModule, FormContext, FormNavigationEvent } from '@memberjunction/ng-base-forms';
 import { LinkDirectivesModule } from '@memberjunction/ng-link-directives';
+import {
+    MJBadgeComponent,
+    MJBadgeIconDirective,
+    MJCardComponent,
+    MJRowComponent,
+    MJRowContentDirective,
+} from '@memberjunction/ui-primitives-core/angular';
+import type { PrimitiveTone } from '@memberjunction/ui-primitives-core/core';
 import { mjBizAppsCommonPersonEntity } from '@mj-biz-apps/common-entities';
 import { EscapeFilterValue } from '../../data/directory-stats';
 
@@ -13,8 +22,18 @@ import { EscapeFilterValue } from '../../data/directory-stats';
  */
 @Component({
     standalone: true,
+    changeDetection: ChangeDetectionStrategy.OnPush,
     selector: 'bizapps-person-identity',
-    imports: [CommonModule, BaseFormsModule, LinkDirectivesModule],
+    imports: [
+        CommonModule,
+        BaseFormsModule,
+        LinkDirectivesModule,
+        MJCardComponent,
+        MJBadgeComponent,
+        MJBadgeIconDirective,
+        MJRowComponent,
+        MJRowContentDirective,
+    ],
     templateUrl: './person-identity.component.html',
     styleUrls: ['./identity-header.css'],
 })
@@ -22,6 +41,7 @@ export class PersonIdentityComponent implements OnInit {
     @Input({ required: true }) Record!: mjBizAppsCommonPersonEntity;
     @Input() EditMode = false;
     @Input() FormContext?: FormContext;
+    @Input() Provider?: IMetadataProvider;
     @Output() Navigate = new EventEmitter<FormNavigationEvent>();
 
     public Collapsed = false;
@@ -29,29 +49,43 @@ export class PersonIdentityComponent implements OnInit {
     public ShowAllFunctions = false;
     public LoadingFunctions = false;
 
+    constructor(@Optional() private readonly cdr?: ChangeDetectorRef) {}
+
     public async ToggleAllFunctions(): Promise<void> {
         this.ShowAllFunctions = !this.ShowAllFunctions;
-        if (this.ShowAllFunctions && this.AllJobFunctions.length === 0 && this.Record.ID) {
-            this.LoadingFunctions = true;
-            try {
-                const rv = new RunView(this.Record.RunViewProviderToUse);
-                const result = await rv.RunView<{ JobFunction: string }>({
-                    EntityName: 'MJ_BizApps_Common: Person Job Functions',
-                    Fields: ['JobFunction'],
-                    ExtraFilter: `PersonID = '${EscapeFilterValue(this.Record.ID)}'`,
-                    OrderBy: 'Sequence ASC, JobFunction ASC',
-                    ResultType: 'simple',
-                });
-                if (result.Success && result.Results) {
-                    this.AllJobFunctions = result.Results.map(r => r.JobFunction).filter(Boolean);
-                } else if (!result.Success) {
-                    LogError(`PersonIdentity: failed to load job functions for person '${this.Record.ID}': ${result.ErrorMessage ?? 'unknown error'}`);
-                }
-            } catch (err) {
-                LogError('PersonIdentity: error loading job functions', undefined, err);
-            } finally {
-                this.LoadingFunctions = false;
+        const personId = this.Record?.ID?.trim() ?? '';
+        if (!this.ShowAllFunctions || this.AllJobFunctions.length > 0 || !personId || !IsValidUUID(personId)) {
+            this.cdr?.markForCheck();
+            return;
+        }
+        const provider = this.Provider ?? Metadata.Provider;
+        const currentUser = (provider as { CurrentUser?: UserInfo | null } | undefined)?.CurrentUser;
+        if (!provider || !currentUser) {
+            this.cdr?.markForCheck();
+            return;
+        }
+        this.LoadingFunctions = true;
+        this.cdr?.markForCheck();
+        try {
+            const rv = RunView.FromMetadataProvider(provider);
+            const result = await rv.RunView<{ JobFunction: string }>({
+                EntityName: 'MJ_BizApps_Common: Person Job Functions',
+                Fields: ['JobFunction'],
+                ExtraFilter: `PersonID = '${EscapeFilterValue(personId)}'`,
+                OrderBy: 'Sequence ASC, JobFunction ASC',
+                ResultType: 'simple',
+                CacheLocal: false,
+            });
+            if (result.Success && result.Results) {
+                this.AllJobFunctions = result.Results.map(r => r.JobFunction).filter(Boolean);
+            } else if (!result.Success) {
+                LogError(`PersonIdentity.ToggleAllFunctions: failed to load job functions for person '${personId}': ${result.ErrorMessage ?? 'unknown error'}`);
             }
+        } catch (err) {
+            LogError('PersonIdentity.ToggleAllFunctions: error loading job functions', undefined, err);
+        } finally {
+            this.LoadingFunctions = false;
+            this.cdr?.markForCheck();
         }
     }
 
@@ -103,6 +137,17 @@ export class PersonIdentityComponent implements OnInit {
                 return 'warning';
             default:
                 return 'muted';
+        }
+    }
+
+    public get PrimitiveStatusTone(): PrimitiveTone {
+        switch (this.StatusTone) {
+            case 'success':
+                return 'success';
+            case 'warning':
+                return 'warning';
+            default:
+                return 'neutral';
         }
     }
 
