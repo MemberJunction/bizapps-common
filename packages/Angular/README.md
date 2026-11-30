@@ -138,6 +138,22 @@ Form Components (NgModule-declared, @RegisterClass)
 | `BizAppsPersonFormComponent` | `<bizapps-person-form>` | `MJ.BizApps.Common: People` |
 | `BizAppsOrganizationFormComponent` | `<bizapps-organization-form>` | `MJ.BizApps.Common: Organizations` |
 
+### Form Panels — Read-Only Primitive Composition
+
+Read-only `BaseFormPanel` contributions wrap their root in `<mj-surface Level="bare" [Frameless]="true" Padding="none">`, compose `@memberjunction/ui-primitives-core/angular` (`<mj-card>`, `<mj-badge>`, `<mj-row>`, `<mj-stat-tile>`, `<mj-icon>`), preserve original `BaseFormPanel` slot/`sortKey`/`replacesSectionKey` registrations verbatim, and render fail-closed empty states when `Record` or `CurrentUser` is absent:
+
+| Panel | Registration Key | Slot (`sortKey`) | Composed Primitives |
+|---|---|---|---|
+| `ActivityHeaderPanel` (`ActivityIdentityComponent`) | `form-panel:Activities:header` | `before-fields` (`100`) | `<mj-surface>`, `<mj-card>`, `<mj-badge>`, `<mj-row>` |
+| `OrganizationHeaderPanel` (`OrganizationIdentityComponent`) | `form-panel:Organizations:header` | `before-fields` (`100`) | `<mj-surface>`, `<mj-card>`, `<mj-badge>`, `<mj-row>` |
+| `PersonHeaderPanel` (`PersonIdentityComponent`) | `form-panel:People:header` | `before-fields` (`100`) | `<mj-surface>`, `<mj-card>`, `<mj-badge>`, `<mj-row>` |
+| `ActivityContentPanel` | `form-panel:Activities:content` | `after-fields` (`150`) | `<mj-surface>`, `<mj-card>`, `<mj-badge>`, `<mj-row>`, `<mj-icon>` |
+| `ActivityLinksPanel` | `form-panel:Activities:links` | `after-fields` (`80`) | `<mj-surface>`, `<mj-card>`, `<mj-badge>`, `<mj-row>`, `<mj-icon>` |
+| `ActivityFilesPanel` | `form-panel:Activities:files` | `after-fields` (`70`) | `<mj-surface>`, `<mj-card>`, `<mj-badge>`, `<mj-row>`, `<mj-icon>` |
+| `OrganizationStaffPanel` | `form-panel:Organizations:staff` | `after-fields` (`80`) | `<mj-surface>`, `<mj-stat-tile>` (via `StatTileComponent`), `<mj-badge>`, `<mj-row>`, `<mj-icon>` |
+
+Interactive CRUD and hierarchy-tree panels (`AddressEditorComponent`, `ContactMethodListComponent`, `CompanySenderIdentitiesComponent`, `PersonJobFunctionsComponent`, `RelationshipListComponent`, `OrgHierarchyTreeComponent`, `ActivityHierarchyPanel`, `ActivityTypeHierarchyPanel`) are intentionally excluded from read-only primitive substitution.
+
 ---
 
 ## Usage Examples
