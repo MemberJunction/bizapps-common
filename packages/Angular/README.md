@@ -149,10 +149,8 @@ Read-only `BaseFormPanel` contributions wrap their root in `<mj-surface Level="b
 | `PersonHeaderPanel` (`PersonIdentityComponent`) | `form-panel:People:header` | `before-fields` (`100`) | `<mj-surface>`, `<mj-card>`, `<mj-badge>`, `<mj-row>` |
 | `ActivityContentPanel` | `form-panel:Activities:content` | `after-fields` (`150`) | `<mj-surface>`, `<mj-card>`, `<mj-badge>`, `<mj-row>`, `<mj-icon>` |
 | `ActivityLinksPanel` | `form-panel:Activities:links` | `after-fields` (`80`) | `<mj-surface>`, `<mj-card>`, `<mj-badge>`, `<mj-row>`, `<mj-icon>` |
-| `ActivityFilesPanel` | `form-panel:Activities:files` | `after-fields` (`70`) | `<mj-surface>`, `<mj-card>`, `<mj-badge>`, `<mj-row>`, `<mj-icon>` |
-| `OrganizationStaffPanel` | `form-panel:Organizations:staff` | `after-fields` (`80`) | `<mj-surface>`, `<mj-stat-tile>` (via `StatTileComponent`), `<mj-badge>`, `<mj-row>`, `<mj-icon>` |
 
-Interactive CRUD and hierarchy-tree panels (`AddressEditorComponent`, `ContactMethodListComponent`, `CompanySenderIdentitiesComponent`, `PersonJobFunctionsComponent`, `RelationshipListComponent`, `OrgHierarchyTreeComponent`, `ActivityHierarchyPanel`, `ActivityTypeHierarchyPanel`) are intentionally excluded from read-only primitive substitution.
+Interactive CRUD, hierarchy-tree, and excluded candidate panels (`ActivityFilesPanel`, `AddressEditorComponent`, `ContactMethodListComponent`, `CompanySenderIdentitiesComponent`, `OrganizationStaffPanel`, `PersonJobFunctionsComponent`, `RelationshipListComponent`, `OrgHierarchyTreeComponent`, `ActivityHierarchyPanel`, `ActivityTypeHierarchyPanel`) remain unmodified in this slice.
 
 ---
 
