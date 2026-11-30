@@ -2,6 +2,7 @@ import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
 import { BaseFormsModule } from '@memberjunction/ng-base-forms';
+import { MJSurfaceComponent } from '@memberjunction/ui-primitives-core/angular';
 
 import { AddressEditorComponent } from '../components/address-editor/address-editor.component';
 import { ContactMethodListComponent } from '../components/contact-method-list/contact-method-list.component';
@@ -59,6 +60,7 @@ const PANELS = [
     imports: [
         CommonModule,
         BaseFormsModule,
+        MJSurfaceComponent,
         AddressEditorComponent,
         ContactMethodListComponent,
         RelationshipListComponent,

@@ -1,165 +1,193 @@
-<div class="biz-hero" [class.biz-hero--collapsed]="Collapsed">
-    <div class="biz-hero__identity">
-        <div class="biz-hero__avatar" [style.background]="TypeBackground" aria-hidden="true">
-            <i [class]="TypeIcon" style="font-size: 1.5rem; color: var(--mj-brand-on-primary);"></i>
-        </div>
+<mj-surface Level="bare" [Frameless]="true" Padding="none">
+    @if (Record) {
+        <mj-card class="biz-hero" [class.biz-hero--collapsed]="Collapsed" Level="base" Elevation="md" Padding="none" Gap="none">
+            <div class="biz-hero__identity">
+                <div class="biz-hero__avatar" [style.background]="TypeBackground" aria-hidden="true">
+                    <i [class]="TypeIcon" style="font-size: 1.5rem; color: var(--mj-brand-on-primary);"></i>
+                </div>
 
-        <div class="biz-hero__copy">
-            <div class="biz-hero__title-row">
-                <h1 class="biz-hero__name">{{ Record.Title || 'New Activity' }}</h1>
-            </div>
-            <div class="biz-hero__badges">
-                <span class="biz-hero__entity-chip">
-                    <i [class]="TypeIcon" aria-hidden="true"></i>
-                    {{ Record.ActivityType || 'Activity' }}
-                </span>
-                @if (Record.Direction) {
-                    <span class="biz-hero__chip" data-tone="info">
-                        <i [class]="DirectionIcon" aria-hidden="true"></i>
-                        {{ Record.Direction }}
-                    </span>
-                }
-                @if (Record.Status) {
-                    <span class="biz-hero__chip" [attr.data-tone]="StatusTone">
-                        {{ Record.Status }}
-                    </span>
-                }
-                @if (Record.Outcome) {
-                    <span class="biz-hero__chip" data-tone="purple">
-                        <i class="fa-solid fa-flag" aria-hidden="true"></i>
-                        {{ Record.Outcome }}
-                    </span>
-                }
-                @if (SentimentDisplay) {
-                    <span class="biz-hero__chip" [attr.data-tone]="SentimentTone" title="Derived Sentiment Score">
-                        <i [class]="SentimentIcon" aria-hidden="true"></i>
-                        Sentiment {{ SentimentDisplay }}
-                    </span>
-                }
-                @if (Record.ArtifactID) {
-                    <bizapps-activity-artifact-badge
-                        [Badge]="LinkedArtifactBadge"
-                        (OpenDoc)="OnOpenLinkedDoc($event)" />
-                }
-            </div>
-        </div>
-
-        <button type="button"
-                class="biz-hero__toggle"
-                [title]="Collapsed ? 'Expand header' : 'Collapse header'"
-                [attr.aria-label]="Collapsed ? 'Expand header' : 'Collapse header'"
-                (click)="ToggleCollapsed()">
-            <i [class]="Collapsed ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-up'" aria-hidden="true"></i>
-        </button>
-    </div>
-
-    @if (!Collapsed) {
-        <div class="biz-hero__summary">
-            @if (Record.StartedAt) {
-                <div class="biz-hero__stat">
-                    <span class="biz-hero__stat-label">When</span>
-                    <span class="biz-hero__stat-val">
-                        {{ Record.StartedAt | date:'MMM d, y, h:mm a' }}
-                        @if (DurationText) {
-                            <span style="opacity: 0.75; font-size: 0.88em; font-weight: 500;">({{ DurationText }})</span>
+                <div class="biz-hero__copy">
+                    <div class="biz-hero__title-row">
+                        <h1 class="biz-hero__name">{{ Record.Title || 'New Activity' }}</h1>
+                    </div>
+                    <div class="biz-hero__badges">
+                        <mj-badge class="biz-hero__entity-chip" Tone="info" Variant="subtle" Size="sm">
+                            <i mjBadgeIcon [class]="TypeIcon" aria-hidden="true"></i>
+                            {{ Record.ActivityType || 'Activity' }}
+                        </mj-badge>
+                        @if (Record.Direction) {
+                            <mj-badge class="biz-hero__chip" Tone="info" Variant="subtle" Size="sm" [Pill]="true">
+                                <i mjBadgeIcon [class]="DirectionIcon" aria-hidden="true"></i>
+                                {{ Record.Direction }}
+                            </mj-badge>
                         }
-                    </span>
+                        @if (Record.Status) {
+                            <mj-badge
+                                class="biz-hero__chip"
+                                [Tone]="PrimitiveStatusTone"
+                                Variant="subtle"
+                                Size="sm"
+                                [Pill]="true"
+                                [Dot]="PrimitiveStatusTone === 'success'">
+                                {{ Record.Status }}
+                            </mj-badge>
+                        }
+                        @if (Record.Outcome) {
+                            <mj-badge class="biz-hero__chip" Tone="info" Variant="outline" Size="sm" [Pill]="true">
+                                <i mjBadgeIcon class="fa-solid fa-flag" aria-hidden="true"></i>
+                                {{ Record.Outcome }}
+                            </mj-badge>
+                        }
+                        @if (SentimentDisplay) {
+                            <mj-badge
+                                class="biz-hero__chip"
+                                [Tone]="PrimitiveSentimentTone"
+                                Variant="subtle"
+                                Size="sm"
+                                [Pill]="true"
+                                title="Derived Sentiment Score">
+                                <i mjBadgeIcon [class]="SentimentIcon" aria-hidden="true"></i>
+                                Sentiment {{ SentimentDisplay }}
+                            </mj-badge>
+                        }
+                        @if (Record.ArtifactID) {
+                            <bizapps-activity-artifact-badge
+                                [Badge]="LinkedArtifactBadge"
+                                (OpenDoc)="OnOpenLinkedDoc($event)" />
+                        }
+                    </div>
                 </div>
-            }
-            @if (Record.LoggedByUser) {
-                <div class="biz-hero__stat">
-                    <span class="biz-hero__stat-label">Logged By</span>
-                    <span class="biz-hero__stat-val">{{ Record.LoggedByUser }}</span>
-                </div>
-            }
-            @if (LocationDisplay) {
-                <div class="biz-hero__stat">
-                    <span class="biz-hero__stat-label">Location</span>
-                    <span class="biz-hero__stat-val">
-                        <i class="fa-solid fa-location-dot" style="font-size: 0.85em; opacity: 0.7; margin-right: 4px;" aria-hidden="true"></i>
-                        {{ LocationDisplay }}
-                    </span>
-                </div>
-            }
-            @if (MeetingURL) {
-                <div class="biz-hero__stat">
-                    <span class="biz-hero__stat-label">Video Meeting</span>
-                    <a [href]="MeetingURL" target="_blank" rel="noopener noreferrer" class="biz-hero__stat-val" style="color: var(--mj-brand-primary); text-decoration: underline; display: inline-flex; align-items: center; gap: 4px;">
-                        <i class="fa-solid fa-video" aria-hidden="true"></i>
-                        Join Meeting
-                    </a>
-                </div>
-            }
-            @if (Record.Source) {
-                <div class="biz-hero__stat">
-                    <span class="biz-hero__stat-label">Source</span>
-                    <span class="biz-hero__stat-val">
-                        <i class="fa-solid fa-cloud" style="font-size: 0.85em; opacity: 0.7; margin-right: 4px;" aria-hidden="true"></i>
-                        {{ SourceDisplay }}
-                    </span>
-                </div>
-            }
-            @if (Record.ParentActivityID) {
-                <div class="biz-hero__stat">
-                    <span class="biz-hero__stat-label">Thread / Parent</span>
-                    <button type="button" class="biz-hero__stat-val"
-                            [mjRecordLink]="Record"
-                            FieldName="ParentActivityID"
-                            EntityName="MJ_BizApps_Common: Activities"
-                            [HandleClick]="false"
-                            (Navigate)="Navigate.emit($event)"
-                            (click)="OnParentActivityClick($event)">
-                        <i class="fa-solid fa-reply" style="font-size: 0.85em; opacity: 0.7; margin-right: 4px;" aria-hidden="true"></i>
-                        {{ ParentActivityLabel }}
-                    </button>
-                </div>
-            }
-        </div>
 
-        @if (Record.Description) {
-            <div style="padding-top: var(--mj-space-2, 8px); border-top: 1px solid var(--mj-border-subtle); font-size: var(--mj-text-sm, 13px); line-height: 1.5; color: var(--mj-text-secondary); white-space: pre-wrap;">
-                {{ Record.Description }}
+                <button type="button"
+                        class="biz-hero__toggle"
+                        [title]="Collapsed ? 'Expand header' : 'Collapse header'"
+                        [attr.aria-label]="Collapsed ? 'Expand header' : 'Collapse header'"
+                        (click)="ToggleCollapsed()">
+                    <i [class]="Collapsed ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-up'" aria-hidden="true"></i>
+                </button>
             </div>
-        }
-    }
 
-    <!--
-      EDIT MODE. This hero replaces the generated "Activity Details" section (`replacesSectionKey:
-      'activityDetails'` on ActivityHeaderPanel), so every field that section carried has to be
-      editable here or it is editable nowhere. Description is owned by the Notes panel
-      (ActivityContentPanel) and is left out so one field is not bound to two editors.
-      Shown whether or not the hero is collapsed.
-    -->
-    @if (EditMode) {
-        <div class="biz-hero__edit">
-            <div class="biz-hero__field">
-                <mj-form-field [Record]="Record" [ShowLabel]="true" FieldName="ActivityTypeID"
-                    Type="textbox" [EditMode]="EditMode" [FormContext]="FormContext" LinkType="Record"></mj-form-field>
-            </div>
-            <div class="biz-hero__field">
-                <mj-form-field [Record]="Record" [ShowLabel]="true" FieldName="Title"
-                    Type="textbox" [EditMode]="EditMode" [FormContext]="FormContext"></mj-form-field>
-            </div>
-            <div class="biz-hero__field">
-                <mj-form-field [Record]="Record" [ShowLabel]="true" FieldName="Direction"
-                    Type="select" [EditMode]="EditMode" [FormContext]="FormContext"></mj-form-field>
-            </div>
-            <div class="biz-hero__field">
-                <mj-form-field [Record]="Record" [ShowLabel]="true" FieldName="Status"
-                    Type="select" [EditMode]="EditMode" [FormContext]="FormContext"></mj-form-field>
-            </div>
-            <div class="biz-hero__field">
-                <mj-form-field [Record]="Record" [ShowLabel]="true" FieldName="Outcome"
-                    Type="select" [EditMode]="EditMode" [FormContext]="FormContext"></mj-form-field>
-            </div>
-            <div class="biz-hero__field">
-                <mj-form-field [Record]="Record" [ShowLabel]="true" FieldName="SentimentScore"
-                    Type="number" [EditMode]="EditMode" [FormContext]="FormContext"></mj-form-field>
-            </div>
-            <div class="biz-hero__field biz-hero__field--span">
-                <mj-form-field [Record]="Record" [ShowLabel]="true" FieldName="Details"
-                    Type="textarea" [EditMode]="EditMode" [FormContext]="FormContext"></mj-form-field>
-            </div>
-        </div>
+            @if (!Collapsed) {
+                <div class="biz-hero__summary">
+                    @if (Record.StartedAt) {
+                        <mj-row class="biz-hero__stat" Density="sm" Tone="neutral">
+                            <div mjRowContent class="biz-hero__stat-content">
+                                <span class="biz-hero__stat-label">When</span>
+                                <span class="biz-hero__stat-val">
+                                    {{ Record.StartedAt | date:'MMM d, y, h:mm a' }}
+                                    @if (DurationText) {
+                                        <span style="opacity: 0.75; font-size: 0.88em; font-weight: 500;">({{ DurationText }})</span>
+                                    }
+                                </span>
+                            </div>
+                        </mj-row>
+                    }
+                    @if (Record.LoggedByUser) {
+                        <mj-row class="biz-hero__stat" Density="sm" Tone="neutral">
+                            <div mjRowContent class="biz-hero__stat-content">
+                                <span class="biz-hero__stat-label">Logged By</span>
+                                <span class="biz-hero__stat-val">{{ Record.LoggedByUser }}</span>
+                            </div>
+                        </mj-row>
+                    }
+                    @if (LocationDisplay) {
+                        <mj-row class="biz-hero__stat" Density="sm" Tone="neutral">
+                            <div mjRowContent class="biz-hero__stat-content">
+                                <span class="biz-hero__stat-label">Location</span>
+                                <span class="biz-hero__stat-val">
+                                    <i class="fa-solid fa-location-dot" style="font-size: 0.85em; opacity: 0.7; margin-right: 4px;" aria-hidden="true"></i>
+                                    {{ LocationDisplay }}
+                                </span>
+                            </div>
+                        </mj-row>
+                    }
+                    @if (MeetingURL) {
+                        <mj-row class="biz-hero__stat" Density="sm" Tone="neutral">
+                            <div mjRowContent class="biz-hero__stat-content">
+                                <span class="biz-hero__stat-label">Video Meeting</span>
+                                <a [href]="MeetingURL" target="_blank" rel="noopener noreferrer" class="biz-hero__stat-val" style="color: var(--mj-brand-primary); text-decoration: underline; display: inline-flex; align-items: center; gap: 4px;">
+                                    <i class="fa-solid fa-video" aria-hidden="true"></i>
+                                    Join Meeting
+                                </a>
+                            </div>
+                        </mj-row>
+                    }
+                    @if (Record.Source) {
+                        <mj-row class="biz-hero__stat" Density="sm" Tone="neutral">
+                            <div mjRowContent class="biz-hero__stat-content">
+                                <span class="biz-hero__stat-label">Source</span>
+                                <span class="biz-hero__stat-val">
+                                    <i class="fa-solid fa-cloud" style="font-size: 0.85em; opacity: 0.7; margin-right: 4px;" aria-hidden="true"></i>
+                                    {{ SourceDisplay }}
+                                </span>
+                            </div>
+                        </mj-row>
+                    }
+                    @if (Record.ParentActivityID) {
+                        <mj-row class="biz-hero__stat" Density="sm" Tone="neutral">
+                            <div mjRowContent class="biz-hero__stat-content">
+                                <span class="biz-hero__stat-label">Thread / Parent</span>
+                                <button type="button" class="biz-hero__stat-val"
+                                        [mjRecordLink]="Record"
+                                        FieldName="ParentActivityID"
+                                        EntityName="MJ_BizApps_Common: Activities"
+                                        [HandleClick]="false"
+                                        (Navigate)="Navigate.emit($event)"
+                                        (click)="OnParentActivityClick($event)">
+                                    <i class="fa-solid fa-reply" style="font-size: 0.85em; opacity: 0.7; margin-right: 4px;" aria-hidden="true"></i>
+                                    {{ ParentActivityLabel }}
+                                </button>
+                            </div>
+                        </mj-row>
+                    }
+                </div>
+
+                @if (Record.Description) {
+                    <div style="padding-top: var(--mj-space-2, 8px); border-top: 1px solid var(--mj-border-subtle); font-size: var(--mj-text-sm, 13px); line-height: 1.5; color: var(--mj-text-secondary); white-space: pre-wrap;">
+                        {{ Record.Description }}
+                    </div>
+                }
+            }
+
+            <!--
+              EDIT MODE. This hero replaces the generated "Activity Details" section (`replacesSectionKey:
+              'activityDetails'` on ActivityHeaderPanel), so every field that section carried has to be
+              editable here or it is editable nowhere. Description is owned by the Notes panel
+              (ActivityContentPanel) and is left out so one field is not bound to two editors.
+              Shown whether or not the hero is collapsed.
+            -->
+            @if (EditMode) {
+                <div class="biz-hero__edit">
+                    <div class="biz-hero__field">
+                        <mj-form-field [Record]="Record" [ShowLabel]="true" FieldName="ActivityTypeID"
+                            Type="textbox" [EditMode]="EditMode" [FormContext]="FormContext" LinkType="Record"></mj-form-field>
+                    </div>
+                    <div class="biz-hero__field">
+                        <mj-form-field [Record]="Record" [ShowLabel]="true" FieldName="Title"
+                            Type="textbox" [EditMode]="EditMode" [FormContext]="FormContext"></mj-form-field>
+                    </div>
+                    <div class="biz-hero__field">
+                        <mj-form-field [Record]="Record" [ShowLabel]="true" FieldName="Direction"
+                            Type="select" [EditMode]="EditMode" [FormContext]="FormContext"></mj-form-field>
+                    </div>
+                    <div class="biz-hero__field">
+                        <mj-form-field [Record]="Record" [ShowLabel]="true" FieldName="Status"
+                            Type="select" [EditMode]="EditMode" [FormContext]="FormContext"></mj-form-field>
+                    </div>
+                    <div class="biz-hero__field">
+                        <mj-form-field [Record]="Record" [ShowLabel]="true" FieldName="Outcome"
+                            Type="select" [EditMode]="EditMode" [FormContext]="FormContext"></mj-form-field>
+                    </div>
+                    <div class="biz-hero__field">
+                        <mj-form-field [Record]="Record" [ShowLabel]="true" FieldName="SentimentScore"
+                            Type="number" [EditMode]="EditMode" [FormContext]="FormContext"></mj-form-field>
+                    </div>
+                    <div class="biz-hero__field biz-hero__field--span">
+                        <mj-form-field [Record]="Record" [ShowLabel]="true" FieldName="Details"
+                            Type="textarea" [EditMode]="EditMode" [FormContext]="FormContext"></mj-form-field>
+                    </div>
+                </div>
+            }
+        </mj-card>
     }
-</div>
+</mj-surface>

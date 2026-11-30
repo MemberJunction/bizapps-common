@@ -1,9 +1,18 @@
-import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Inject, Input, OnInit, Optional, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { CompositeKey, LogError, RunView } from '@memberjunction/core';
 import { UserInfoEngine } from '@memberjunction/core-entities';
 import { BaseFormsModule, FormContext, FormNavigationEvent } from '@memberjunction/ng-base-forms';
 import { LinkDirectivesModule } from '@memberjunction/ng-link-directives';
+import {
+    MJBadgeComponent,
+    MJBadgeIconDirective,
+    MJCardComponent,
+    MJRowComponent,
+    MJRowContentDirective,
+    MJSurfaceComponent,
+} from '@memberjunction/ui-primitives-core/angular';
+import type { PrimitiveTone } from '@memberjunction/ui-primitives-core/core';
 import { mjBizAppsCommonPersonEntity } from '@mj-biz-apps/common-entities';
 import { EscapeFilterValue } from '../../data/directory-stats';
 
@@ -13,8 +22,19 @@ import { EscapeFilterValue } from '../../data/directory-stats';
  */
 @Component({
     standalone: true,
+    changeDetection: ChangeDetectionStrategy.OnPush,
     selector: 'bizapps-person-identity',
-    imports: [CommonModule, BaseFormsModule, LinkDirectivesModule],
+    imports: [
+        CommonModule,
+        BaseFormsModule,
+        LinkDirectivesModule,
+        MJSurfaceComponent,
+        MJCardComponent,
+        MJBadgeComponent,
+        MJBadgeIconDirective,
+        MJRowComponent,
+        MJRowContentDirective,
+    ],
     templateUrl: './person-identity.component.html',
     styleUrls: ['./identity-header.css'],
 })
@@ -29,10 +49,14 @@ export class PersonIdentityComponent implements OnInit {
     public ShowAllFunctions = false;
     public LoadingFunctions = false;
 
+    constructor(@Optional() @Inject(ChangeDetectorRef) private readonly cdr?: ChangeDetectorRef) {}
+
     public async ToggleAllFunctions(): Promise<void> {
         this.ShowAllFunctions = !this.ShowAllFunctions;
-        if (this.ShowAllFunctions && this.AllJobFunctions.length === 0 && this.Record.ID) {
+        this.cdr?.markForCheck();
+        if (this.ShowAllFunctions && this.AllJobFunctions.length === 0 && this.Record?.ID) {
             this.LoadingFunctions = true;
+            this.cdr?.markForCheck();
             try {
                 const rv = new RunView(this.Record.RunViewProviderToUse);
                 const result = await rv.RunView<{ JobFunction: string }>({
@@ -51,6 +75,7 @@ export class PersonIdentityComponent implements OnInit {
                 LogError('PersonIdentity: error loading job functions', undefined, err);
             } finally {
                 this.LoadingFunctions = false;
+                this.cdr?.markForCheck();
             }
         }
     }
@@ -60,7 +85,8 @@ export class PersonIdentityComponent implements OnInit {
         if (raw) {
             try {
                 this.Collapsed = JSON.parse(raw) === true;
-            } catch {
+            } catch (err) {
+                LogError('PersonIdentity.ngOnInit failed to parse collapsed preference', undefined, err);
                 this.Collapsed = false;
             }
         }
@@ -72,19 +98,20 @@ export class PersonIdentityComponent implements OnInit {
             'mj.identityHeader.collapsed.person',
             JSON.stringify(this.Collapsed),
         );
+        this.cdr?.markForCheck();
     }
 
     public get DisplayTitle(): string {
-        return this.Record.CurrentJobTitle || this.Record.Title || '';
+        return this.Record?.CurrentJobTitle || this.Record?.Title || '';
     }
 
     public get Initials(): string {
-        const first = (this.Record.FirstName || '').trim();
-        const last = (this.Record.LastName || '').trim();
+        const first = (this.Record?.FirstName || '').trim();
+        const last = (this.Record?.LastName || '').trim();
         if (first && last) {
             return (first.charAt(0) + last.charAt(0)).toUpperCase();
         }
-        const name = (this.Record.DisplayName || `${first} ${last}`).trim();
+        const name = (this.Record?.DisplayName || `${first} ${last}`).trim();
         const parts = name.split(/\s+/).filter(Boolean);
         if (parts.length === 0) {
             return '?';
@@ -96,7 +123,7 @@ export class PersonIdentityComponent implements OnInit {
     }
 
     public get StatusTone(): 'success' | 'warning' | 'muted' {
-        switch (this.Record.Status) {
+        switch (this.Record?.Status) {
             case 'Active':
                 return 'success';
             case 'Deceased':
@@ -106,25 +133,36 @@ export class PersonIdentityComponent implements OnInit {
         }
     }
 
+    public get PrimitiveStatusTone(): PrimitiveTone {
+        switch (this.StatusTone) {
+            case 'success':
+                return 'success';
+            case 'warning':
+                return 'warning';
+            default:
+                return 'neutral';
+        }
+    }
+
     public get LocationLine(): string {
         const bits = [
-            this.Record.PrimaryAddressCity,
-            this.Record.PrimaryAddressState,
-            this.Record.PrimaryAddressCountry,
+            this.Record?.PrimaryAddressCity,
+            this.Record?.PrimaryAddressState,
+            this.Record?.PrimaryAddressCountry,
         ].filter((v): v is string => !!v && v.trim().length > 0);
         return bits.join(', ');
     }
 
     public get PreferredDiffers(): boolean {
-        const preferred = (this.Record.PreferredName || '').trim();
+        const preferred = (this.Record?.PreferredName || '').trim();
         if (!preferred) {
             return false;
         }
-        return preferred.toLowerCase() !== (this.Record.FirstName || '').trim().toLowerCase();
+        return preferred.toLowerCase() !== (this.Record?.FirstName || '').trim().toLowerCase();
     }
 
     public OnOrgClick(event: MouseEvent): void {
-        const id = this.Record.CurrentOrganizationID;
+        const id = this.Record?.CurrentOrganizationID;
         if (!id) {
             return;
         }

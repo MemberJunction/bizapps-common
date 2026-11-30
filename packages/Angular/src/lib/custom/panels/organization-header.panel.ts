@@ -19,12 +19,16 @@ import { mjBizAppsCommonOrganizationEntity } from '@mj-biz-apps/common-entities'
     standalone: false,
     selector: 'bizapps-organization-header-panel',
     template: `
-        <bizapps-organization-identity
-            [Record]="Record"
-            [EditMode]="EditMode"
-            [FormContext]="FormContext"
-            (Navigate)="FormComponent.OnFormNavigate($event)">
-        </bizapps-organization-identity>
+        <mj-surface Level="bare" [Frameless]="true" Padding="none">
+            @if (Record) {
+                <bizapps-organization-identity
+                    [Record]="Record"
+                    [EditMode]="EditMode"
+                    [FormContext]="FormContext"
+                    (Navigate)="FormComponent.OnFormNavigate($event)">
+                </bizapps-organization-identity>
+            }
+        </mj-surface>
     `,
 })
 export class OrganizationHeaderPanel extends BaseFormPanel<mjBizAppsCommonOrganizationEntity> {}

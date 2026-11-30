@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Input, OnInit, Optional, Output } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Inject, Input, OnInit, Optional, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { CompositeKey, LogError, Metadata, RunView } from '@memberjunction/core';
 import { IsValidUUID, UUIDsEqual } from '@memberjunction/global';
@@ -6,8 +6,18 @@ import { UserInfoEngine } from '@memberjunction/core-entities';
 import { BaseFormsModule, FormContext, FormNavigationEvent } from '@memberjunction/ng-base-forms';
 import { LinkDirectivesModule } from '@memberjunction/ng-link-directives';
 import { NavigationService } from '@memberjunction/ng-shared';
+import {
+    MJBadgeComponent,
+    MJBadgeIconDirective,
+    MJCardComponent,
+    MJRowComponent,
+    MJRowContentDirective,
+    MJSurfaceComponent,
+} from '@memberjunction/ui-primitives-core/angular';
+import type { PrimitiveTone } from '@memberjunction/ui-primitives-core/core';
 import type { mjBizAppsCommonActivityEntity } from '@mj-biz-apps/common-entities';
-import { ActivityArtifactBadgeComponent } from '../activity-artifact-badge/activity-artifact-badge.component'; import { LoadActivityArtifactsByIDs, OpenLinkedArtifact, ResolveActivityArtifactBadge, type ActivityArtifactBadgeState, type ActivityArtifactSummary } from '../../data/activity-artifact';
+import { ActivityArtifactBadgeComponent } from '../activity-artifact-badge/activity-artifact-badge.component';
+import { LoadActivityArtifactsByIDs, OpenLinkedArtifact, ResolveActivityArtifactBadge, type ActivityArtifactBadgeState, type ActivityArtifactSummary } from '../../data/activity-artifact';
 const ACTIVITIES_ENTITY = 'MJ_BizApps_Common: Activities';
 
 export interface ActivityTypeStyle {
@@ -66,9 +76,21 @@ const DEFAULT_STYLE: ActivityTypeStyle = {
  * computed duration timing, meeting URLs, linked MJ Doc badge, and participant/source summaries.
  */
 @Component({
-    standalone: true, changeDetection: ChangeDetectionStrategy.OnPush,
+    standalone: true,
+    changeDetection: ChangeDetectionStrategy.OnPush,
     selector: 'bizapps-activity-identity',
-    imports: [CommonModule, BaseFormsModule, LinkDirectivesModule, ActivityArtifactBadgeComponent],
+    imports: [
+        CommonModule,
+        BaseFormsModule,
+        LinkDirectivesModule,
+        MJSurfaceComponent,
+        MJCardComponent,
+        MJBadgeComponent,
+        MJBadgeIconDirective,
+        MJRowComponent,
+        MJRowContentDirective,
+        ActivityArtifactBadgeComponent,
+    ],
     templateUrl: './activity-identity.component.html',
     styleUrls: ['./identity-header.css'],
 })
@@ -84,12 +106,16 @@ export class ActivityIdentityComponent implements OnInit {
     private parentTitleFor: string | null = null;
 
     public ngOnInit(): void {
-        void this.loadParentTitle(); void this.loadLinkedArtifact();
+        if (this.Record) {
+            void this.loadParentTitle();
+            void this.loadLinkedArtifact();
+        }
         const raw = UserInfoEngine.Instance.GetSetting('mj.identityHeader.collapsed.activity');
         if (raw) {
             try {
                 this.Collapsed = JSON.parse(raw) === true;
-            } catch {
+            } catch (err) {
+                LogError('ActivityIdentity.ngOnInit failed to parse collapsed preference', undefined, err);
                 this.Collapsed = false;
             }
         }
@@ -101,10 +127,11 @@ export class ActivityIdentityComponent implements OnInit {
             'mj.identityHeader.collapsed.activity',
             JSON.stringify(this.Collapsed),
         );
+        this.cdr?.markForCheck();
     }
 
     public get TypeStyle(): ActivityTypeStyle {
-        const typeName = (this.Record.ActivityType || '').toLowerCase().trim();
+        const typeName = (this.Record?.ActivityType || '').toLowerCase().trim();
         return ACTIVITY_TYPE_STYLES[typeName] || DEFAULT_STYLE;
     }
 
@@ -117,7 +144,7 @@ export class ActivityIdentityComponent implements OnInit {
     }
 
     public get DirectionIcon(): string {
-        switch (this.Record.Direction) {
+        switch (this.Record?.Direction) {
             case 'Inbound':
                 return 'fa-solid fa-arrow-down-left';
             case 'Outbound':
@@ -129,7 +156,7 @@ export class ActivityIdentityComponent implements OnInit {
     }
 
     public get StatusTone(): 'success' | 'warning' | 'danger' | 'info' | 'muted' {
-        switch (this.Record.Status) {
+        switch (this.Record?.Status) {
             case 'Completed':
                 return 'success';
             case 'Scheduled':
@@ -144,8 +171,23 @@ export class ActivityIdentityComponent implements OnInit {
         }
     }
 
+    public get PrimitiveStatusTone(): PrimitiveTone {
+        switch (this.StatusTone) {
+            case 'success':
+                return 'success';
+            case 'warning':
+                return 'warning';
+            case 'danger':
+                return 'error';
+            case 'info':
+                return 'info';
+            default:
+                return 'neutral';
+        }
+    }
+
     public get SentimentDisplay(): string | null {
-        if (this.Record.SentimentScore === null || this.Record.SentimentScore === undefined) return null;
+        if (this.Record?.SentimentScore === null || this.Record?.SentimentScore === undefined) return null;
         const score = Number(this.Record.SentimentScore);
         if (isNaN(score)) return null;
         const sign = score > 0 ? '+' : '';
@@ -153,15 +195,19 @@ export class ActivityIdentityComponent implements OnInit {
     }
 
     public get SentimentTone(): 'success' | 'danger' | 'info' {
-        const score = Number(this.Record.SentimentScore ?? 0);
+        const score = Number(this.Record?.SentimentScore ?? 0);
         // UX: Sentiment badge classification thresholds (+0.25 positive, -0.25 negative).
         if (score >= 0.25) return 'success';
         if (score <= -0.25) return 'danger';
         return 'info';
     }
 
+    public get PrimitiveSentimentTone(): PrimitiveTone {
+        return this.SentimentTone === 'danger' ? 'error' : this.SentimentTone;
+    }
+
     public get SentimentIcon(): string {
-        const score = Number(this.Record.SentimentScore ?? 0);
+        const score = Number(this.Record?.SentimentScore ?? 0);
         // UX: Sentiment icon classification thresholds (+0.25 smile, -0.25 frown).
         if (score >= 0.25) return 'fa-solid fa-face-smile';
         if (score <= -0.25) return 'fa-solid fa-face-frown';
@@ -169,7 +215,7 @@ export class ActivityIdentityComponent implements OnInit {
     }
 
     public get DurationText(): string | null {
-        if (!this.Record.StartedAt || !this.Record.EndedAt) return null;
+        if (!this.Record?.StartedAt || !this.Record?.EndedAt) return null;
         const start = new Date(this.Record.StartedAt).getTime();
         const end = new Date(this.Record.EndedAt).getTime();
         if (isNaN(start) || isNaN(end) || end < start) return null;
@@ -183,24 +229,25 @@ export class ActivityIdentityComponent implements OnInit {
     }
 
     public get MeetingURL(): string | null {
-        if (!this.Record.Details) return null;
+        if (!this.Record?.Details) return null;
         try {
             const parsed = JSON.parse(this.Record.Details) as { MeetingURL?: string; JoinURL?: string; ConferenceURL?: string };
             return parsed.MeetingURL || parsed.JoinURL || parsed.ConferenceURL || null;
-        } catch {
+        } catch (err) {
+            LogError('ActivityIdentity.MeetingURL failed to parse Details JSON', undefined, err);
             return null;
         }
     }
 
     public get LocationDisplay(): string | null {
-        return this.Record.Location || this.Record.Address || null;
+        return this.Record?.Location || this.Record?.Address || null;
     }
 
     public get SourceDisplay(): string {
-        if (this.Record.SourceSystem) {
+        if (this.Record?.SourceSystem) {
             return `Synced from ${this.Record.SourceSystem}`;
         }
-        if (this.Record.Source && this.Record.Source !== 'Manual') {
+        if (this.Record?.Source && this.Record.Source !== 'Manual') {
             return `Synced (${this.Record.Source})`;
         }
         return 'Manual';
@@ -212,12 +259,12 @@ export class ActivityIdentityComponent implements OnInit {
      * `vwActivities` lacks the column, where it always reads null and hid the link.
      */
     public get ParentActivityLabel(): string {
-        const loaded = this.parentTitle && UUIDsEqual(this.parentTitleFor, this.Record.ParentActivityID);
+        const loaded = this.parentTitle && UUIDsEqual(this.parentTitleFor, this.Record?.ParentActivityID);
         return loaded ? (this.parentTitle as string) : 'Parent activity';
     }
 
     private async loadParentTitle(): Promise<void> {
-        const parentID = this.Record.ParentActivityID;
+        const parentID = this.Record?.ParentActivityID;
         if (!parentID) {
             return;
         }
@@ -226,25 +273,29 @@ export class ActivityIdentityComponent implements OnInit {
             LogError(`ActivityIdentity: ParentActivityID '${parentID}' is not a UUID; not loading its title`);
             return;
         }
-        const result = await new RunView(this.Record.RunViewProviderToUse).RunView<{ Title: string | null }>({
-            EntityName: ACTIVITIES_ENTITY,
-            Fields: ['Title'],
-            ExtraFilter: `ID = '${parentID.trim()}'`,
-            ResultType: 'simple',
-            MaxRows: 1,
-        });
-        if (!result.Success) {
-            // The link still renders, with a generic label; only the parent's name is missing.
-            LogError(`ActivityIdentity: failed to load parent activity '${parentID}': ${result.ErrorMessage ?? 'error'}`);
-            return;
+        try {
+            const result = await new RunView(this.Record.RunViewProviderToUse).RunView<{ Title: string | null }>({
+                EntityName: ACTIVITIES_ENTITY,
+                Fields: ['Title'],
+                ExtraFilter: `ID = '${parentID.trim()}'`,
+                ResultType: 'simple',
+                MaxRows: 1,
+            });
+            if (!result.Success) {
+                // The link still renders, with a generic label; only the parent's name is missing.
+                LogError(`ActivityIdentity: failed to load parent activity '${parentID}': ${result.ErrorMessage ?? 'error'}`);
+                return;
+            }
+            this.parentTitle = result.Results[0]?.Title || null;
+            this.parentTitleFor = parentID;
+            this.cdr?.markForCheck();
+        } catch (err) {
+            LogError(`ActivityIdentity.loadParentTitle failed for '${parentID}'`, undefined, err);
         }
-        this.parentTitle = result.Results[0]?.Title || null;
-        this.parentTitleFor = parentID;
-        this.cdr?.markForCheck();
     }
 
     public OnParentActivityClick(event: MouseEvent): void {
-        const id = this.Record.ParentActivityID;
+        const id = this.Record?.ParentActivityID;
         if (!id) return;
         event.preventDefault();
         event.stopPropagation();
@@ -260,8 +311,8 @@ export class ActivityIdentityComponent implements OnInit {
     public ArtifactHydrated = false;
 
     constructor(
-        @Optional() private readonly cdr?: ChangeDetectorRef,
-        @Optional() private readonly navService?: NavigationService,
+        @Optional() @Inject(ChangeDetectorRef) private readonly cdr?: ChangeDetectorRef,
+        @Optional() @Inject(NavigationService) private readonly navService?: NavigationService,
     ) {}
 
     public get LinkedArtifactBadge(): ActivityArtifactBadgeState {
@@ -281,8 +332,17 @@ export class ActivityIdentityComponent implements OnInit {
             this.ArtifactHydrated = true;
             return;
         }
-        this.HydratedArtifacts = await LoadActivityArtifactsByIDs([artifactID], Metadata.Provider);
-        this.ArtifactHydrated = true;
-        this.cdr?.markForCheck();
+        if (!Metadata.Provider?.CurrentUser) {
+            this.ArtifactHydrated = true;
+            return;
+        }
+        try {
+            this.HydratedArtifacts = await LoadActivityArtifactsByIDs([artifactID], Metadata.Provider);
+        } catch (err) {
+            LogError('ActivityIdentity.loadLinkedArtifact failed', undefined, err);
+        } finally {
+            this.ArtifactHydrated = true;
+            this.cdr?.markForCheck();
+        }
     }
 }

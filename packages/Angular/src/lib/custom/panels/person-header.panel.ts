@@ -20,12 +20,16 @@ import { mjBizAppsCommonPersonEntity } from '@mj-biz-apps/common-entities';
     standalone: false,
     selector: 'bizapps-person-header-panel',
     template: `
-        <bizapps-person-identity
-            [Record]="Record"
-            [EditMode]="EditMode"
-            [FormContext]="FormContext"
-            (Navigate)="FormComponent.OnFormNavigate($event)">
-        </bizapps-person-identity>
+        <mj-surface Level="bare" [Frameless]="true" Padding="none">
+            @if (Record) {
+                <bizapps-person-identity
+                    [Record]="Record"
+                    [EditMode]="EditMode"
+                    [FormContext]="FormContext"
+                    (Navigate)="FormComponent.OnFormNavigate($event)">
+                </bizapps-person-identity>
+            }
+        </mj-surface>
     `,
 })
 export class PersonHeaderPanel extends BaseFormPanel<mjBizAppsCommonPersonEntity> {}

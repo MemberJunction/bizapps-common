@@ -1,9 +1,18 @@
-import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Inject, Input, OnInit, Optional, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { CompositeKey } from '@memberjunction/core';
+import { CompositeKey, LogError } from '@memberjunction/core';
 import { UserInfoEngine } from '@memberjunction/core-entities';
 import { BaseFormsModule, FormContext, FormNavigationEvent } from '@memberjunction/ng-base-forms';
 import { LinkDirectivesModule } from '@memberjunction/ng-link-directives';
+import {
+    MJBadgeComponent,
+    MJBadgeIconDirective,
+    MJCardComponent,
+    MJRowComponent,
+    MJRowContentDirective,
+    MJSurfaceComponent,
+} from '@memberjunction/ui-primitives-core/angular';
+import type { PrimitiveTone } from '@memberjunction/ui-primitives-core/core';
 import { mjBizAppsCommonOrganizationEntity } from '@mj-biz-apps/common-entities';
 
 /**
@@ -12,8 +21,19 @@ import { mjBizAppsCommonOrganizationEntity } from '@mj-biz-apps/common-entities'
  */
 @Component({
     standalone: true,
+    changeDetection: ChangeDetectionStrategy.OnPush,
     selector: 'bizapps-organization-identity',
-    imports: [CommonModule, BaseFormsModule, LinkDirectivesModule],
+    imports: [
+        CommonModule,
+        BaseFormsModule,
+        LinkDirectivesModule,
+        MJSurfaceComponent,
+        MJCardComponent,
+        MJBadgeComponent,
+        MJBadgeIconDirective,
+        MJRowComponent,
+        MJRowContentDirective,
+    ],
     templateUrl: './organization-identity.component.html',
     styleUrls: ['./identity-header.css'],
 })
@@ -25,12 +45,15 @@ export class OrganizationIdentityComponent implements OnInit {
 
     public Collapsed = false;
 
+    constructor(@Optional() @Inject(ChangeDetectorRef) private readonly cdr?: ChangeDetectorRef) {}
+
     public ngOnInit(): void {
         const raw = UserInfoEngine.Instance.GetSetting('mj.identityHeader.collapsed.organization');
         if (raw) {
             try {
                 this.Collapsed = JSON.parse(raw) === true;
-            } catch {
+            } catch (err) {
+                LogError('OrganizationIdentity.ngOnInit failed to parse collapsed preference', undefined, err);
                 this.Collapsed = false;
             }
         }
@@ -42,10 +65,11 @@ export class OrganizationIdentityComponent implements OnInit {
             'mj.identityHeader.collapsed.organization',
             JSON.stringify(this.Collapsed),
         );
+        this.cdr?.markForCheck();
     }
 
     public get Initials(): string {
-        const name = (this.Record.Name || '').trim();
+        const name = (this.Record?.Name || '').trim();
         const parts = name.split(/\s+/).filter(Boolean);
         if (parts.length === 0) {
             return '?';
@@ -57,7 +81,7 @@ export class OrganizationIdentityComponent implements OnInit {
     }
 
     public get StatusTone(): 'success' | 'warning' | 'muted' {
-        switch (this.Record.Status) {
+        switch (this.Record?.Status) {
             case 'Active':
                 return 'success';
             case 'Dissolved':
@@ -67,25 +91,36 @@ export class OrganizationIdentityComponent implements OnInit {
         }
     }
 
+    public get PrimitiveStatusTone(): PrimitiveTone {
+        switch (this.StatusTone) {
+            case 'success':
+                return 'success';
+            case 'warning':
+                return 'warning';
+            default:
+                return 'neutral';
+        }
+    }
+
     public get LocationLine(): string {
         const bits = [
-            this.Record.PrimaryAddressCity,
-            this.Record.PrimaryAddressState,
-            this.Record.PrimaryAddressCountry,
+            this.Record?.PrimaryAddressCity,
+            this.Record?.PrimaryAddressState,
+            this.Record?.PrimaryAddressCountry,
         ].filter((v): v is string => !!v && v.trim().length > 0);
         return bits.join(', ');
     }
 
     public get LegalDiffers(): boolean {
-        const legal = (this.Record.LegalName || '').trim();
+        const legal = (this.Record?.LegalName || '').trim();
         if (!legal) {
             return false;
         }
-        return legal.toLowerCase() !== (this.Record.Name || '').trim().toLowerCase();
+        return legal.toLowerCase() !== (this.Record?.Name || '').trim().toLowerCase();
     }
 
     public OnParentClick(event: MouseEvent): void {
-        const id = this.Record.ParentID;
+        const id = this.Record?.ParentID;
         if (!id) {
             return;
         }
