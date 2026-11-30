@@ -186,6 +186,8 @@ describe('PersonHeaderPanel & PersonIdentityComponent (ui-primitives-core migrat
 
     it('preserves summary field labels, order, and job function loading with CacheLocal false', async () => {
         const html = readFileSync(resolve(IDENTITY_DIR, 'person-identity.component.html'), 'utf8');
+        expect(html).toContain('alt="{{ Record.DisplayName || \'\' }}"');
+        expect(html).not.toMatch(/<img\b(?![^>]*\balt\s*=)[^>]*>/i);
         const expectedLabels = ['Title', 'Organization', 'Email', 'Location'];
         let lastIndex = -1;
         for (const label of expectedLabels) {

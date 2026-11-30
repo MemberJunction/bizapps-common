@@ -138,6 +138,8 @@ describe('OrganizationHeaderPanel & OrganizationIdentityComponent (ui-primitives
 
     it('preserves summary field labels, order, tones, initials, and empty-state safety', () => {
         const html = readFileSync(resolve(IDENTITY_DIR, 'organization-identity.component.html'), 'utf8');
+        expect(html).toContain('alt="{{ Record.Name || \'\' }}"');
+        expect(html).not.toMatch(/<img\b(?![^>]*\balt\s*=)[^>]*>/i);
         const expectedLabels = ['Parent Org', 'Website', 'Email', 'Location'];
         let lastIndex = -1;
         for (const label of expectedLabels) {

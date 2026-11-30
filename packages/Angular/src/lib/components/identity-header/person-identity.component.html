@@ -2,7 +2,7 @@
     <div class="biz-hero__identity">
         <div class="biz-hero__avatar" aria-hidden="true">
             @if (Record.PhotoURL && !EditMode) {
-                <img [src]="Record.PhotoURL" [alt]="Record.DisplayName" (error)="OnPhotoError($event)">
+                <img [src]="Record.PhotoURL" alt="{{ Record.DisplayName || '' }}" (error)="OnPhotoError($event)">
             } @else {
                 <span class="biz-hero__initials">{{ Initials }}</span>
             }
