@@ -1,0 +1,184 @@
+<mj-surface
+    class="common-widget-root"
+    Level="bare"
+    [Frameless]="true"
+    Padding="none">
+    <mj-card
+        class="common-widget-card"
+        Level="base"
+        Elevation="none"
+        Padding="md"
+        Gap="sm">
+        <div mjCardHeader class="common-widget-header">
+            <div class="common-widget-title-group">
+                <span class="common-widget-title">Common Recent Activity</span>
+                <span class="common-widget-subtitle">
+                    Latest updates across Activities, People, Organizations &amp; Relationships
+                </span>
+            </div>
+            <mj-badge
+                [Tone]="HeaderStatusTone"
+                Variant="subtle"
+                [Size]="IsCompactSurface ? 'xs' : 'sm'"
+                [Pill]="true">
+                {{ HeaderStatusText }}
+            </mj-badge>
+        </div>
+
+        <div mjCardBody class="common-widget-body">
+            <div class="common-widget-kpis">
+                <mj-stat-tile
+                    class="common-widget-kpi-tile"
+                    Label="Updates"
+                    [Value]="TotalCountDisplay"
+                    IconName="activity"
+                    IconTone="info"
+                    Size="sm"
+                    Level="elevated"
+                    Elevation="sm"
+                    [AriaLabel]="'Updates: ' + TotalCountDisplay" />
+                <mj-stat-tile
+                    class="common-widget-kpi-tile"
+                    Label="Activities"
+                    [Value]="ActivitiesCountDisplay"
+                    IconName="check"
+                    IconTone="success"
+                    Size="sm"
+                    Level="elevated"
+                    Elevation="sm"
+                    [AriaLabel]="'Activities: ' + ActivitiesCountDisplay" />
+                <mj-card
+                    class="common-widget-metric-card"
+                    Level="elevated"
+                    Elevation="sm"
+                    Padding="sm"
+                    Gap="xs">
+                    <mj-metric
+                        Label="Directory"
+                        [Value]="DirectoryCountDisplay"
+                        Size="sm"
+                        Density="sm"
+                        Tone="neutral" />
+                </mj-card>
+            </div>
+
+            <div class="common-widget-list-slot">
+                @if (IsLoading && !Summary.HasLoadedOnce) {
+                    <mj-card
+                        class="common-widget-state-card"
+                        Level="sunken"
+                        Elevation="none"
+                        Padding="xs"
+                        Gap="xs"
+                        aria-busy="true"
+                        aria-label="Loading recent Common activity">
+                        @for (slot of [1, 2, 3]; track slot) {
+                            <mj-row Density="sm" Tone="neutral">
+                                <span mjRowLeading aria-hidden="true">
+                                    <mj-icon Name="activity" Size="sm" Tone="neutral" [Decorative]="true" />
+                                </span>
+                                <span mjRowContent class="common-widget-row-meta">
+                                    Loading recent activity…
+                                </span>
+                                <span mjRowTrailing>
+                                    <mj-badge Tone="neutral" Variant="subtle" Size="xs" [Pill]="true">
+                                        Loading
+                                    </mj-badge>
+                                </span>
+                            </mj-row>
+                        }
+                    </mj-card>
+                } @else if (ErrorMessage) {
+                    <mj-card
+                        class="common-widget-state-card"
+                        Level="sunken"
+                        Elevation="none"
+                        Padding="sm"
+                        Gap="none"
+                        Tone="error">
+                        <mj-row Density="sm" Tone="error">
+                            <span mjRowLeading aria-hidden="true">
+                                <mj-icon Name="alert-triangle" Size="sm" Tone="error" [Decorative]="true" />
+                            </span>
+                            <span mjRowContent class="common-widget-row-meta">
+                                {{ ErrorMessage }}
+                            </span>
+                            <span mjRowTrailing>
+                                <mj-badge Tone="error" Variant="subtle" Size="xs" [Pill]="true">
+                                    Error
+                                </mj-badge>
+                            </span>
+                        </mj-row>
+                    </mj-card>
+                } @else if (Summary.VisibleItems.length === 0) {
+                    <mj-card
+                        class="common-widget-state-card"
+                        Level="sunken"
+                        Elevation="none"
+                        Padding="sm"
+                        Gap="none">
+                        <mj-row Density="sm">
+                            <span mjRowLeading aria-hidden="true">
+                                <mj-icon Name="info" Size="sm" Tone="neutral" [Decorative]="true" />
+                            </span>
+                            <span mjRowContent class="common-widget-row-meta">
+                                No recent Common activity recorded.
+                            </span>
+                            <span mjRowTrailing>
+                                <mj-badge Tone="neutral" Variant="subtle" Size="xs" [Pill]="true">
+                                    Empty
+                                </mj-badge>
+                            </span>
+                        </mj-row>
+                    </mj-card>
+                } @else {
+                    <mj-card
+                        class="common-widget-rows-card"
+                        Level="base"
+                        Elevation="none"
+                        Padding="xs"
+                        Gap="xs"
+                        role="list"
+                        aria-label="Recent Common activity">
+                        @for (item of Summary.VisibleItems; track item.TrackKey) {
+                            <mj-row
+                                [Density]="IsCompactSurface ? 'sm' : 'md'"
+                                [Interactive]="true"
+                                Tone="neutral"
+                                (AfterSelect)="OnOpenItem(item)">
+                                <span mjRowLeading aria-hidden="true">
+                                    <mj-icon
+                                        [Name]="item.IconName"
+                                        Size="sm"
+                                        [Tone]="item.Tone"
+                                        [Decorative]="true" />
+                                </span>
+                                <div mjRowContent class="common-widget-row-body">
+                                    <div class="common-widget-row-primary">{{ item.Title }}</div>
+                                    <div class="common-widget-row-meta">{{ item.Subtitle }}</div>
+                                </div>
+                                <span mjRowTrailing class="common-widget-trailing">
+                                    @if (!IsCompactSurface) {
+                                        <span class="common-widget-time">{{ item.RelativeTimeLabel }}</span>
+                                    }
+                                    <mj-badge
+                                        [Tone]="item.Tone"
+                                        Variant="subtle"
+                                        Size="xs"
+                                        [Pill]="true">
+                                        {{ item.BadgeLabel }}
+                                    </mj-badge>
+                                </span>
+                            </mj-row>
+                        }
+                    </mj-card>
+                }
+            </div>
+        </div>
+
+        <div mjCardFooter class="common-widget-footer">
+            <span>Showing {{ Summary.VisibleItems.length }} of {{ Summary.TotalMergedCount }} updates</span>
+            <span>Surface: {{ ActiveSurface }}</span>
+        </div>
+    </mj-card>
+</mj-surface>
