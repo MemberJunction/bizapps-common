@@ -4,7 +4,7 @@
             <div class="biz-hero__identity">
                 <div class="biz-hero__avatar" aria-hidden="true">
                     @if (Record.LogoURL && !EditMode) {
-                        <img [src]="Record.LogoURL" [alt]="Record.Name" (error)="OnLogoError($event)">
+                        <img [src]="Record.LogoURL" alt="{{ Record.Name || 'Organization logo' }}" (error)="OnLogoError($event)">
                     } @else {
                         <span class="biz-hero__initials">{{ Initials }}</span>
                     }

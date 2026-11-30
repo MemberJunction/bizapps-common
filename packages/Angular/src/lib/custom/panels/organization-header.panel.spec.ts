@@ -121,6 +121,18 @@ describe('OrganizationHeaderPanel (DOM + Registration parity)', () => {
         ]);
     });
 
+    it('renders logo <img> with explicit non-empty alt attribute when LogoURL is set', () => {
+        const fixture = TestBed.createComponent(OrganizationHeaderPanel);
+        const panel = fixture.componentInstance;
+        panel.FormComponent = { EditMode: false } as BaseFormComponent;
+        panel.Record = createOrganizationRecord({ LogoURL: 'https://cheesefed.example.org/logo.png' });
+        fixture.detectChanges();
+
+        const img = (fixture.nativeElement as HTMLElement).querySelector('.biz-hero__avatar img');
+        expect(img).not.toBeNull();
+        expect(img?.getAttribute('alt')).toBe('International Cheese Federation');
+    });
+
     it('renders fail-closed empty state when Record is missing and calls LogError on corrupt preference JSON', () => {
         const fixture = TestBed.createComponent(OrganizationHeaderPanel);
         const panel = fixture.componentInstance;

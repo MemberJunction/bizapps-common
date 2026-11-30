@@ -121,6 +121,18 @@ describe('PersonHeaderPanel (DOM + Registration parity)', () => {
         ]);
     });
 
+    it('renders photo <img> with explicit non-empty alt attribute when PhotoURL is set', () => {
+        const fixture = TestBed.createComponent(PersonHeaderPanel);
+        const panel = fixture.componentInstance;
+        panel.FormComponent = { EditMode: false } as BaseFormComponent;
+        panel.Record = createPersonRecord({ PhotoURL: 'https://cheesefed.example.org/claire.png' });
+        fixture.detectChanges();
+
+        const img = (fixture.nativeElement as HTMLElement).querySelector('.biz-hero__avatar img');
+        expect(img).not.toBeNull();
+        expect(img?.getAttribute('alt')).toBe('Claire Moreau');
+    });
+
     it('renders a fail-closed empty state when Record is missing and calls LogError on invalid preference JSON', () => {
         const fixture = TestBed.createComponent(PersonHeaderPanel);
         const panel = fixture.componentInstance;

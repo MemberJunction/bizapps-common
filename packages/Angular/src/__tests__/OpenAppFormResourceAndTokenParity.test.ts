@@ -201,6 +201,12 @@ describe('OpenApp v3 Readiness: Dual Form, Resource, Design Token & Hygiene Pari
             expect(stripped, `localStorage/sessionStorage forbidden in ${filePath}`).not.toMatch(
                 /\b(localStorage|sessionStorage)\b/,
             );
+            if (filePath.endsWith('.html')) {
+                expect(
+                    stripped,
+                    `<img> element missing explicit alt= attribute (WCAG 1.1.1) in ${filePath}`,
+                ).not.toMatch(/<img\b(?![^>]*\balt\s*=)[^>]*>/i);
+            }
         }
 
         // Strict type-safety & OnPush check on all Activity + page + section TypeScript files
