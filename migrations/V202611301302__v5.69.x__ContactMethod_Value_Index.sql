@@ -1,5 +1,5 @@
 -- =============================================================================
--- Migration: V202611251719__v5.69.x__ContactMethod_Value_Index.sql
+-- Migration: V202611301302__v5.69.x__ContactMethod_Value_Index.sql
 -- Description: Index ContactMethod.Value, so a lookup by address seeks instead
 --              of reading the whole table.
 --
@@ -19,15 +19,21 @@
 -- another, so the cost adds up per mailbox. The resolver runs again for each
 -- logged item, which repeats the scan.
 --
--- Measured on a local SQL Server 2022 copy of the same row count: 69-74 ms
--- (8 addresses) and 262-271 ms (38 addresses) without the index, 1-2 ms with
--- it. The index built in about 1 s and takes about 322 MB at that size.
+-- Measured on a local SQL Server 2022 database seeded to 3,500,000
+-- ContactMethod rows, the same query through vwContactMethods, 5 warm runs:
+-- 56-74 ms (8 addresses) and 191-199 ms (38 addresses) without the index,
+-- 5-11 ms and 9-11 ms with it. Applied through mj migrate in 0.6 s; the index
+-- takes about 356 MB at that size.
 --
 -- Index build: ONLINE builds are Enterprise-only, so none is requested; the
 -- build holds a lock on ContactMethod while it runs (seconds at this size).
--- PostgreSQL: the .pg.sql twin is release work. PostgreSQL compares text
--- case-sensitively, so a plain btree there matches only lowercased values
+-- PostgreSQL: the .pg.sql twin ships with this migration. PostgreSQL compares
+-- text case-sensitively, so a plain btree there matches only lowercased values
 -- (see the comment in identity.ts).
+--
+-- Version label: v5.69.x names the 6.2-line release that ships this first
+-- (5.68.0 + minor). The migration is plain DDL on this schema, with no CodeGen
+-- output, so it runs the same on MJ 6.2 and 6.3.
 -- =============================================================================
 
 CREATE NONCLUSTERED INDEX [IX_ContactMethod_Value]
