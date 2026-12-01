@@ -200,8 +200,8 @@ export const CONSENT_MESSAGE_EXPAND =
  * WHY IT EXISTS. On an MJ build whose `GetMessages` drops `ContextData.Expand` (the 6.2 line; MJ#6728
  * is on `next` only), mail arrives with no `singleValueExtendedProperties`, so PidTagSensitivity cannot
  * be read and every standing grant on mail fails closed. The same build DOES pass `ContextData.Filter`
- * through, so the transport sends a second request for the same window with
- * {@link SENSITIVE_MAIL_FILTER} and writes the answer onto each payload under this key.
+ * through, so the transport asks about the same window with {@link SENSITIVE_MAIL_FILTER} (one of three
+ * requests; see `GraphCommunicationTransport.readPrivateMarks`) and writes the answer under this key.
  *
  * Written ONLY by a transport, ONLY onto a payload that has no extended properties, and ONLY when the
  * whole probe came back complete (together with {@link PROBED_ORDINARY}). Any other value, or no value,
@@ -240,9 +240,10 @@ export const EXTENDED_PROPERTY_CONTROL_FILTER =
  * for the same reason. On those builds the class never arrives, so {@link BlockReason} cannot see a
  * bounce, a receipt or an automatic reply, and standing consent would capture them.
  *
- * READ BY PRESENCE, SO IT FAILS CLOSED. Graph accepts only `eq` and `and` inside an extended-property
- * filter (live, 2026-12-01: `startswith` and `or` are refused), so "which messages are automatic?"
- * cannot be asked as a prefix, and a list of exact automatic classes would let an unlisted one through.
+ * READ BY PRESENCE, SO IT FAILS CLOSED. Graph refuses `startswith` and `or` inside an extended-property
+ * filter (live, 2026-12-01; its error says only `and` and `eq` are allowed, although the `ne` and `cast`
+ * the other two filters use were accepted in the same run), so "which messages are automatic?" cannot
+ * be asked as a prefix, and a list of exact automatic classes would let an unlisted one through.
  * The question is turned around: only a message Graph names as `IPM.Note` is `Ordinary`; anything else
  * (a bounce, a receipt, an automatic reply, a class not foreseen, a message that moved between the
  * queries) is `Other`, and {@link StandingRefusal} refuses it. A tag still captures it: the owner chose.
@@ -323,7 +324,10 @@ export function PreferTaggedCopy(current: NormalizedItem | undefined, incoming: 
     // The skip tag is "never log this" and wins over the tag, so the copy carrying it is the one kept.
     if (skipTag && HasTag(current.Raw, skipTag)) return current;
     if (skipTag && HasTag(incoming.Raw, skipTag)) return incoming;
-    return !HasTag(current.Raw, tag) && HasTag(incoming.Raw, tag) ? incoming : current;
+    if (HasTag(current.Raw, tag) !== HasTag(incoming.Raw, tag)) return HasTag(incoming.Raw, tag) ? incoming : current;
+    // Tied on tags: the copy whose Private mark can be read is the one that can be judged. Keeping an
+    // unread copy (a probe that failed for one read) would turn a passing failure into a decision.
+    return MarkUnreadable(current.Raw, 'Message') !== null && MarkUnreadable(incoming.Raw, 'Message') === null ? incoming : current;
 }
 
 /** How many Message-IDs of a tagged message's `References` are followed back. A real chain is short. */
@@ -454,19 +458,32 @@ export function StandingMatch(item: NormalizedItem, standing: StandingDomains): 
  * means the payload was trimmed somewhere, and `IsSensitive` reads an absent value as "normal".
  */
 export function StandingRefusal(raw: Record<string, unknown>, kind: ActivitySourceKind): string | null {
+    const unreadable = MarkUnreadable(raw, kind);
+    if (unreadable) return unreadable;
+    if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties']) && probedOrdinary(raw) === 'Other') {
+        return 'it is not an ordinary email (it may be a bounce, a receipt or an automatic reply)';
+    }
+    return IsSensitive(raw, kind) ? 'it is marked Personal/Private/Confidential' : null;
+}
+
+/**
+ * Why this item's Private mark (and, for mail, its class) cannot be judged, or null when it can.
+ *
+ * The part of {@link StandingRefusal} that is NOT A DECISION. A refusal for a mark that was read is
+ * final; a refusal because the mark could not be read only says "not yet". Callers that would act on
+ * the difference (the Consent stage, which must not let the watermark pass the item; withdrawal, which
+ * must not purge it) test this first. Every other caller keeps failing closed through StandingRefusal.
+ */
+export function MarkUnreadable(raw: Record<string, unknown>, kind: ActivitySourceKind): string | null {
     if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties'])) {
-        const ordinary = probedOrdinary(raw);
-        if (probedSensitivity(raw) === null || ordinary === null) {
+        if (probedSensitivity(raw) === null || probedOrdinary(raw) === null) {
             return 'its Private mark could not be read (the mail provider returned no extended properties)';
-        }
-        if (ordinary === 'Other') {
-            return 'it is not an ordinary email (it may be a bounce, a receipt or an automatic reply)';
         }
     }
     if (kind === 'Calendar' && typeof raw['sensitivity'] !== 'string') {
         return 'its Private mark could not be read (the calendar provider returned no sensitivity)';
     }
-    return IsSensitive(raw, kind) ? 'it is marked Personal/Private/Confidential' : null;
+    return null;
 }
 
 /**

@@ -6,11 +6,8 @@
  * so automatic capture worked for meetings only. The emulated GetMessages is MJ 6.2.x's as the
  * transport sees it: Expand ignored, Filter ANDed into $filter, date bounds applied.
  *
- * (Harness adapted from engine.standing-consent.test.ts.) The engine's half of standing consent: resolving `Settings.Consent.Sources`, asking them once per run,
- * and what happens when one is unknown, throws, or has something to report.
- *
- * The failures that matter: a mistyped source key that quietly leaves the connection tag-only (or worse,
- * reads the mailbox first), and a source whose read failed being taken for "this owner has no accounts".
+ * The harness is adapted from engine.standing-consent.test.ts: the real engine, provider and transport,
+ * with sources, identities, the writer and the consent store stubbed.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IMetadataProvider, UserInfo } from '@memberjunction/core';
@@ -230,15 +227,25 @@ describe('ActivitySyncEngine on MJ 6.2: automatic email capture through the Priv
         }
     });
 
-    it('when Graph refuses the probe, no untagged email is captured, the tag still works, and the run says why', async () => {
+    /**
+     * A probe that failed once (throttled, a message moved mid-probe) leaves owned-account mail
+     * UNDECIDED, not excluded. Counting it excluded let the watermark pass it, so the next run never read
+     * it again: one transient Graph error lost that mail for good. Found in review of #506.
+     */
+    it('when Graph refuses the probe, no untagged email is captured, the tag still works, and the watermark holds so the next run retries', async () => {
         const { reader } = mj62([
             graphMail('<plain@x>', 'buyer@acme.test'),
             graphMail('<tagged@x>', 'buyer@acme.test', { categories: ['AIDP'] }),
+            graphMail('<stranger@x>', 'pat@other.test'),
         ], 'fails');
         const { result, written, details } = await run(SOURCES, reader);
 
         expect(written).toEqual(['<tagged@x>']);
-        expect(details.find((d) => d.ExternalID === '<plain@x>')).toMatchObject({ Decision: 'Excluded', Reason: expect.stringMatching(/could not be read/) });
+        expect(details.find((d) => d.ExternalID === '<plain@x>')).toMatchObject({ Decision: 'Failed', Reason: expect.stringMatching(/could not be read/) });
+        // Mail standing consent does not cover is decided as before: no mark is needed to exclude it.
+        expect(details.find((d) => d.ExternalID === '<stranger@x>')).toMatchObject({ Decision: 'Excluded' });
+        expect(result.Failed).toBe(1);
+        expect(result.WatermarkAdvancedTo ?? null).toBeNull();
         expect(result.Issues.join(' ')).toMatch(/Could not read the Private mark.*BadRequest/);
     });
 });

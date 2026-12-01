@@ -153,7 +153,7 @@ fix (MJ #6728) was that standing consent captured meetings and mail only by tag.
 
 **Reading the mark without `$expand` (added 2026-11-30).** MJ 6.2's `GetMessages` drops `Expand` but
 ANDs `ContextData.Filter` into `$filter`. When mail comes back with no property list, the transport
-sends two more requests with the same scope (date bounds, or the lookup's filter): `SENSITIVE_MAIL_FILTER`
+sends three more requests with the same scope (date bounds, or the lookup's filter): `SENSITIVE_MAIL_FILTER`
 (PidTagSensitivity present and not 0), then a positive control (`EXTENDED_PROPERTY_CONTROL_FILTER`, every
 message with a message class) that must return every message the read did. The control runs last
 because answers match on Graph's `id`, which changes when a message moves folder: a message moved or
@@ -173,12 +173,22 @@ usually quoting the original) was captured by standing consent. `BlockReason` no
 MJ 6.2 the class never arrives, so the probe asks a second question before the control:
 `ORDINARY_MAIL_FILTER` (class exactly `IPM.Note`), written as `@mj.probedOrdinaryMail`
 (`Ordinary` / `Other`). Standing consent takes only `Ordinary`. The question is asked positively
-because Exchange Online accepts only `eq` and `and` inside an extended-property filter (live: a
-`startswith` / `or` filter was refused), and an exact list of automatic classes would let an unlisted
+because Exchange Online refuses `startswith` and `or` inside an extended-property filter (live: its
+error says only `and` and `eq` are allowed, although `ne` and `cast` were accepted in the same run), and an exact list of automatic classes would let an unlisted
 one through; read by presence, the answer fails closed by itself. Both answers are written together or
 not at all. Trade-offs, on 6.2 only: a TAGGED bounce is still captured (its class cannot be read to
 block it, and the tag is the owner's choice), and signed or encrypted mail (`IPM.Note.SMIME*`) is not
 captured by standing consent, only by tag.
+
+**Unreadable is undecided (added 2026-12-02, review of #506).** A standing-consent message whose mark
+could not be read is not excluded: the Consent stage throws `MarkUnreadableError`, the engine counts it
+Failed, and the mail watermark holds so the next run decides it. An exclusion would let the watermark
+pass it, and one throttled request would lose that mail for good. Meetings keep the plain refusal: the
+calendar re-reads its whole window every run. Withdrawal treats the same case as unknown and keeps the
+capture; of two reads of one message, the one with a readable mark wins a tie on tags. The probe runs
+only when the engine asks (`ReadPrivateMarks`, set when standing consent is configured), never for the
+late-tag sweep (a tag does not depend on the mark), and an open window is closed at the newest message
+read, so mail arriving between requests cannot fill a probe page.
 
 **The skip tag.** `SkipTag` is the owner's "never log this". It blocks an item in the `ConsentBlock`
 stage whatever else would capture it, so a skip-tagged item can neither be captured nor prove a reply.

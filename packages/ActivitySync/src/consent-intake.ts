@@ -36,6 +36,7 @@ import {
     ReplyReferences,
     StableItem,
     StandingMatch,
+    MarkUnreadable,
     StandingRefusal,
     type ConsentPolicy,
     type ConsentedMessage,
@@ -135,6 +136,7 @@ export class ConsentIntake {
             const conversations = await plugin.Fetch({ ...query, Lookup: { Kind: 'Conversations', ConversationIds: threads } });
             if (conversations.Failed) return failed(`Conversation lookup failed: ${conversations.Issues.join(' | ')}`);
             if (conversations.Capped) issues.push('A late-tagged conversation held more messages than one read returns; later replies may be missing.');
+            issues.push(...conversations.Issues);
             add(conversations.Items);
         }
 
@@ -142,14 +144,15 @@ export class ConsentIntake {
         if (missing.length > 0) {
             const ancestors = await plugin.Fetch({ ...query, Lookup: { Kind: 'MessageIds', MessageIds: missing } });
             if (ancestors.Failed) return failed(`Ancestor lookup failed: ${ancestors.Issues.join(' | ')}`);
+            issues.push(...ancestors.Issues);
             add(ancestors.Items);
         }
 
         const all = [...items.values()];
         if (all.length > 0 && !all.some((i) => Array.isArray(i.Raw['singleValueExtendedProperties']))) {
             issues.push(
-                'No reply headers came back with these messages, so no reply could be proven: only tagged items ' +
-                    'are captured. The MJ Graph provider must forward ContextData.Expand.',
+                'No reply headers came back with these messages, so no reply could be proven: replies are captured ' +
+                    'only when tagged or covered by standing consent. The MJ Graph provider must forward ContextData.Expand.',
             );
         }
         const prior = await loadPrior(all, connectionID, SURFACE_TYPE_CODE[plugin.Kind], store);
@@ -192,6 +195,7 @@ export class ConsentIntake {
         for (let request = 0; request < MAX_SWEEP_REQUESTS; request++) {
             const page = await plugin.Fetch({ ...query, Limit: limit, Lookup: { Kind: 'Tagged', Tag: policy.Tag, ModifiedSince: from, ModifiedBefore: to } });
             if (page.Failed) return { Items: [], Issues: [], SweptThrough: null, Failure: `Late-tag sweep failed: ${page.Issues.join(' | ')}` };
+            issues.push(...page.Issues);
             if (page.Capped && limit < SWEEP_WIDE_PAGE) {
                 limit = SWEEP_WIDE_PAGE;
                 continue;
@@ -249,6 +253,7 @@ export class ConsentIntake {
             result.Issues.push(seen.Issue);
             return result;
         }
+        result.Issues.push(...seen.Issues);
         const chosen = ChooseWithdrawals(candidates, seen.Items, policy.Tag, { SkipTag: policy.SkipTag, Standing: standing, Kind: plugin.Kind });
         result.Unknown = chosen.Unknown;
         const elsewhere = await store.ConsentedElsewhere(chosen.Rows.map((r) => r.ExternalID), connectionID);
@@ -272,7 +277,10 @@ export class ConsentIntake {
         }
         if (kept.length > 0) result.Issues.push(`${kept.length} untagged item(s) were kept because another mailbox also consented to them.`);
         if (result.Unknown > 0) {
-            result.Issues.push(`${result.Unknown} tagged item(s) could not be found in the mailbox and were kept, not withdrawn.`);
+            result.Issues.push(
+                `${result.Unknown} tagged item(s) could not be found in the mailbox, or now rest on standing consent whose ` +
+                    'Private mark could not be read, and were kept, not withdrawn.',
+            );
         }
         return result;
     }
@@ -284,22 +292,24 @@ export class ConsentIntake {
         present: readonly NormalizedItem[],
         candidates: readonly ConsentRecord[],
         policy: TaggedPolicy,
-    ): Promise<{ Items: Map<string, NormalizedItem> } | { Issue: string }> {
+    ): Promise<{ Items: Map<string, NormalizedItem>; Issues: string[] } | { Issue: string }> {
         const seen = new Map<string, NormalizedItem>();
         const keep = (item: NormalizedItem): void => {
             const stable = StableItem(item, plugin.Kind);
             seen.set(stable.ExternalID, PreferTaggedCopy(seen.get(stable.ExternalID), stable, policy.Tag, policy.SkipTag)); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
         };
         present.forEach(keep);
-        if (plugin.Kind !== 'Message') return { Items: seen };
+        if (plugin.Kind !== 'Message') return { Items: seen, Issues: [] };
+        const issues: string[] = [];
         const ids = candidates.map((c) => c.ExternalID);
         for (let i = 0; i < ids.length; i += REREAD_BATCH) {
             const reread = await plugin.Fetch({ ...query, Lookup: { Kind: 'MessageIds', MessageIds: ids.slice(i, i + REREAD_BATCH) } });
             if (reread.Failed) return { Issue: `Could not re-read consented items, so none were withdrawn: ${reread.Issues.join(' | ')}` };
             if (reread.Capped) return { Issue: 'A re-read of consented items came back cut off, so none were withdrawn this run.' };
+            issues.push(...reread.Issues);
             reread.Items.forEach(keep);
         }
-        return { Items: seen };
+        return { Items: seen, Issues: [...new Set(issues)] };
     }
 }
 
@@ -331,11 +341,15 @@ export function ChooseWithdrawals(
 ): { Rows: ConsentRecord[]; Unknown: number } {
     const kind = rules.Kind ?? 'Message';
     const read = (r: ConsentRecord): NormalizedItem | undefined => seen.get(r.ExternalID); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
-    const consentedNow = (r: ConsentRecord): boolean => {
+    // 'Unknown': standing consent would cover the item, but its Private mark could not be read now. That
+    // is not evidence consent is gone, so the capture is kept (the header's rule for anything unread).
+    const consentedNow = (r: ConsentRecord): boolean | 'Unknown' => {
         const item = read(r);
         if (item === undefined) return false;
         if (HasTag(item.Raw, tag)) return true;
-        return !!rules.Standing && StandingMatch(item, rules.Standing) !== null && StandingRefusal(item.Raw, kind) === null;
+        if (!rules.Standing || StandingMatch(item, rules.Standing) === null) return false;
+        if (MarkUnreadable(item.Raw, kind) !== null) return 'Unknown';
+        return StandingRefusal(item.Raw, kind) === null;
     };
     let unknown = 0;
     const gone = new Set<string>();
@@ -344,12 +358,13 @@ export function ChooseWithdrawals(
         if (item !== undefined && rules.SkipTag && HasTag(item.Raw, rules.SkipTag)) gone.add(r.ExternalID);
     }
     for (const r of candidates.filter((c) => c.Reason.startsWith(REASON_TAGGED))) {
-        if (read(r) === undefined) unknown++;
-        else if (!consentedNow(r)) gone.add(r.ExternalID);
+        const now = read(r) === undefined ? 'Unknown' : consentedNow(r);
+        if (now === 'Unknown') unknown++;
+        else if (!now) gone.add(r.ExternalID);
     }
     const proven = candidates.filter((c) => c.Reason.startsWith(REASON_PROVEN));
     for (let round = 0; round < proven.length; round++) {
-        const next = proven.filter((r) => !gone.has(r.ExternalID) && !consentedNow(r) && gone.has(ViaOf(r.Reason) ?? '')); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+        const next = proven.filter((r) => !gone.has(r.ExternalID) && consentedNow(r) === false && gone.has(ViaOf(r.Reason) ?? '')); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
         if (next.length === 0) break;
         next.forEach((r) => gone.add(r.ExternalID));
     }
