@@ -1,12 +1,23 @@
-import { Component, ChangeDetectionStrategy, ChangeDetectorRef, inject, OnInit, OnChanges, SimpleChanges } from '@angular/core';
+import { Component, ChangeDetectionStrategy, ChangeDetectorRef, Input, OnChanges, OnInit, Optional, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { CompositeKey, Metadata, RunView } from '@memberjunction/core';
-import { RegisterClassEx } from '@memberjunction/global';
-import { BaseFormPanel, BaseFormsModule, FormNavigationEvent } from '@memberjunction/ng-base-forms';
+import { CompositeKey, IMetadataProvider, LogError, Metadata, RunView, UserInfo } from '@memberjunction/core';
+import { IsValidUUID, RegisterClassEx } from '@memberjunction/global';
+import { BaseFormPanel, BaseFormsModule } from '@memberjunction/ng-base-forms';
+import {
+    MJBadgeComponent,
+    MJCardComponent,
+    MJIconComponent,
+    MJRowComponent,
+    MJRowContentDirective,
+    MJRowLeadingDirective,
+    MJRowTrailingDirective,
+    MJSurfaceComponent,
+} from '@memberjunction/ui-primitives-core/angular';
+import type { PrimitiveTone } from '@memberjunction/ui-primitives-core/core';
 import type { mjBizAppsCommonActivityEntity } from '@mj-biz-apps/common-entities';
 import { EscapeFilterValue } from '../../data/directory-stats';
 
-interface ActivityLinkRow {
+export interface ActivityLinkRow {
     ID: string;
     Role: string;
     EntityID: string | null;
@@ -37,7 +48,18 @@ interface ActivityLinkRow {
 @Component({
     selector: 'bizapps-activity-links-panel',
     standalone: true,
-    imports: [CommonModule, BaseFormsModule],
+    imports: [
+        CommonModule,
+        BaseFormsModule,
+        MJSurfaceComponent,
+        MJCardComponent,
+        MJRowComponent,
+        MJRowLeadingDirective,
+        MJRowContentDirective,
+        MJRowTrailingDirective,
+        MJBadgeComponent,
+        MJIconComponent,
+    ],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
         <mj-collapsible-panel
@@ -47,55 +69,83 @@ interface ActivityLinkRow {
             [Form]="FormComponent"
             [FormContext]="FormContext"
             [DefaultExpanded]="true">
-            @if (!Record.IsSaved) {
-                <p class="mja-empty-sub">Save the activity to link people, organizations, or deals.</p>
-            } @else if (IsLoading) {
-                <div class="mja-loading-strip">Loading participants...</div>
-            } @else if (Links.length === 0) {
-                <p class="mja-empty-sub">No linked participants or records yet.</p>
-            } @else {
-                <div class="mja-links-grid">
-                    @for (link of Links; track link.ID) {
-                        <div class="mja-link-card"
-                             mjRecordLink
-                             [EntityName]="link.Entity"
-                             [RecordID]="link.RecordID"
-                             [DisplayName]="link.IdentityValue || link.Entity || 'Linked Record'"
-                             [HandleClick]="false"
-                             (click)="OpenLink(link)">
-                            <div class="mja-link-card__role" [attr.data-role]="link.Role.toLowerCase()">
-                                {{ link.Role }}
-                            </div>
-                            <div class="mja-link-card__body">
-                                <div class="mja-link-card__name">
-                                    <i [class]="getIconForEntity(link.Entity)"></i>
-                                    <span>{{ link.IdentityValue || link.Entity || 'Linked Record' }}</span>
-                                </div>
-                                @if (link.Entity) {
-                                    <span class="mja-link-card__entity">{{ link.Entity }}</span>
-                                }
-                            </div>
-                            <i class="fa-solid fa-arrow-up-right-from-square mja-link-card__open"></i>
-                        </div>
-                    }
-                </div>
-            }
+            <mj-surface Level="bare" [Frameless]="true" Padding="none">
+                @if (!Record || !Record.IsSaved) {
+                    <mj-row Density="sm" Tone="neutral">
+                        <span mjRowLeading aria-hidden="true">
+                            <mj-icon Name="info" Size="sm" Tone="neutral" [Decorative]="true" />
+                        </span>
+                        <span mjRowContent class="mja-empty-sub">Save the activity to link people, organizations, or deals.</span>
+                    </mj-row>
+                } @else if (IsLoading) {
+                    <mj-row Density="sm" Tone="neutral">
+                        <span mjRowLeading aria-hidden="true">
+                            <mj-icon Name="activity" Size="sm" Tone="neutral" [Decorative]="true" />
+                        </span>
+                        <span mjRowContent class="mja-loading-strip">Loading participants...</span>
+                    </mj-row>
+                } @else if (Links.length === 0) {
+                    <mj-row Density="sm" Tone="neutral">
+                        <span mjRowLeading aria-hidden="true">
+                            <mj-icon Name="info" Size="sm" Tone="neutral" [Decorative]="true" />
+                        </span>
+                        <span mjRowContent class="mja-empty-sub">No linked participants or records yet.</span>
+                    </mj-row>
+                } @else {
+                    <div class="mja-links-grid">
+                        @for (link of Links; track link.ID) {
+                            <mj-card
+                                class="mja-link-card"
+                                Level="base"
+                                Elevation="none"
+                                Padding="sm"
+                                Gap="none"
+                                [Interactive]="true"
+                                mjRecordLink
+                                [EntityName]="link.Entity"
+                                [RecordID]="link.RecordID"
+                                [DisplayName]="link.IdentityValue || link.Entity || 'Linked Record'"
+                                [HandleClick]="false"
+                                (AfterActivate)="OpenLink(link)">
+                                <mj-row Density="sm" Tone="neutral">
+                                    <span mjRowLeading>
+                                        <mj-badge
+                                            class="mja-link-card__role"
+                                            [Tone]="getRoleTone(link.Role)"
+                                            Variant="subtle"
+                                            Size="xs"
+                                            [attr.data-role]="link.Role.toLowerCase()">
+                                            {{ link.Role }}
+                                        </mj-badge>
+                                    </span>
+                                    <div mjRowContent class="mja-link-card__body">
+                                        <div class="mja-link-card__name">
+                                            <i [class]="getIconForEntity(link.Entity)" aria-hidden="true"></i>
+                                            <span>{{ link.IdentityValue || link.Entity || 'Linked Record' }}</span>
+                                        </div>
+                                        @if (link.Entity) {
+                                            <span class="mja-link-card__entity">{{ link.Entity }}</span>
+                                        }
+                                    </div>
+                                    <span mjRowTrailing aria-hidden="true">
+                                        <i class="fa-solid fa-arrow-up-right-from-square mja-link-card__open"></i>
+                                    </span>
+                                </mj-row>
+                            </mj-card>
+                        }
+                    </div>
+                }
+            </mj-surface>
         </mj-collapsible-panel>
     `,
     styles: [`
         :host { display: block; width: 100%; margin-bottom: var(--mj-space-4, 16px); }
 
-        .mja-empty-sub {
-            color: var(--mj-text-muted);
-            font-size: 13px;
-            margin: 0;
-            padding: 8px 0;
-        }
-
+        .mja-empty-sub,
         .mja-loading-strip {
             color: var(--mj-text-muted);
             font-size: 13px;
-            padding: 12px 0;
+            margin: 0;
         }
 
         .mja-links-grid {
@@ -105,38 +155,25 @@ interface ActivityLinkRow {
             padding: 4px 0;
         }
 
-        .mja-link-card {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            padding: 10px 12px;
-            border-radius: var(--mj-radius-md, 8px);
-            border: 1px solid var(--mj-border-default);
-            background: var(--mj-bg-surface);
-            cursor: pointer;
-            transition: all 0.15s ease;
+        .mja-link-card.mj-card {
+            min-width: 0;
         }
 
-        .mja-link-card:hover {
-            border-color: var(--mj-brand-primary);
-            background: var(--mj-bg-surface-hover);
+        .mja-link-card.mj-card .mj-row {
+            --mj-row-padding-block: 0px;
+            --mj-row-padding-inline: 0px;
+            --mj-row-min-height: 0px;
+            border: none;
+            background: transparent;
         }
 
-        .mja-link-card__role {
+        .mja-link-card__role.mj-badge {
             font-size: 10px;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.05em;
-            padding: 2px 6px;
-            border-radius: 4px;
-            background: var(--mj-bg-surface-sunken);
-            color: var(--mj-text-secondary);
             flex-shrink: 0;
         }
-
-        .mja-link-card__role[data-role="regarding"] { background: var(--mj-status-info-bg); color: var(--mj-status-info-text); }
-        .mja-link-card__role[data-role="organizer"] { background: var(--mj-status-warning-bg); color: var(--mj-status-warning-text); }
-        .mja-link-card__role[data-role="attendee"] { background: var(--mj-status-success-bg); color: var(--mj-status-success-text); }
 
         .mja-link-card__body {
             display: flex;
@@ -176,42 +213,67 @@ interface ActivityLinkRow {
     `]
 })
 export class ActivityLinksPanel extends BaseFormPanel<mjBizAppsCommonActivityEntity> implements OnInit, OnChanges {
-    private cdr = inject(ChangeDetectorRef);
+    @Input() public Provider?: IMetadataProvider;
     public Links: ActivityLinkRow[] = [];
     public IsLoading = false;
 
+    constructor(@Optional() private readonly cdr?: ChangeDetectorRef) {
+        super();
+    }
+
     ngOnInit(): void {
-        this.loadLinks();
+        void this.loadLinks();
     }
 
     ngOnChanges(changes: SimpleChanges): void {
-        if (changes['Record'] && this.Record?.IsSaved) {
-            this.loadLinks();
+        if (changes['Record']) {
+            void this.loadLinks();
         }
     }
 
     public async loadLinks(): Promise<void> {
-        if (!this.Record?.ID || !this.Record.IsSaved) return;
+        const recordId = this.Record?.ID?.trim() ?? '';
+        if (!recordId || !this.Record?.IsSaved || !IsValidUUID(recordId)) {
+            this.Links = [];
+            this.IsLoading = false;
+            this.cdr?.markForCheck();
+            return;
+        }
+
+        const provider = this.Provider ?? this.FormComponent?.ProviderToUse ?? Metadata.Provider;
+        const currentUser = (provider as { CurrentUser?: UserInfo | null } | undefined)?.CurrentUser;
+        if (!provider || !currentUser) {
+            this.Links = [];
+            this.IsLoading = false;
+            this.cdr?.markForCheck();
+            return;
+        }
+
         this.IsLoading = true;
-        this.cdr.markForCheck();
+        this.cdr?.markForCheck();
 
         try {
-            const rv = RunView.FromMetadataProvider(Metadata.Provider);
+            const rv = RunView.FromMetadataProvider(provider);
             const res = await rv.RunView<ActivityLinkRow>({
                 EntityName: 'MJ_BizApps_Common: Activity Links',
-                ExtraFilter: `ActivityID = '${EscapeFilterValue(this.Record.ID)}'`,
+                ExtraFilter: `ActivityID = '${EscapeFilterValue(recordId)}'`,
                 Fields: ['ID', 'Role', 'EntityID', 'RecordID', 'Entity', 'IdentityKind', 'IdentityValue'],
                 OrderBy: 'Sequence ASC, __mj_CreatedAt ASC',
                 ResultType: 'simple',
+                CacheLocal: false,
             });
             if (res.Success && res.Results) {
                 this.Links = res.Results;
+            } else {
+                this.Links = [];
+                LogError(`ActivityLinksPanel.loadLinks: failed to load links for activity '${recordId}': ${res.ErrorMessage ?? 'unknown error'}`);
             }
-        } catch {
-            // ignore
+        } catch (err) {
+            this.Links = [];
+            LogError('ActivityLinksPanel.loadLinks failed', undefined, err);
         } finally {
             this.IsLoading = false;
-            this.cdr.markForCheck();
+            this.cdr?.markForCheck();
         }
     }
 
@@ -223,6 +285,14 @@ export class ActivityLinksPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
                 PrimaryKey: CompositeKey.FromKeyValuePair('ID', link.RecordID),
             });
         }
+    }
+
+    public getRoleTone(role: string): PrimitiveTone {
+        const lower = role.toLowerCase();
+        if (lower === 'regarding') return 'info';
+        if (lower === 'organizer') return 'warning';
+        if (lower === 'attendee') return 'success';
+        return 'neutral';
     }
 
     public getIconForEntity(entity: string | null): string {

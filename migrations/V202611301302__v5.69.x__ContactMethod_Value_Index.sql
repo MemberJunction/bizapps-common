@@ -1,0 +1,41 @@
+-- =============================================================================
+-- Migration: V202611301302__v5.69.x__ContactMethod_Value_Index.sql
+-- Description: Index ContactMethod.Value, so a lookup by address seeks instead
+--              of reading the whole table.
+--
+-- Why: Activity Sync resolves every participant address of a batch with one
+-- query (packages/ActivitySync/src/identity.ts, IdentityResolver.lookup):
+--
+--     SELECT ... FROM vwContactMethods WHERE Value IN ('a@x.test', ...)
+--
+-- The filter is sargable on purpose (the literals are lowercased in code, the
+-- column is not wrapped in LOWER()), but no index starts with Value. The base
+-- schema indexes ContactMethod only by PersonID / OrganizationID (Value is an
+-- INCLUDE column there), so every lookup scans the table.
+--
+-- Measured on the AIDP test server (3,519,298 ContactMethod rows), one hourly
+-- sync of one mailbox: the two lookups took 2.0 s (8 addresses) and 6.4 s
+-- (38 addresses), about half of the 16-17 s run. Connections sync one after
+-- another, so the cost adds up per mailbox. The resolver runs again for each
+-- logged item, which repeats the scan.
+--
+-- Measured on a local SQL Server 2022 database seeded to 3,500,000
+-- ContactMethod rows, the same query through vwContactMethods, 5 warm runs:
+-- 56-74 ms (8 addresses) and 191-199 ms (38 addresses) without the index,
+-- 5-11 ms and 9-11 ms with it. Applied through mj migrate in 0.6 s; the index
+-- takes about 356 MB at that size.
+--
+-- Index build: ONLINE builds are Enterprise-only, so none is requested; the
+-- build holds a lock on ContactMethod while it runs (seconds at this size).
+-- PostgreSQL: the .pg.sql twin ships with this migration. PostgreSQL compares
+-- text case-sensitively, so a plain btree there matches only lowercased values
+-- (see the comment in identity.ts).
+--
+-- Version label: v5.69.x names the 6.2-line release that ships this first
+-- (5.68.0 + minor). The migration is plain DDL on this schema, with no CodeGen
+-- output, so it runs the same on MJ 6.2 and 6.3.
+-- =============================================================================
+
+CREATE NONCLUSTERED INDEX [IX_ContactMethod_Value]
+    ON [${flyway:defaultSchema}].[ContactMethod] ([Value]);
+GO
