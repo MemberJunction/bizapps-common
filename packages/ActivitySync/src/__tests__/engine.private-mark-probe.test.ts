@@ -38,7 +38,14 @@ vi.mock('@memberjunction/core', () => ({
 
 import { ActivitySyncEngine } from '../ActivitySyncEngine.js';
 import { BaseActivityConsentSource, type StandingConsent, type StandingConsentRequest } from '../BaseActivityConsentSource.js';
-import { EXTENDED_PROPERTY_CONTROL_FILTER, PROBED_SENSITIVITY, SENSITIVE_MAIL_FILTER, type StandingDomains } from '../consent.js';
+import {
+    AUTOMATIC_MAIL_FILTER,
+    EXTENDED_PROPERTY_CONTROL_FILTER,
+    PROBED_AUTOMATIC,
+    PROBED_SENSITIVITY,
+    SENSITIVE_MAIL_FILTER,
+    type StandingDomains,
+} from '../consent.js';
 import type { ConsentIntake, GatherResult, WithdrawResult } from '../consent-intake.js';
 import type { IdentityResolver, IdentityResolution } from '../identity.js';
 import { GraphCommunicationTransport, type GraphMessageReader } from '../providers/GraphCommunicationTransport.js';
@@ -121,13 +128,13 @@ const NOW = new Date('2026-11-30T12:00:00Z');
 const SOURCES = { Mode: 'Tagged', Tag: 'AIDP', SkipTag: 'No AIDP', Sources: ['Test.Owned'] };
 
 /** Graph's message JSON as MJ 6.2 returns it: no singleValueExtendedProperties. */
-function graphMail(id: string, from: string, opts: { sensitivity?: number; categories?: string[] } = {}) {
+function graphMail(id: string, from: string, opts: { sensitivity?: number; categories?: string[]; messageClass?: string; conversation?: string } = {}) {
     const when = '2026-11-20T10:00:00Z';
     return {
         graph: {
             id, // the harness's intake passes items through un-rekeyed, so Graph's id is the Message-ID here
             internetMessageId: id,
-            conversationId: `conv-${id}`,
+            conversationId: opts.conversation ?? `conv-${id}`,
             subject: 'Quote',
             bodyPreview: 'Numbers attached',
             receivedDateTime: when,
@@ -138,6 +145,7 @@ function graphMail(id: string, from: string, opts: { sensitivity?: number; categ
             toRecipients: [{ emailAddress: { address: 'rep@tenant.test' } }],
         },
         sensitivity: opts.sensitivity ?? 0,
+        messageClass: opts.messageClass ?? 'IPM.Note',
     };
 }
 
@@ -147,7 +155,8 @@ function mj62(messages: ReturnType<typeof graphMail>[], probe: 'ok' | 'fails' = 
         const filter = params.ContextData?.Filter;
         filters.push(filter);
         const probing = filter === SENSITIVE_MAIL_FILTER;
-        if (filter && !probing && filter !== EXTENDED_PROPERTY_CONTROL_FILTER) throw new Error(`emulator: unexpected filter ${filter}`);
+        const classifying = filter === AUTOMATIC_MAIL_FILTER;
+        if (filter && !probing && !classifying && filter !== EXTENDED_PROPERTY_CONTROL_FILTER) throw new Error(`emulator: unexpected filter ${filter}`);
         if (probing && probe === 'fails') return { Success: false, ErrorMessage: 'Graph 400: BadRequest' };
         const after = params.ReceivedAfter?.getTime();
         const before = params.ReceivedBefore?.getTime();
@@ -155,6 +164,7 @@ function mj62(messages: ReturnType<typeof graphMail>[], probe: 'ok' | 'fails' = 
             .filter((m) => after === undefined || Date.parse(m.graph.receivedDateTime) >= after)
             .filter((m) => before === undefined || Date.parse(m.graph.receivedDateTime) <= before)
             .filter((m) => !probing || m.sensitivity !== 0)
+            .filter((m) => !classifying || /^(report\.|ipm\.note\.rules\.(ooftemplate|replytemplate))/i.test(m.messageClass))
             .slice(0, params.NumMessages)
             .map((m) => structuredClone(m.graph));
         return { Success: true, SourceData: page, AppliedFilters: { ReceivedAfter: !!params.ReceivedAfter, ReceivedBefore: !!params.ReceivedBefore } };
@@ -195,6 +205,27 @@ describe('ActivitySyncEngine on MJ 6.2: automatic email capture through the Priv
         const { written, writtenRaw } = await run(SOURCES, reader);
         expect(written).toEqual(['<plain@x>']);
         expect(writtenRaw.get('<plain@x>')?.[PROBED_SENSITIVITY]).toBe('Normal');
+        expect(writtenRaw.get('<plain@x>')?.[PROBED_AUTOMATIC]).toBe('Normal');
+    });
+
+    // Found live, 2026-12-01: a Private email to an owned-account address bounced, and the bounce (its
+    // own Message-ID, normal sensitivity, quoting the original) was captured by standing consent.
+    it('never captures a bounce or an automatic reply, even from an owned account and even when tagged', async () => {
+        const { reader, filters } = mj62([
+            graphMail('<private@x>', 'rep@tenant.test', { sensitivity: 2, conversation: 'conv-1' }),
+            graphMail('<bounce@x>', 'postmaster@acme.test', { messageClass: 'REPORT.IPM.Note.NDR', conversation: 'conv-1' }),
+            graphMail('<ooo@x>', 'buyer@acme.test', { messageClass: 'IPM.Note.Rules.OofTemplate.Microsoft' }),
+            graphMail('<tagged-receipt@x>', 'buyer@acme.test', { messageClass: 'REPORT.IPM.Note.IPNRN', categories: ['AIDP'] }),
+            graphMail('<plain@x>', 'buyer@acme.test'),
+        ]);
+        const { result, written, details } = await run(SOURCES, reader);
+
+        expect(result.Success, result.Issues.join(' | ')).toBe(true);
+        expect(filters).toContain(AUTOMATIC_MAIL_FILTER);
+        expect(written).toEqual(['<plain@x>']);
+        for (const id of ['<bounce@x>', '<ooo@x>', '<tagged-receipt@x>']) {
+            expect(details.find((d) => d.ExternalID === id)).toMatchObject({ Decision: 'Excluded', DecidedByStage: 'ConsentBlock', Reason: expect.stringMatching(/automatic/) });
+        }
     });
 
     it('when Graph refuses the probe, no untagged email is captured, the tag still works, and the run says why', async () => {
