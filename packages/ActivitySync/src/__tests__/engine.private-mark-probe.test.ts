@@ -38,7 +38,7 @@ vi.mock('@memberjunction/core', () => ({
 
 import { ActivitySyncEngine } from '../ActivitySyncEngine.js';
 import { BaseActivityConsentSource, type StandingConsent, type StandingConsentRequest } from '../BaseActivityConsentSource.js';
-import { PROBED_SENSITIVITY, SENSITIVE_MAIL_FILTER, type StandingDomains } from '../consent.js';
+import { EXTENDED_PROPERTY_CONTROL_FILTER, PROBED_SENSITIVITY, SENSITIVE_MAIL_FILTER, type StandingDomains } from '../consent.js';
 import type { ConsentIntake, GatherResult, WithdrawResult } from '../consent-intake.js';
 import type { IdentityResolver, IdentityResolution } from '../identity.js';
 import { GraphCommunicationTransport, type GraphMessageReader } from '../providers/GraphCommunicationTransport.js';
@@ -147,7 +147,7 @@ function mj62(messages: ReturnType<typeof graphMail>[], probe: 'ok' | 'fails' = 
         const filter = params.ContextData?.Filter;
         filters.push(filter);
         const probing = filter === SENSITIVE_MAIL_FILTER;
-        if (filter && !probing) throw new Error(`emulator: unexpected filter ${filter}`);
+        if (filter && !probing && filter !== EXTENDED_PROPERTY_CONTROL_FILTER) throw new Error(`emulator: unexpected filter ${filter}`);
         if (probing && probe === 'fails') return { Success: false, ErrorMessage: 'Graph 400: BadRequest' };
         const after = params.ReceivedAfter?.getTime();
         const before = params.ReceivedBefore?.getTime();

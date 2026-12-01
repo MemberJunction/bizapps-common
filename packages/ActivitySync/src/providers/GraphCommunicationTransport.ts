@@ -24,7 +24,13 @@
 import type { BaseCommunicationProvider } from '@memberjunction/communication-types';
 import type { UserInfo } from '@memberjunction/core';
 
-import { CONSENT_MESSAGE_EXPAND, PROBED_SENSITIVITY, SENSITIVE_MAIL_FILTER, type ProbedSensitivity } from '../consent.js';
+import {
+    CONSENT_MESSAGE_EXPAND,
+    EXTENDED_PROPERTY_CONTROL_FILTER,
+    PROBED_SENSITIVITY,
+    SENSITIVE_MAIL_FILTER,
+    type ProbedSensitivity,
+} from '../consent.js';
 import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from '../limits.config.js';
 import type { ActivityLookup, ActivitySourceQuery, RawBatch } from '../types.js';
 import type { ActivityMessageTransport } from './MessageTransport.js';
@@ -298,20 +304,27 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
      *
      * MJ 6.2's `GetMessages` drops `ContextData.Expand` (MJ#6728 is on `next` only), so PidTagSensitivity
      * never arrives and every standing grant on mail is refused as unreadable. It DOES AND
-     * `ContextData.Filter` into `$filter`. So this sends one more request with the SAME scope as the read
-     * (same date bounds, or the same lookup filter) plus {@link SENSITIVE_MAIL_FILTER}: the answer is
-     * exactly the sensitive messages of that scope, and a message of the read that is not in it is not
-     * sensitive. Each unread payload is returned with {@link PROBED_SENSITIVITY} set.
+     * `ContextData.Filter` into `$filter`. So this sends requests with the SAME scope as the read (same
+     * date bounds, or the same lookup filter) plus a filter of its own, and each unread payload is
+     * returned with {@link PROBED_SENSITIVITY} set:
+     *
+     *   1. CONTROL ({@link EXTENDED_PROPERTY_CONTROL_FILTER}): every message with a message class, which
+     *      is every message. It must return every message the read did. The sensitivity answer is read
+     *      by ABSENCE, so without this check an answer emptied by a filter Graph did not evaluate as
+     *      written would mark Private mail Normal.
+     *   2. SENSITIVITY ({@link SENSITIVE_MAIL_FILTER}): the sensitive messages of the scope. A message of
+     *      the read that is not in it is Normal.
      *
      * An MJ that forwards `$expand` returns the properties, nothing is unread, and no request is made.
      *
-     * EVERY DOUBT LEAVES THE MAIL UNMARKED, which `StandingRefusal` reads as "could not be read": the
-     * probe failed or threw, or its page came back FULL (cut at `$top`, so absence proves nothing; mail
-     * that arrived between the two requests can do this). The mail itself is still returned, because a
-     * tag does not depend on the mark, and the returned issue says why automatic capture was refused.
+     * EVERY DOUBT LEAVES THE MAIL UNMARKED, which `StandingRefusal` reads as "could not be read": either
+     * request failed or threw, the control missed a message, or the sensitivity page came back FULL (cut
+     * at `$top`, so absence proves nothing; mail that arrived between requests can do this). The mail
+     * itself is still returned, because a tag does not depend on the mark, and the returned issue says
+     * why automatic capture was refused.
      *
-     * Costs one request per drained window or lookup page, and only on such a build; `MaxRequests`
-     * counts reads, so a pass makes at most twice that.
+     * Costs two requests per drained window or lookup page, and only on such a build; `MaxRequests`
+     * counts reads, so a pass makes at most three times that.
      */
     private async readPrivateMarks(
         provider: GraphMessageReader,
@@ -320,17 +333,52 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
         payloads: Record<string, unknown>[],
         scope: { ReceivedAfter?: Date; ReceivedBefore?: Date; Filter?: string },
     ): Promise<{ Payloads: Record<string, unknown>[]; Issue: string | null }> {
-        const unread = (p: Record<string, unknown>) => !Array.isArray(p['singleValueExtendedProperties']);
-        if (!payloads.some(unread)) return { Payloads: payloads, Issue: null };
-
+        const unread = payloads.filter((p) => !Array.isArray(p['singleValueExtendedProperties']));
+        if (unread.length === 0) return { Payloads: payloads, Issue: null };
         const refused = (why: string) => ({
             Payloads: payloads,
             Issue:
-                `Could not read the Private mark of ${payloads.filter(unread).length} message(s) in "${query.Mailbox}": ${why} ` +
+                `Could not read the Private mark of ${unread.length} message(s) in "${query.Mailbox}": ${why} ` +
                 'Their extended properties did not come back (an MJ Graph provider that does not forward ContextData.Expand), ' +
                 'so standing consent did not capture them. Tagged items are unaffected.',
         });
-        let sensitive: Record<string, unknown>[];
+
+        const control = await this.scopedIds(provider, credential, query, scope, EXTENDED_PROPERTY_CONTROL_FILTER);
+        if ('Failure' in control) return refused(`the extended-property control query ${control.Failure}.`);
+        const missed = unread.filter((p) => typeof p['id'] !== 'string' || !control.Ids.has(p['id'])).length;
+        if (missed > 0) {
+            return refused(
+                `the extended-property control query did not return ${missed} of them, so Graph did not evaluate the ` +
+                    'filter as written and an empty sensitivity answer could not be trusted.',
+            );
+        }
+
+        const sensitive = await this.scopedIds(provider, credential, query, scope, SENSITIVE_MAIL_FILTER);
+        if ('Failure' in sensitive) return refused(`the sensitivity query ${sensitive.Failure}.`);
+        if (sensitive.Full) return refused(`the sensitivity query returned a full page of ${query.Limit}, so the answer may be incomplete.`);
+
+        return {
+            Payloads: payloads.map((p) => {
+                if (Array.isArray(p['singleValueExtendedProperties'])) return p;
+                const mark: ProbedSensitivity = sensitive.Ids.has(p['id'] as string) ? 'Sensitive' : 'Normal';
+                return { ...p, [PROBED_SENSITIVITY]: mark };
+            }),
+            Issue: null,
+        };
+    }
+
+    /**
+     * The Graph ids of the messages in `scope` that also match `filter`, one request of `Limit`.
+     * `Full` says the page was cut at `$top`. A failure is returned with its cause, never thrown, because
+     * every caller answers it the same way: leave the mail unmarked and say why.
+     */
+    private async scopedIds(
+        provider: GraphMessageReader,
+        credential: GraphServicePrincipal,
+        query: ActivitySourceQuery,
+        scope: { ReceivedAfter?: Date; ReceivedBefore?: Date; Filter?: string },
+        filter: string,
+    ): Promise<{ Ids: Set<string>; Full: boolean } | { Failure: string }> {
         try {
             const result = await provider.GetMessages(
                 {
@@ -338,29 +386,18 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
                     NumMessages: query.Limit,
                     ReceivedAfter: scope.ReceivedAfter,
                     ReceivedBefore: scope.ReceivedBefore,
-                    ContextData: { Filter: scope.Filter ? `(${scope.Filter}) and (${SENSITIVE_MAIL_FILTER})` : SENSITIVE_MAIL_FILTER },
+                    ContextData: { Filter: scope.Filter ? `(${scope.Filter}) and (${filter})` : filter },
                 },
                 { ...credential, accountEmail: query.Mailbox, disableEnvironmentFallback: true },
             );
-            if (!result?.Success) return refused(`the sensitivity query failed (${result?.ErrorMessage?.trim() || 'no result'}).`);
-            sensitive = (result.SourceData ?? []) as Record<string, unknown>[];
+            if (!result?.Success) return { Failure: `failed (${result?.ErrorMessage?.trim() || 'no result'})` };
+            const page = (result.SourceData ?? []) as Record<string, unknown>[];
+            const ids = new Set(page.map((m) => m['id']).filter((id): id is string => typeof id === 'string'));
+            return { Ids: ids, Full: page.length >= query.Limit };
         } catch (e) {
             if (!(e instanceof Error)) throw e;
-            return refused(`the sensitivity query threw (${e.message}).`);
+            return { Failure: `threw (${e.message})` };
         }
-        if (sensitive.length >= query.Limit) {
-            return refused(`the sensitivity query returned a full page of ${query.Limit}, so the answer may be incomplete.`);
-        }
-
-        const sensitiveIds = new Set(sensitive.map((m) => m['id']).filter((id): id is string => typeof id === 'string'));
-        return {
-            Payloads: payloads.map((p) => {
-                if (!unread(p) || typeof p['id'] !== 'string') return p;
-                const mark: ProbedSensitivity = sensitiveIds.has(p['id']) ? 'Sensitive' : 'Normal';
-                return { ...p, [PROBED_SENSITIVITY]: mark };
-            }),
-            Issue: null,
-        };
     }
 
     /**

@@ -153,11 +153,14 @@ fix (MJ #6728) was that standing consent captured meetings and mail only by tag.
 
 **Reading the mark without `$expand` (added 2026-11-30).** MJ 6.2's `GetMessages` drops `Expand` but
 ANDs `ContextData.Filter` into `$filter`. When mail comes back with no property list, the transport
-sends one more request with the same scope (date bounds, or the lookup's filter) plus
-`SENSITIVE_MAIL_FILTER` (PidTagSensitivity present and not 0), and writes `@mj.probedSensitivity`
-(`Sensitive` / `Normal`) onto each payload; `IsSensitive` and `StandingRefusal` read it when the list is
-absent. A failed or thrown probe, or a FULL probe page (cut at `$top`), leaves the mail unmarked, so it
-still fails closed, and the run reports why. A full READ page is not probed: the drain discards it, and
+sends two more requests with the same scope (date bounds, or the lookup's filter): a positive control
+(`EXTENDED_PROPERTY_CONTROL_FILTER`, every message with a message class) that must return every message
+the read did, then `SENSITIVE_MAIL_FILTER` (PidTagSensitivity present and not 0). It writes
+`@mj.probedSensitivity` (`Sensitive` / `Normal`) onto each payload; `IsSensitive` and `StandingRefusal`
+read it when the list is absent. The sensitivity answer is read by absence, so the control is what stops
+an answer emptied by a filter Graph did not evaluate as written from marking Private mail Normal. A
+failed or thrown request, a control that misses a message, or a FULL sensitivity page (cut at `$top`)
+leaves the mail unmarked, so it still fails closed, and the run reports why. A full READ page is not probed: the drain discards it, and
 in the capped fallback its mail stays unmarked. An MJ that forwards `$expand` returns the list and no
 probe is sent.
 
