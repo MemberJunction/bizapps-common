@@ -1000,6 +1000,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
     const msg = (id: string, day: number, sensitivity = 0, messageClass = 'IPM.Note') => ({
         ...GRAPH_MESSAGE,
         id,
+        internetMessageId: `<${id}@x>`,
         receivedDateTime: at(day),
         sentDateTime: at(day),
         // Not Graph fields: the emulator's private note of what Exchange holds for 0x0036 and 0x001A.
@@ -1058,7 +1059,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
                 const page = messages
                     .filter((m) => after === undefined || m.__exact >= after)
                     .filter((m) => before === undefined || m.__exact <= before)
-                    .filter((m) => wanted.length === 0 || wanted.includes((m as { internetMessageId?: string }).internetMessageId ?? ''))
+                    .filter((m) => wanted.length === 0 || wanted.includes(m.internetMessageId))
                     .filter((m) => !filter?.includes('categories/any') || ((m as { categories?: string[] }).categories ?? []).length > 0)
                     .filter((m) => !probing || m.__sensitivity !== 0)
                     .filter((m) => !classifying || m.__class === 'IPM.Note')
@@ -1248,8 +1249,8 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
     });
 
     it('a lookup is probed with its own filter ANDed in, so the answer covers exactly the messages it read', async () => {
-        const { reader, calls } = mj62Mailbox([{ ...msg('reread-private', 4, 2), internetMessageId: '<p@x>' }]);
-        const batch = await transport(reader).Fetch({ ...MARKS, Limit: 50, Lookup: { Kind: 'MessageIds', MessageIds: ['<p@x>'] } });
+        const { reader, calls } = mj62Mailbox([msg('reread-private', 4, 2), msg('not-asked-for', 5, 0)]);
+        const batch = await transport(reader).Fetch({ ...MARKS, Limit: 50, Lookup: { Kind: 'MessageIds', MessageIds: ['<reread-private@x>'] } });
 
         expect(calls).toHaveLength(4);
         expect(calls[1].Filter).toBe(`(${calls[0].Filter}) and (${SENSITIVE_MAIL_FILTER})`);
