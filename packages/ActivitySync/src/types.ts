@@ -150,6 +150,14 @@ export interface ActivitySourceQuery {
      * ancestor that a tagged reply names.
      */
     Lookup?: ActivityLookup;
+    /**
+     * The caller will judge STANDING CONSENT on what comes back, so it needs each message's Private
+     * mark and class. A transport whose mail arrives without them (MJ 6.2 drops `$expand`) may spend
+     * extra requests to learn them; without this flag it must not, because no other decision reads
+     * them. Absent means false: mail then arrives unmarked, and standing consent treats an unmarked
+     * message as undecided, never as consented.
+     */
+    ReadPrivateMarks?: boolean;
 }
 
 export type ActivityLookup =

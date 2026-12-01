@@ -110,9 +110,9 @@ describe('GraphCommunicationTransport — the live path', () => {
             Messages: [{ From: 'x', To: 'wrong@example.com', Body: 'lossy' }],
         });
         const batch = await liveTransport(reader).Fetch(QUERY);
-        // Graph's fields verbatim. The only keys added are the transport's probed answers, read because
-        // this payload came back without extended properties (see 'the Private mark on MJ 6.2' below).
-        expect(batch.Payloads).toEqual([{ ...GRAPH_MESSAGE, [PROBED_SENSITIVITY]: expect.any(String), [PROBED_ORDINARY]: expect.any(String) }]);
+        // Graph's fields verbatim. (A caller that needs the Private mark asks for it; see 'the Private
+        // mark on MJ 6.2' below.)
+        expect(batch.Payloads).toEqual([GRAPH_MESSAGE]);
     });
 
     it('treats a missing SourceData as an empty batch rather than throwing', async () => {
@@ -993,6 +993,8 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
      * can ask Graph which messages of the same window are sensitive.
      */
     const NOW = new Date('2026-11-30T12:00:00Z');
+    /** The engine asks for the mark only when standing consent is in play (`ReadPrivateMarks`). */
+    const MARKS: ActivitySourceQuery = { ...QUERY, ReadPrivateMarks: true };
     const SINCE = new Date('2026-11-01T00:00:00Z');
     const at = (day: number) => new Date(Date.UTC(2026, 10, day, 9, 0, 0)).toISOString();
     const msg = (id: string, day: number, sensitivity = 0, messageClass = 'IPM.Note') => ({
@@ -1017,6 +1019,8 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
             ordinary?: 'ok' | 'fails' | 'throws';
             control?: 'ok' | 'silent-empty' | 'partial';
             arrivesBeforeProbe?: ReturnType<typeof msg>[];
+            /** Graph's order is undefined: the sensitivity query returns the late arrivals ahead of the mail read. */
+            arrivalsFirstInSensitivity?: boolean;
             /** Right after the Nth follow-up request (control or sensitivity), every message moves folder (new Graph id) or is deleted. */
             afterFollowUp?: { N: number; Then: 'moves' | 'deleted' };
         } = {},
@@ -1030,7 +1034,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
                 const probing = !!filter && filter.includes(SENSITIVE_MAIL_FILTER);
                 const controlling = !!filter && filter.includes(EXTENDED_PROPERTY_CONTROL_FILTER);
                 const classifying = !!filter && filter.includes(ORDINARY_MAIL_FILTER);
-                // Exchange Online, live 2026-12-01: inside an extended-property lambda only `eq` and `and`.
+                // Exchange Online, live 2026-12-01: `startswith` and `or` inside an extended-property lambda are refused.
                 if (filter && /any\(ep:[^)]*(startswith|\sor\s)/.test(filter)) {
                     return { Success: false, ErrorMessage: 'The filter expression for $filter on property ExtendedProperty only allows [and] and [eq] operators.' };
                 }
@@ -1038,7 +1042,10 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
                 if (probing && opts.probe === 'throws') throw new Error('socket hang up');
                 if (classifying && opts.ordinary === 'fails') return { Success: false, ErrorMessage: 'Graph 429: TooManyRequests' };
                 if (classifying && opts.ordinary === 'throws') throw new Error('ECONNRESET');
-                if (filter && !probing && !controlling && !classifying && !filter.startsWith('categories')) {
+                // The lookup part of a filter, evaluated: a Message-ID list, or a tag. Alone or ANDed with a probe.
+                const wanted = [...(filter ?? '').matchAll(/internetMessageId eq '([^']+)'/g)].map((m) => m[1]);
+                const lookingUp = wanted.length > 0 || !!filter?.includes('categories/any');
+                if (filter && !probing && !controlling && !classifying && !lookingUp) {
                     throw new Error(`emulator: unexpected filter ${filter}`);
                 }
                 if (probing && opts.arrivesBeforeProbe) messages = [...messages, ...opts.arrivesBeforeProbe];
@@ -1047,12 +1054,19 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
                 const page = messages
                     .filter((m) => after === undefined || Date.parse(m.receivedDateTime) >= after)
                     .filter((m) => before === undefined || Date.parse(m.receivedDateTime) <= before)
+                    .filter((m) => wanted.length === 0 || wanted.includes((m as { internetMessageId?: string }).internetMessageId ?? ''))
+                    .filter((m) => !filter?.includes('categories/any') || ((m as { categories?: string[] }).categories ?? []).length > 0)
                     .filter((m) => !probing || m.__sensitivity !== 0)
                     .filter((m) => !classifying || m.__class === 'IPM.Note')
                     // The control matches every message (message class is on all of them), unless the
                     // test makes Graph silently match nothing, or only some.
                     .filter((_m, i) => !controlling || opts.control === undefined || opts.control === 'ok' || (opts.control === 'partial' && i === 0))
-                    .sort((a, b) => Date.parse(b.receivedDateTime) - Date.parse(a.receivedDateTime))
+                    .sort((a, b) => {
+                        const byTime = Date.parse(b.receivedDateTime) - Date.parse(a.receivedDateTime);
+                        if (byTime !== 0 || !probing || !opts.arrivalsFirstInSensitivity) return byTime;
+                        const late = new Set((opts.arrivesBeforeProbe ?? []).map((m) => m.id));
+                        return Number(late.has(b.id)) - Number(late.has(a.id));
+                    })
                     .slice(0, params.NumMessages)
                     .map(({ __sensitivity: _s, __class: _c, ...graph }) => graph);
                 if ((probing || controlling || classifying) && ++followUps === opts.afterFollowUp?.N) {
@@ -1083,21 +1097,25 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
 
     it('asks Graph which messages of the same window are sensitive, and marks every message with the answer', async () => {
         const { reader, calls } = mj62Mailbox([msg('plain', 3), msg('private', 4, 2), msg('confidential', 5, 3)]);
-        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+        const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 50 });
 
         expect(marks(batch.Payloads)).toEqual({ plain: 'Normal', private: 'Sensitive', confidential: 'Sensitive' });
         expect(calls).toHaveLength(4);
         // The same bounds as the read they answer for, so "not in the answer" means "not sensitive".
         // The two answers FIRST, the control LAST: see 'moves folder' below.
-        expect(calls[1]).toEqual({ Filter: SENSITIVE_MAIL_FILTER, After: calls[0].After, Before: calls[0].Before });
-        expect(calls[2]).toEqual({ Filter: ORDINARY_MAIL_FILTER, After: calls[0].After, Before: calls[0].Before });
-        expect(calls[3]).toEqual({ Filter: EXTENDED_PROPERTY_CONTROL_FILTER, After: calls[0].After, Before: calls[0].Before });
+        // The read's window was open-ended (it reached now), so the probes are closed at the newest message
+        // it returned: mail arriving between the requests cannot fill a probe page.
+        expect(calls[0].Before).toBeUndefined();
+        const newest = new Date(at(5));
+        expect(calls[1]).toEqual({ Filter: SENSITIVE_MAIL_FILTER, After: calls[0].After, Before: newest });
+        expect(calls[2]).toEqual({ Filter: ORDINARY_MAIL_FILTER, After: calls[0].After, Before: newest });
+        expect(calls[3]).toEqual({ Filter: EXTENDED_PROPERTY_CONTROL_FILTER, After: calls[0].After, Before: newest });
         expect(batch.Issues).toEqual([]);
     });
 
     it('the marks reach standing consent: plain mail is readable, Private mail is refused as Private', async () => {
         const { reader } = mj62Mailbox([msg('plain', 3), msg('private', 4, 2)]);
-        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+        const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 50 });
         const byId = new Map(batch.Payloads.map((p) => [p.id as string, p]));
 
         expect(StandingRefusal(byId.get('plain')!, 'Message')).toBeNull();
@@ -1115,7 +1133,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
 
     it('does not probe an empty window', async () => {
         const { reader, calls } = mj62Mailbox([]);
-        await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+        await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 50 });
         expect(calls).toHaveLength(1);
     });
 
@@ -1124,7 +1142,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         ['the request throws', 'throws' as const, /socket hang up/],
     ])('when %s, nothing is marked (standing consent keeps failing closed) and the run says why', async (_l, probe, cause) => {
         const { reader } = mj62Mailbox([msg('plain', 3), msg('private', 4, 2)], { probe });
-        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+        const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 50 });
 
         // The mail itself is still read: tagged items do not depend on the Private mark.
         expect(batch.Payloads.map((p) => p.id).sort()).toEqual(['plain', 'private']);
@@ -1148,7 +1166,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         ['matches only some of the messages read', 'partial' as const],
     ])('when the extended-property control %s, nothing is marked and the run says why', async (_l, control) => {
         const { reader } = mj62Mailbox([msg('plain', 3), msg('private', 4, 2)], { control });
-        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+        const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 50 });
 
         expect(marks(batch.Payloads)).toEqual({ plain: undefined, private: undefined });
         for (const p of batch.Payloads) expect(StandingRefusal(p, 'Message')).toMatch(/could not be read/);
@@ -1167,7 +1185,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         ['is deleted', 'deleted' as const],
     ])('a Private message that %s between the two follow-up queries is never marked Normal', async (_l, Then) => {
         const { reader } = mj62Mailbox([msg('private', 4, 2)], { afterFollowUp: { N: 1, Then } });
-        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+        const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 50 });
 
         expect(marks(batch.Payloads)).toEqual({ private: undefined });
         expect(StandingRefusal(batch.Payloads[0], 'Message')).toMatch(/could not be read/);
@@ -1176,41 +1194,69 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
 
     it('a message that moves between the ordinary-email query and the control is never marked', async () => {
         const { reader } = mj62Mailbox([msg('bounce', 4, 0, 'REPORT.IPM.Note.NDR')], { afterFollowUp: { N: 2, Then: 'moves' } });
-        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+        const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 50 });
         expect(kinds(batch.Payloads)).toEqual({ bounce: undefined });
         expect(batch.Issues.join(' ')).toMatch(/control/);
     });
 
     it('a message that moves after all three follow-ups keeps the marks they answered for', async () => {
         const { reader } = mj62Mailbox([msg('private', 4, 2)], { afterFollowUp: { N: 3, Then: 'moves' } });
-        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+        const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 50 });
         expect(marks(batch.Payloads)).toEqual({ private: 'Sensitive' });
     });
 
     it('a full probe page is not a complete answer: nothing is marked and the run says why', async () => {
-        // The read returned two messages, short of Limit 3. Before the probe, a third sensitive message
-        // arrived, so the probe page is FULL: it may have been cut at $top, and "absent" proves nothing.
-        const { reader } = mj62Mailbox([msg('a', 3, 2), msg('b', 4, 0)], { arrivesBeforeProbe: [msg('late-1', 6, 2), msg('late-2', 7, 2)] });
-        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 3 });
+        // The read returned two messages, short of Limit 3. Before the probe, two sensitive messages
+        // stamped the SAME instant as the newest one read arrived (the probe's upper bound is inclusive),
+        // so the probe page is FULL: it may have been cut at $top, and "absent" proves nothing.
+        const { reader } = mj62Mailbox([msg('a', 3, 2), msg('b', 4, 0)], { arrivesBeforeProbe: [msg('late-1', 4, 2), msg('late-2', 4, 2)] });
+        const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 3 });
 
         expect(marks(batch.Payloads)).toEqual({ a: undefined, b: undefined });
         expect(batch.Issues.join(' ')).toMatch(/Private mark/);
     });
 
+    it('a full sensitivity page is not a complete answer, even when every other answer is whole', async () => {
+        // Read: a (Private) and b, short of Limit 4. Four Private bounces stamped the same instant arrive
+        // before the probe. The sensitivity page is cut at 4 with the bounces first, so `a` is absent from
+        // it; the ordinary-email page (a, b) and the control (a, b first) are whole. Absence from a cut
+        // page must not read as Normal.
+        const late = [1, 2, 3, 4].map((i) => msg(`late-${i}`, 4, 2, 'REPORT.IPM.Note.NDR'));
+        const { reader } = mj62Mailbox([msg('a', 4, 2), msg('b', 4, 0)], { arrivesBeforeProbe: late, arrivalsFirstInSensitivity: true });
+        const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 4 });
+
+        expect(marks(batch.Payloads)).toEqual({ a: undefined, b: undefined });
+        expect(batch.Issues.join(' ')).toMatch(/sensitivity query returned a full page/);
+    });
+
     it('a lookup is probed with its own filter ANDed in, so the answer covers exactly the messages it read', async () => {
-        const tagged = { ...msg('tagged-private', 4, 2), categories: ['AIDP'], lastModifiedDateTime: at(4) };
-        const { reader, calls } = mj62Mailbox([tagged]);
-        const batch = await transport(reader).Fetch({
-            ...QUERY,
-            Limit: 50,
-            Lookup: { Kind: 'Tagged', Tag: 'AIDP', ModifiedSince: SINCE },
-        });
+        const { reader, calls } = mj62Mailbox([{ ...msg('reread-private', 4, 2), internetMessageId: '<p@x>' }]);
+        const batch = await transport(reader).Fetch({ ...MARKS, Limit: 50, Lookup: { Kind: 'MessageIds', MessageIds: ['<p@x>'] } });
 
         expect(calls).toHaveLength(4);
         expect(calls[1].Filter).toBe(`(${calls[0].Filter}) and (${SENSITIVE_MAIL_FILTER})`);
         expect(calls[2].Filter).toBe(`(${calls[0].Filter}) and (${ORDINARY_MAIL_FILTER})`);
         expect(calls[3].Filter).toBe(`(${calls[0].Filter}) and (${EXTENDED_PROPERTY_CONTROL_FILTER})`);
-        expect(marks(batch.Payloads)).toEqual({ 'tagged-private': 'Sensitive' });
+        expect(marks(batch.Payloads)).toEqual({ 'reread-private': 'Sensitive' });
+    });
+
+    // A tagged item is captured for its tag, whatever its mark: probing the late-tag sweep (pages of up
+    // to 1000) cost three requests per page for answers nothing reads. Found in review of #506.
+    it('the late-tag sweep (a Tagged lookup) is not probed: a tag does not depend on the mark', async () => {
+        const tagged = { ...msg('tagged-private', 4, 2), categories: ['AIDP'], lastModifiedDateTime: at(4) };
+        const { reader, calls } = mj62Mailbox([tagged]);
+        await transport(reader).Fetch({ ...MARKS, Limit: 50, Lookup: { Kind: 'Tagged', Tag: 'AIDP', ModifiedSince: SINCE } });
+        expect(calls).toHaveLength(1);
+    });
+
+    // KnownContact and tag-only connections never judge standing consent, so on MJ 6.2 they paid four
+    // requests per window for nothing, and got "standing consent did not capture them" issues.
+    it('a caller that does not ask for the mark gets one request per window and no probe keys', async () => {
+        const { reader, calls } = mj62Mailbox([msg('plain', 3), msg('private', 4, 2)]);
+        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+        expect(calls).toHaveLength(1);
+        expect(marks(batch.Payloads)).toEqual({ plain: undefined, private: undefined });
+        expect(batch.Issues).toEqual([]);
     });
 
     /**
@@ -1228,7 +1274,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
             msg('out-of-office', 6, 0, 'IPM.Note.Rules.OofTemplate.Microsoft'),
             msg('unforeseen', 7, 0, 'IPM.Note.Contoso.Custom'),
         ]);
-        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+        const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 50 });
         const byId = new Map(batch.Payloads.map((p) => [p.id as string, p]));
 
         expect(kinds(batch.Payloads)).toEqual({ plain: 'Ordinary', 'bounce-of-private': 'Other', 'read-receipt': 'Other', 'out-of-office': 'Other', unforeseen: 'Other' });
@@ -1239,7 +1285,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         expect(batch.Issues).toEqual([]);
     });
 
-    it('every probe filter uses only what Graph accepts inside an extended-property lambda (eq, and; live 2026-12-01)', () => {
+    it('no probe filter uses what Graph refused inside an extended-property lambda (startswith, or; live 2026-12-01)', () => {
         for (const filter of [SENSITIVE_MAIL_FILTER, ORDINARY_MAIL_FILTER, EXTENDED_PROPERTY_CONTROL_FILTER]) {
             expect(filter).not.toMatch(/startswith|\sor\s/);
         }
@@ -1250,7 +1296,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         ['the ordinary-email request throws', 'throws' as const, /ECONNRESET/],
     ])('when %s, neither answer is written (standing consent fails closed) and the run says why', async (_l, ordinary, cause) => {
         const { reader } = mj62Mailbox([msg('plain', 3), msg('bounce', 4, 0, 'REPORT.IPM.Note.NDR')], { ordinary });
-        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+        const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 50 });
 
         expect(batch.Payloads.map((p) => p.id).sort()).toEqual(['bounce', 'plain']);
         expect(marks(batch.Payloads)).toEqual({ plain: undefined, bounce: undefined });

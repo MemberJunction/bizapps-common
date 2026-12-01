@@ -247,7 +247,9 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
             const page = (result.SourceData ?? []) as Record<string, unknown>[];
             const full = page.length >= query.Limit;
             capped = capped || full;
-            const marked = full ? { Payloads: page, Issue: null } : await this.readPrivateMarks(provider, credential, query, page, { Filter: filter });
+            // A tagged item is captured for its tag whatever its mark, so the late-tag sweep is never probed.
+            const probe = query.ReadPrivateMarks === true && request.Kind !== 'Tagged' && !full;
+            const marked = probe ? await this.readPrivateMarks(provider, credential, query, page, { Filter: filter }) : { Payloads: page, Issue: null };
             if (marked.Issue) issues.push(marked.Issue);
             payloads.push(...marked.Payloads);
         }
@@ -297,8 +299,11 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
         // A FULL page is never kept as a drained window (the drain narrows and reads again), so its
         // marks would be thrown away. It is used only as the capped fallback, where its mail stays
         // unmarked and standing consent fails closed on it, as it did before the probe existed.
-        if (payloads.length >= query.Limit) return { Payloads: payloads, Bounded: bounded, Issue: null };
-        const marked = await this.readPrivateMarks(provider, credential, query, payloads, { ReceivedAfter: after, ReceivedBefore: before });
+        if (payloads.length >= query.Limit || query.ReadPrivateMarks !== true) return { Payloads: payloads, Bounded: bounded, Issue: null };
+        // An OPEN window (no upper bound) is closed at the newest message read, so mail arriving between
+        // the requests cannot fill a probe page. The bound is inclusive, so every message read is inside.
+        const probeBefore = before ?? newestReceived(payloads);
+        const marked = await this.readPrivateMarks(provider, credential, query, payloads, { ReceivedAfter: after, ReceivedBefore: probeBefore });
         return { Payloads: marked.Payloads, Bounded: bounded, Issue: marked.Issue };
     }
 
@@ -317,7 +322,7 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
      *      the read that is not in it is Normal, once step 3 has passed.
      *   2. ORDINARY ({@link ORDINARY_MAIL_FILTER}): the messages of class `IPM.Note`. Read by PRESENCE:
      *      a message not in it is `Other` and standing consent refuses it, so this answer fails closed
-     *      by itself (Graph allows only `eq` and `and` here, so "which are automatic?" cannot be asked).
+     *      by itself (Graph refuses `startswith` and `or` here, so "which are automatic?" cannot be asked).
      *   3. CONTROL ({@link EXTENDED_PROPERTY_CONTROL_FILTER}): every message with a message class, which
      *      is every message. It must return every message the read did. The sensitivity answer is read
      *      by ABSENCE, so without this check an answer emptied by a filter Graph did not evaluate as
@@ -355,7 +360,7 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
             Issue:
                 `Could not read the Private mark of ${unread.length} message(s) in "${query.Mailbox}": ${why} ` +
                 'Their extended properties did not come back (an MJ Graph provider that does not forward ContextData.Expand), ' +
-                'so standing consent did not capture them. Tagged items are unaffected.',
+                'so standing consent could not decide them; they are left for the next run. Tagged items are unaffected.',
         });
 
         const sensitive = await this.scopedIds(provider, credential, query, scope, SENSITIVE_MAIL_FILTER);
@@ -509,6 +514,17 @@ function narrowedWidth(from: Date, to: Date, page: readonly Record<string, unkno
         if (!Number.isNaN(at) && at > from.getTime()) width = Math.min(width, at - from.getTime());
     }
     return allAtStart ? 0 : width;
+}
+
+/** The latest `receivedDateTime` on a page; undefined when any is missing or unparsable (then no bound is set). */
+function newestReceived(page: readonly Record<string, unknown>[]): Date | undefined {
+    let newest = -Infinity;
+    for (const message of page) {
+        const at = typeof message.receivedDateTime === 'string' ? Date.parse(message.receivedDateTime) : NaN;
+        if (Number.isNaN(at)) return undefined;
+        newest = Math.max(newest, at);
+    }
+    return Number.isFinite(newest) ? new Date(newest) : undefined;
 }
 
 /** `kept` plus whatever in `page` it does not already hold by Graph id. Windows share their boundary instant. */

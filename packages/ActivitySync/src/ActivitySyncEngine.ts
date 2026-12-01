@@ -502,10 +502,13 @@ export class ActivitySyncEngine {
             return this.failClosed(connection, options, result, since, provider, contextUser, err instanceof Error ? err.message : String(err), stampHealth);
         }
         result.Issues.push(...standingAsked.Issues);
+        // Only standing consent reads the Private mark; on MJ 6.2 learning it costs three requests a window.
+        const readPrivateMarks = standingAsked.Domains.length > 0;
         const batch = await plugin.Fetch({
             Mailbox: connection.Mailbox ?? '',
             Since: since,
             Limit: options.Limit,
+            ReadPrivateMarks: readPrivateMarks,
         });
         result.Fetched = batch.Items.length;
         result.Issues.push(...batch.Issues);
@@ -522,7 +525,7 @@ export class ActivitySyncEngine {
             );
         }
 
-        const fetchQuery = { Mailbox: connection.Mailbox ?? '', Since: since, Limit: options.Limit };
+        const fetchQuery = { Mailbox: connection.Mailbox ?? '', Since: since, Limit: options.Limit, ReadPrivateMarks: readPrivateMarks };
         const consentStore = new DatabaseConsentStore(provider, contextUser);
         const gathered = tagged
             ? await this.consentIntake.Gather(plugin, fetchQuery, batch.Items, tagged, connection.ID, consentStore)
