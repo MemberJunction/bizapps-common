@@ -18,7 +18,7 @@ import {
     PROP_MESSAGE_CLASS,
     PROP_REFERENCES,
     PROP_SENSITIVITY,
-    PROBED_AUTOMATIC,
+    PROBED_ORDINARY,
     PROBED_SENSITIVITY,
     ReplyReferences,
     StandingRefusal,
@@ -160,12 +160,13 @@ describe('Graph signals', () => {
     });
 
     // MJ 6.2 drops `$expand`: the class never arrives, so the transport asks Graph which messages are
-    // automatic and records the answer (`PROBED_AUTOMATIC`).
-    it('BlockReason reads the probed answer on mail that came back with no extended properties', () => {
-        expect(BlockReason({ [PROBED_SENSITIVITY]: 'Normal', [PROBED_AUTOMATIC]: 'Automatic' }, 'Message')).toBe(
-            'an automatic message (a delivery or read report, or an automatic reply)',
-        );
-        expect(BlockReason({ [PROBED_SENSITIVITY]: 'Normal', [PROBED_AUTOMATIC]: 'Normal' }, 'Message')).toBeNull();
+    // ordinary email (class `IPM.Note`) and records the answer (`PROBED_ORDINARY`). Standing consent
+    // takes only those; a tag still captures anything, because the owner chose it.
+    it('StandingRefusal refuses mail the probe did not name ordinary email (a bounce, a receipt, an automatic reply)', () => {
+        const other = { [PROBED_SENSITIVITY]: 'Normal', [PROBED_ORDINARY]: 'Other' };
+        expect(StandingRefusal(other, 'Message')).toBe('it is not an ordinary email (it may be a bounce, a receipt or an automatic reply)');
+        expect(BlockReason(other, 'Message')).toBeNull();
+        expect(StandingRefusal({ [PROBED_SENSITIVITY]: 'Normal', [PROBED_ORDINARY]: 'Ordinary' }, 'Message')).toBeNull();
     });
 
     it('BlockReason passes ordinary mail and never blocks a calendar item', () => {
@@ -188,16 +189,16 @@ describe('Graph signals', () => {
     });
 
     it('StandingRefusal accepts a probed mark as a readable Private mark, and still refuses when there is neither', () => {
-        const read = { [PROBED_AUTOMATIC]: 'Normal' };
+        const read = { [PROBED_ORDINARY]: 'Ordinary' };
         expect(StandingRefusal({ ...read, [PROBED_SENSITIVITY]: 'Normal' }, 'Message')).toBeNull();
         expect(StandingRefusal({ ...read, [PROBED_SENSITIVITY]: 'Sensitive' }, 'Message')).toBe('it is marked Personal/Private/Confidential');
         expect(StandingRefusal({}, 'Message')).toMatch(/could not be read/);
         // A value the transport never writes is not a reading.
         expect(StandingRefusal({ ...read, [PROBED_SENSITIVITY]: 'maybe' }, 'Message')).toMatch(/could not be read/);
         // The transport writes both answers or neither. One without the other means the payload was
-        // trimmed, and an unknown message class could be a bounce, so standing consent refuses it.
+        // altered, so standing consent refuses it.
         expect(StandingRefusal({ [PROBED_SENSITIVITY]: 'Normal' }, 'Message')).toMatch(/could not be read/);
-        expect(StandingRefusal({ [PROBED_SENSITIVITY]: 'Normal', [PROBED_AUTOMATIC]: 'maybe' }, 'Message')).toMatch(/could not be read/);
+        expect(StandingRefusal({ [PROBED_SENSITIVITY]: 'Normal', [PROBED_ORDINARY]: 'maybe' }, 'Message')).toMatch(/could not be read/);
     });
 
     it('StableExternalId prefers Message-ID / iCalUId over the per-mailbox Graph id', () => {

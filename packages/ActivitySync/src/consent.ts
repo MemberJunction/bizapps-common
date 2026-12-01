@@ -207,7 +207,7 @@ export const CONSENT_MESSAGE_EXPAND =
  * {@link SENSITIVE_MAIL_FILTER} and writes the answer onto each payload under this key.
  *
  * Written ONLY by a transport, ONLY onto a payload that has no extended properties, and ONLY when the
- * whole probe came back complete (together with {@link PROBED_AUTOMATIC}). Any other value, or no value, reads as "could not be read", so a
+ * whole probe came back complete (together with {@link PROBED_ORDINARY}). Any other value, or no value, reads as "could not be read", so a
  * failed or partial probe keeps failing closed. It stays on the payload (and so in `Activity.Details`)
  * as the record of how the mark was read.
  */
@@ -225,54 +225,43 @@ export const SENSITIVE_MAIL_FILTER =
     `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_SENSITIVITY}' and cast(ep/value, Edm.Int32) ne 0)`;
 
 /**
- * Graph `$filter` used as a POSITIVE CONTROL for {@link SENSITIVE_MAIL_FILTER} and
- * {@link AUTOMATIC_MAIL_FILTER}: every message whose class (PidTagMessageClass, on every message)
- * starts with `IPM.` or `REPORT.`, which is every message Exchange delivers, written in the same padded
- * id form.
+ * Graph `$filter` used as a POSITIVE CONTROL for {@link SENSITIVE_MAIL_FILTER}: every message carrying a
+ * message class (PidTagMessageClass, on every message), written in the same padded id form.
  *
- * WHY IT IS NEEDED. Both answers are read by ABSENCE: a message not returned is Normal. An answer that
- * is empty because Graph did not evaluate the extended-property filter as written (an id form it does
- * not match, a lambda it ignores) would therefore mark Private mail Normal, or a bounce a person's mail:
- * a fail-open. Run on the same scope, this filter must return every message the read returned; only
- * then are the answers trusted.
- *
- * WHY `startswith`, IN THE SAME CASE AS THE AUTOMATIC FILTER. A plain `ne ''` would prove the lambda,
- * but not `startswith`. If Graph compared `startswith` case-sensitively, or ignored it, a bounce whose
- * class is written another way would be absent from the automatic answer and still present in a
- * `ne ''` control. Written this way, the same blind spot hides the message from the control too, and
- * the mail is left unmarked (refused). A class outside both prefixes is refused the same way.
+ * WHY IT IS NEEDED. The sensitivity answer is read by ABSENCE: a message not returned is Normal. An
+ * answer that is empty because Graph did not evaluate the extended-property filter as written (an id
+ * form it does not match, a lambda it ignores) would therefore mark Private mail Normal: a fail-open.
+ * Run on the same scope, this filter must return every message the read returned; only then is the
+ * sensitivity answer trusted. ({@link ORDINARY_MAIL_FILTER} is read by PRESENCE and needs no control.)
  */
 export const EXTENDED_PROPERTY_CONTROL_FILTER =
-    `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_MESSAGE_CLASS}' and ` +
-    `(startswith(ep/value, 'IPM.') or startswith(ep/value, 'REPORT.')))`;
+    `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_MESSAGE_CLASS}' and ep/value ne '')`;
 
 /**
- * Whether a message is AUTOMATIC (a delivery or read report, or an automatic reply), as the transport
- * learned it by asking Graph: the message-class counterpart of {@link PROBED_SENSITIVITY}, for the same
- * MJ builds and for the same reason. {@link BlockReason} reads the class to block such mail, and on
- * those builds the class never arrives.
+ * Whether a message is ORDINARY EMAIL (message class exactly `IPM.Note`), as the transport learned it by
+ * asking Graph: the message-class counterpart of {@link PROBED_SENSITIVITY}, for the same MJ builds and
+ * for the same reason. On those builds the class never arrives, so {@link BlockReason} cannot see a
+ * bounce, a receipt or an automatic reply, and standing consent would capture them.
  *
- * THE TRANSPORT WRITES BOTH ANSWERS OR NEITHER, from one probe whose positive control covers both. So
- * {@link StandingRefusal} accepts a probed reading only when both are present: one without the other
- * means the payload was altered, and a message of unknown class may be a bounce.
+ * READ BY PRESENCE, SO IT FAILS CLOSED. Graph accepts only `eq` and `and` inside an extended-property
+ * filter (live, 2026-12-01: `startswith` and `or` are refused), so "which messages are automatic?"
+ * cannot be asked as a prefix, and a list of exact automatic classes would let an unlisted one through.
+ * The question is turned around: only a message Graph names as `IPM.Note` is `Ordinary`; anything else
+ * (a bounce, a receipt, an automatic reply, a class not foreseen, a message that moved between the
+ * queries) is `Other`, and {@link StandingRefusal} refuses it. A tag still captures it: the owner chose.
+ *
+ * THE TRANSPORT WRITES BOTH ANSWERS OR NEITHER, so {@link StandingRefusal} accepts a probed reading only
+ * when both are present: one without the other means the payload was altered.
  */
-export const PROBED_AUTOMATIC = '@mj.probedAutomatic';
+export const PROBED_ORDINARY = '@mj.probedOrdinaryMail';
 
-export type ProbedAutomatic = 'Automatic' | 'Normal';
+export type ProbedOrdinary = 'Ordinary' | 'Other';
 
-/**
- * Graph `$filter`: messages whose class says a machine wrote them. `REPORT.*` covers every delivery and
- * read report (`REPORT.IPM.Note.NDR` is a bounce; also `.DR`, `.IPNRN`, `.IPNNRN`, `.Delayed`, and the
- * S/MIME forms). The two `IPM.Note.Rules.*` prefixes are the automatic replies {@link BlockReason}
- * already blocks when the class is expanded. Kept in step with {@link automaticClass}.
- */
-export const AUTOMATIC_MAIL_FILTER =
-    `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_MESSAGE_CLASS}' and (` +
-    `startswith(ep/value, 'REPORT.') or ` +
-    `startswith(ep/value, 'IPM.Note.Rules.OofTemplate') or ` +
-    `startswith(ep/value, 'IPM.Note.Rules.ReplyTemplate')))`;
+/** Graph `$filter`: messages whose class is exactly `IPM.Note`. See {@link PROBED_ORDINARY}. */
+export const ORDINARY_MAIL_FILTER =
+    `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_MESSAGE_CLASS}' and ep/value eq 'IPM.Note')`;
 
-/** What a message class says about who wrote the message; null for a person. See {@link AUTOMATIC_MAIL_FILTER}. */
+/** What an expanded message class says about who wrote the message; null for a person. */
 function automaticClass(messageClass: string): string | null {
     const c = messageClass.toLowerCase();
     if (c.startsWith('report.')) return 'an automatic delivery or read report';
@@ -285,9 +274,9 @@ function probedSensitivity(raw: Record<string, unknown>): ProbedSensitivity | nu
     return value === 'Sensitive' || value === 'Normal' ? value : null;
 }
 
-function probedAutomatic(raw: Record<string, unknown>): ProbedAutomatic | null {
-    const value = raw[PROBED_AUTOMATIC];
-    return value === 'Automatic' || value === 'Normal' ? value : null;
+function probedOrdinary(raw: Record<string, unknown>): ProbedOrdinary | null {
+    const value = raw[PROBED_ORDINARY];
+    return value === 'Ordinary' || value === 'Other' ? value : null;
 }
 
 /**
@@ -370,8 +359,8 @@ export function IsForward(raw: Record<string, unknown>): boolean {
  * Drafts were never sent. A meeting invitation arrives in the mailbox as a message and is captured
  * as the meeting, on the calendar surface. An out-of-office reply, a bounce, and a read receipt are a
  * machine talking; a bounce also quotes the message it bounced, Private or not, under its own normal
- * sensitivity. Mail read without its extended properties carries the transport's probed answer
- * ({@link PROBED_AUTOMATIC}) instead of the class.
+ * sensitivity. Mail read without its extended properties has no class to read here; standing consent
+ * refuses it unless the transport's probe named it ordinary email ({@link PROBED_ORDINARY}).
  */
 export function BlockReason(raw: Record<string, unknown>, kind: ActivitySourceKind): string | null {
     if (kind !== 'Message') return null;
@@ -379,9 +368,6 @@ export function BlockReason(raw: Record<string, unknown>, kind: ActivitySourceKi
     const odataType = typeof raw['@odata.type'] === 'string' ? raw['@odata.type'].toLowerCase() : '';
     if (odataType.includes('eventmessage') || typeof raw['meetingMessageType'] === 'string') {
         return 'a meeting invitation; the meeting is captured from the calendar';
-    }
-    if (!Array.isArray(raw['singleValueExtendedProperties']) && probedAutomatic(raw) === 'Automatic') {
-        return 'an automatic message (a delivery or read report, or an automatic reply)';
     }
     return automaticClass(ExtendedProperty(raw, PROP_MESSAGE_CLASS) ?? '');
 }
@@ -463,17 +449,22 @@ export function StandingMatch(item: NormalizedItem, standing: StandingDomains): 
  * and an MJ Graph provider that does not forward `$expand` (6.2.1) returns none. "No properties" is then
  * not "not Private", and treating it so would file Private mail from every owned account. Message class
  * 0x001A is on every message, so a message read WITH the expand always has the list. On such a build
- * the transport asks Graph for the sensitive and the automatic messages instead and records both
- * answers ({@link PROBED_SENSITIVITY}, {@link PROBED_AUTOMATIC}); a message carrying both has a
- * readable mark, and its class was checked by {@link BlockReason}.
+ * the transport asks Graph which messages are sensitive and which are ordinary email instead, and
+ * records both answers ({@link PROBED_SENSITIVITY}, {@link PROBED_ORDINARY}). A message carrying both has
+ * a readable mark; one that is not ordinary email (it may be a bounce quoting Private mail) is refused.
  *
  * The same holds for an event with no `sensitivity`. Graph sends it on every event, so its absence
  * means the payload was trimmed somewhere, and `IsSensitive` reads an absent value as "normal".
  */
 export function StandingRefusal(raw: Record<string, unknown>, kind: ActivitySourceKind): string | null {
-    const probed = probedSensitivity(raw) !== null && probedAutomatic(raw) !== null;
-    if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties']) && !probed) {
-        return 'its Private mark could not be read (the mail provider returned no extended properties)';
+    if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties'])) {
+        const ordinary = probedOrdinary(raw);
+        if (probedSensitivity(raw) === null || ordinary === null) {
+            return 'its Private mark could not be read (the mail provider returned no extended properties)';
+        }
+        if (ordinary === 'Other') {
+            return 'it is not an ordinary email (it may be a bounce, a receipt or an automatic reply)';
+        }
     }
     if (kind === 'Calendar' && typeof raw['sensitivity'] !== 'string') {
         return 'its Private mark could not be read (the calendar provider returned no sensitivity)';
