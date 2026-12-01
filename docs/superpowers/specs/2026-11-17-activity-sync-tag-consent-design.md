@@ -166,6 +166,20 @@ leaves the mail unmarked, so it still fails closed, and the run reports why. A f
 in the capped fallback its mail stays unmarked. An MJ that forwards `$expand` returns the list and no
 probe is sent.
 
+**Bounces, receipts and automatic replies (added 2026-12-01).** Found in the live smoke test: a Private
+email to an owned-account address bounced, and the bounce (its own Message-ID, normal sensitivity,
+usually quoting the original) was captured by standing consent. `BlockReason` now blocks every
+`REPORT.*` class (bounce, delivery and read receipts, delay notices) when the class is expanded. On
+MJ 6.2 the class never arrives, so the probe asks a second question before the control:
+`ORDINARY_MAIL_FILTER` (class exactly `IPM.Note`), written as `@mj.probedOrdinaryMail`
+(`Ordinary` / `Other`). Standing consent takes only `Ordinary`. The question is asked positively
+because Exchange Online accepts only `eq` and `and` inside an extended-property filter (live: a
+`startswith` / `or` filter was refused), and an exact list of automatic classes would let an unlisted
+one through; read by presence, the answer fails closed by itself. Both answers are written together or
+not at all. Trade-offs, on 6.2 only: a TAGGED bounce is still captured (its class cannot be read to
+block it, and the tag is the owner's choice), and signed or encrypted mail (`IPM.Note.SMIME*`) is not
+captured by standing consent, only by tag.
+
 **The skip tag.** `SkipTag` is the owner's "never log this". It blocks an item in the `ConsentBlock`
 stage whatever else would capture it, so a skip-tagged item can neither be captured nor prove a reply.
 Withdrawal treats it as positive evidence: a captured item later found with the skip tag is withdrawn.

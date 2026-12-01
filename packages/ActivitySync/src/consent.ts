@@ -207,8 +207,8 @@ export const CONSENT_MESSAGE_EXPAND =
  * {@link SENSITIVE_MAIL_FILTER} and writes the answer onto each payload under this key.
  *
  * Written ONLY by a transport, ONLY onto a payload that has no extended properties, and ONLY when the
- * whole probe came back complete (together with {@link PROBED_ORDINARY}). Any other value, or no value, reads as "could not be read", so a
- * failed or partial probe keeps failing closed. It stays on the payload (and so in `Activity.Details`)
+ * whole probe came back complete (together with {@link PROBED_ORDINARY}). Any other value, or no value,
+ * reads as "could not be read", so a failed or partial probe keeps failing closed. It stays on the payload (and so in `Activity.Details`)
  * as the record of how the mark was read.
  */
 export const PROBED_SENSITIVITY = '@mj.probedSensitivity';
