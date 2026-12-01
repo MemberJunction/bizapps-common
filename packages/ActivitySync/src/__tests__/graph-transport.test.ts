@@ -1005,7 +1005,11 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         // Not Graph fields: the emulator's private note of what Exchange holds for 0x0036 and 0x001A.
         __sensitivity: sensitivity,
         __class: messageClass,
+        // ...and of the received instant Exchange COMPARES against. Graph shows whole seconds
+        // (`receivedDateTime`) but filters on the stored instant, which can be later within that second.
+        __exact: Date.parse(at(day)),
     });
+    const exactly = (m: ReturnType<typeof msg>, plusMs: number) => ({ ...m, __exact: m.__exact + plusMs });
 
     /**
      * MJ 6.2.x's `GetMessages`, as far as this transport can observe it: inclusive date bounds,
@@ -1052,8 +1056,8 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
                 const after = params.ReceivedAfter?.getTime();
                 const before = params.ReceivedBefore?.getTime();
                 const page = messages
-                    .filter((m) => after === undefined || Date.parse(m.receivedDateTime) >= after)
-                    .filter((m) => before === undefined || Date.parse(m.receivedDateTime) <= before)
+                    .filter((m) => after === undefined || m.__exact >= after)
+                    .filter((m) => before === undefined || m.__exact <= before)
                     .filter((m) => wanted.length === 0 || wanted.includes((m as { internetMessageId?: string }).internetMessageId ?? ''))
                     .filter((m) => !filter?.includes('categories/any') || ((m as { categories?: string[] }).categories ?? []).length > 0)
                     .filter((m) => !probing || m.__sensitivity !== 0)
@@ -1068,7 +1072,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
                         return Number(late.has(b.id)) - Number(late.has(a.id));
                     })
                     .slice(0, params.NumMessages)
-                    .map(({ __sensitivity: _s, __class: _c, ...graph }) => graph);
+                    .map(({ __sensitivity: _s, __class: _c, __exact: _e, ...graph }) => graph);
                 if ((probing || controlling || classifying) && ++followUps === opts.afterFollowUp?.N) {
                     messages = opts.afterFollowUp.Then === 'deleted' ? [] : messages.map((m) => ({ ...m, id: `${m.id}-moved` }));
                 }
@@ -1106,7 +1110,8 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         // The read's window was open-ended (it reached now), so the probes are closed at the newest message
         // it returned: mail arriving between the requests cannot fill a probe page.
         expect(calls[0].Before).toBeUndefined();
-        const newest = new Date(at(5));
+        // The end of the second Graph shows for the newest message (it compares the stored, finer instant).
+        const newest = new Date(Date.parse(at(5)) + 999);
         expect(calls[1]).toEqual({ Filter: SENSITIVE_MAIL_FILTER, After: calls[0].After, Before: newest });
         expect(calls[2]).toEqual({ Filter: ORDINARY_MAIL_FILTER, After: calls[0].After, Before: newest });
         expect(calls[3]).toEqual({ Filter: EXTENDED_PROPERTY_CONTROL_FILTER, After: calls[0].After, Before: newest });
@@ -1214,6 +1219,19 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
 
         expect(marks(batch.Payloads)).toEqual({ a: undefined, b: undefined });
         expect(batch.Issues.join(' ')).toMatch(/Private mark/);
+    });
+
+    /**
+     * Live, 2026-12-02: closing the probes at the newest `receivedDateTime` read (09:00:00) left out a
+     * bounce received at 09:00:00.6, because Graph shows whole seconds but compares the stored instant.
+     * The control missed it and the mail went undecided. The bound covers the whole shown second.
+     */
+    it('the probe bound covers the whole second Graph shows, so mail received late in it is still answered for', async () => {
+        const { reader } = mj62Mailbox([msg('plain', 4), exactly(msg('bounce', 4, 0, 'REPORT.IPM.Note.NDR'), 600)]);
+        const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 50 });
+
+        expect(kinds(batch.Payloads)).toEqual({ plain: 'Ordinary', bounce: 'Other' });
+        expect(batch.Issues).toEqual([]);
     });
 
     it('a full sensitivity page is not a complete answer, even when every other answer is whole', async () => {
