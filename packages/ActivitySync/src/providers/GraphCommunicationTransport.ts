@@ -308,12 +308,18 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
      * date bounds, or the same lookup filter) plus a filter of its own, and each unread payload is
      * returned with {@link PROBED_SENSITIVITY} set:
      *
-     *   1. CONTROL ({@link EXTENDED_PROPERTY_CONTROL_FILTER}): every message with a message class, which
+     *   1. SENSITIVITY ({@link SENSITIVE_MAIL_FILTER}): the sensitive messages of the scope. A message of
+     *      the read that is not in it is Normal, once step 2 has passed.
+     *   2. CONTROL ({@link EXTENDED_PROPERTY_CONTROL_FILTER}): every message with a message class, which
      *      is every message. It must return every message the read did. The sensitivity answer is read
      *      by ABSENCE, so without this check an answer emptied by a filter Graph did not evaluate as
      *      written would mark Private mail Normal.
-     *   2. SENSITIVITY ({@link SENSITIVE_MAIL_FILTER}): the sensitive messages of the scope. A message of
-     *      the read that is not in it is Normal.
+     *
+     * THE CONTROL RUNS LAST, ON PURPOSE. Answers are matched on Graph's `id`, which changes when a
+     * message moves folder (MJ 6.2 asks for no ImmutableId). A Private message moved or deleted after the
+     * read is absent from the sensitivity answer under the id the read saw. With the control last, that
+     * same move makes the control miss the id, so the mail is refused. An id the control still returns
+     * was the same message, under the same id, throughout both queries.
      *
      * An MJ that forwards `$expand` returns the properties, nothing is unread, and no request is made.
      *
@@ -343,19 +349,20 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
                 'so standing consent did not capture them. Tagged items are unaffected.',
         });
 
+        const sensitive = await this.scopedIds(provider, credential, query, scope, SENSITIVE_MAIL_FILTER);
+        if ('Failure' in sensitive) return refused(`the sensitivity query ${sensitive.Failure}.`);
+        if (sensitive.Full) return refused(`the sensitivity query returned a full page of ${query.Limit}, so the answer may be incomplete.`);
+
+        // AFTER the sensitivity query; see "THE CONTROL RUNS LAST" above.
         const control = await this.scopedIds(provider, credential, query, scope, EXTENDED_PROPERTY_CONTROL_FILTER);
         if ('Failure' in control) return refused(`the extended-property control query ${control.Failure}.`);
         const missed = unread.filter((p) => typeof p['id'] !== 'string' || !control.Ids.has(p['id'])).length;
         if (missed > 0) {
             return refused(
-                `the extended-property control query did not return ${missed} of them, so Graph did not evaluate the ` +
-                    'filter as written and an empty sensitivity answer could not be trusted.',
+                `the extended-property control query did not return ${missed} of them (moved, deleted, or the filter ` +
+                    'was not evaluated as written), so an absent sensitivity answer could not be trusted.',
             );
         }
-
-        const sensitive = await this.scopedIds(provider, credential, query, scope, SENSITIVE_MAIL_FILTER);
-        if ('Failure' in sensitive) return refused(`the sensitivity query ${sensitive.Failure}.`);
-        if (sensitive.Full) return refused(`the sensitivity query returned a full page of ${query.Limit}, so the answer may be incomplete.`);
 
         return {
             Payloads: payloads.map((p) => {

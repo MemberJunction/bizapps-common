@@ -1004,9 +1004,16 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
      */
     function mj62Mailbox(
         messages: ReturnType<typeof msg>[],
-        opts: { probe?: 'ok' | 'fails' | 'throws'; control?: 'ok' | 'silent-empty' | 'partial'; arrivesBeforeProbe?: ReturnType<typeof msg>[] } = {},
+        opts: {
+            probe?: 'ok' | 'fails' | 'throws';
+            control?: 'ok' | 'silent-empty' | 'partial';
+            arrivesBeforeProbe?: ReturnType<typeof msg>[];
+            /** Right after the Nth follow-up request (control or sensitivity), every message moves folder (new Graph id) or is deleted. */
+            afterFollowUp?: { N: number; Then: 'moves' | 'deleted' };
+        } = {},
     ) {
         const calls: Array<{ Filter?: string; After?: Date; Before?: Date }> = [];
+        let followUps = 0;
         const GetMessages = vi.fn(
             async (params: { NumMessages: number; ReceivedAfter?: Date; ReceivedBefore?: Date; ContextData?: { Filter?: string } }) => {
                 const filter = params.ContextData?.Filter;
@@ -1029,6 +1036,9 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
                     .sort((a, b) => Date.parse(b.receivedDateTime) - Date.parse(a.receivedDateTime))
                     .slice(0, params.NumMessages)
                     .map(({ __sensitivity: _hidden, ...graph }) => graph);
+                if ((probing || controlling) && ++followUps === opts.afterFollowUp?.N) {
+                    messages = opts.afterFollowUp.Then === 'deleted' ? [] : messages.map((m) => ({ ...m, id: `${m.id}-moved` }));
+                }
                 return {
                     Success: true,
                     SourceData: page,
@@ -1057,8 +1067,9 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         expect(marks(batch.Payloads)).toEqual({ plain: 'Normal', private: 'Sensitive', confidential: 'Sensitive' });
         expect(calls).toHaveLength(3);
         // The same bounds as the read they answer for, so "not in the answer" means "not sensitive".
-        expect(calls[1]).toEqual({ Filter: EXTENDED_PROPERTY_CONTROL_FILTER, After: calls[0].After, Before: calls[0].Before });
-        expect(calls[2]).toEqual({ Filter: SENSITIVE_MAIL_FILTER, After: calls[0].After, Before: calls[0].Before });
+        // Sensitivity FIRST, control LAST: see 'moves folder' below.
+        expect(calls[1]).toEqual({ Filter: SENSITIVE_MAIL_FILTER, After: calls[0].After, Before: calls[0].Before });
+        expect(calls[2]).toEqual({ Filter: EXTENDED_PROPERTY_CONTROL_FILTER, After: calls[0].After, Before: calls[0].Before });
         expect(batch.Issues).toEqual([]);
     });
 
@@ -1121,6 +1132,31 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         expect(batch.Issues.join(' ')).toMatch(/control/);
     });
 
+    /**
+     * RACE GUARD. Graph's `id` changes when a message moves folder (MJ 6.2 sends no ImmutableId
+     * preference), and the sensitivity answer is matched on it. A Private message that moves or is
+     * deleted after the read but before the sensitivity query is absent from that answer under its old
+     * id. The control runs LAST, so the same move makes the control miss the old id and nothing is
+     * marked. A move after both follow-ups is harmless: both answered for the id the read saw.
+     */
+    it.each([
+        ['moves folder', 'moves' as const],
+        ['is deleted', 'deleted' as const],
+    ])('a Private message that %s between the two follow-up queries is never marked Normal', async (_l, Then) => {
+        const { reader } = mj62Mailbox([msg('private', 4, 2)], { afterFollowUp: { N: 1, Then } });
+        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+
+        expect(marks(batch.Payloads)).toEqual({ private: undefined });
+        expect(StandingRefusal(batch.Payloads[0], 'Message')).toMatch(/could not be read/);
+        expect(batch.Issues.join(' ')).toMatch(/control/);
+    });
+
+    it('a message that moves after both follow-ups keeps the mark both answered for', async () => {
+        const { reader } = mj62Mailbox([msg('private', 4, 2)], { afterFollowUp: { N: 2, Then: 'moves' } });
+        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+        expect(marks(batch.Payloads)).toEqual({ private: 'Sensitive' });
+    });
+
     it('a full probe page is not a complete answer: nothing is marked and the run says why', async () => {
         // The read returned two messages, short of Limit 3. Before the probe, a third sensitive message
         // arrived, so the probe page is FULL: it may have been cut at $top, and "absent" proves nothing.
@@ -1141,8 +1177,8 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         });
 
         expect(calls).toHaveLength(3);
-        expect(calls[1].Filter).toBe(`(${calls[0].Filter}) and (${EXTENDED_PROPERTY_CONTROL_FILTER})`);
-        expect(calls[2].Filter).toBe(`(${calls[0].Filter}) and (${SENSITIVE_MAIL_FILTER})`);
+        expect(calls[1].Filter).toBe(`(${calls[0].Filter}) and (${SENSITIVE_MAIL_FILTER})`);
+        expect(calls[2].Filter).toBe(`(${calls[0].Filter}) and (${EXTENDED_PROPERTY_CONTROL_FILTER})`);
         expect(marks(batch.Payloads)).toEqual({ 'tagged-private': 'Sensitive' });
     });
 });
