@@ -34,7 +34,7 @@ import {
 } from '../providers/MSGraphActivitySyncProvider.js';
 import type { UserInfo } from '@memberjunction/core';
 
-import { PROBED_SENSITIVITY, SENSITIVE_MAIL_FILTER, StandingRefusal } from '../consent.js';
+import { EXTENDED_PROPERTY_CONTROL_FILTER, PROBED_SENSITIVITY, SENSITIVE_MAIL_FILTER, StandingRefusal } from '../consent.js';
 import type { ActivitySourceQuery } from '../types.js';
 
 const CREDENTIAL: GraphServicePrincipal = {
@@ -1004,7 +1004,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
      */
     function mj62Mailbox(
         messages: ReturnType<typeof msg>[],
-        opts: { probe?: 'ok' | 'fails' | 'throws'; arrivesBeforeProbe?: ReturnType<typeof msg>[] } = {},
+        opts: { probe?: 'ok' | 'fails' | 'throws'; control?: 'ok' | 'silent-empty' | 'partial'; arrivesBeforeProbe?: ReturnType<typeof msg>[] } = {},
     ) {
         const calls: Array<{ Filter?: string; After?: Date; Before?: Date }> = [];
         const GetMessages = vi.fn(
@@ -1012,9 +1012,10 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
                 const filter = params.ContextData?.Filter;
                 calls.push({ Filter: filter, After: params.ReceivedAfter, Before: params.ReceivedBefore });
                 const probing = !!filter && filter.includes(SENSITIVE_MAIL_FILTER);
+                const controlling = !!filter && filter.includes(EXTENDED_PROPERTY_CONTROL_FILTER);
                 if (probing && opts.probe === 'fails') return { Success: false, ErrorMessage: 'Graph 400: InefficientFilter' };
                 if (probing && opts.probe === 'throws') throw new Error('socket hang up');
-                if (filter && !probing && !filter.startsWith('categories')) throw new Error(`emulator: unexpected filter ${filter}`);
+                if (filter && !probing && !controlling && !filter.startsWith('categories')) throw new Error(`emulator: unexpected filter ${filter}`);
                 if (probing && opts.arrivesBeforeProbe) messages = [...messages, ...opts.arrivesBeforeProbe];
                 const after = params.ReceivedAfter?.getTime();
                 const before = params.ReceivedBefore?.getTime();
@@ -1022,6 +1023,9 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
                     .filter((m) => after === undefined || Date.parse(m.receivedDateTime) >= after)
                     .filter((m) => before === undefined || Date.parse(m.receivedDateTime) <= before)
                     .filter((m) => !probing || m.__sensitivity !== 0)
+                    // The control matches every message (message class is on all of them), unless the
+                    // test makes Graph silently match nothing, or only some.
+                    .filter((_m, i) => !controlling || opts.control === undefined || opts.control === 'ok' || (opts.control === 'partial' && i === 0))
                     .sort((a, b) => Date.parse(b.receivedDateTime) - Date.parse(a.receivedDateTime))
                     .slice(0, params.NumMessages)
                     .map(({ __sensitivity: _hidden, ...graph }) => graph);
@@ -1051,9 +1055,10 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
 
         expect(marks(batch.Payloads)).toEqual({ plain: 'Normal', private: 'Sensitive', confidential: 'Sensitive' });
-        expect(calls).toHaveLength(2);
-        // The same bounds as the read it answers for, so "not in the answer" means "not sensitive".
-        expect(calls[1]).toEqual({ Filter: SENSITIVE_MAIL_FILTER, After: calls[0].After, Before: calls[0].Before });
+        expect(calls).toHaveLength(3);
+        // The same bounds as the read they answer for, so "not in the answer" means "not sensitive".
+        expect(calls[1]).toEqual({ Filter: EXTENDED_PROPERTY_CONTROL_FILTER, After: calls[0].After, Before: calls[0].Before });
+        expect(calls[2]).toEqual({ Filter: SENSITIVE_MAIL_FILTER, After: calls[0].After, Before: calls[0].Before });
         expect(batch.Issues).toEqual([]);
     });
 
@@ -1097,6 +1102,25 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         expect(batch.Issues.join(' ')).toContain('rep@example.com');
     });
 
+    /**
+     * FAIL-OPEN GUARD. "Not in the sensitive answer" reads as Normal, so an answer that is EMPTY
+     * because Graph did not evaluate the filter as written (an id form it does not match, a lambda it
+     * ignores) would mark Private mail Normal. The control asks for every message carrying a message
+     * class (`String 0x001A`, on every message, same padded id form) and must return every message
+     * the read did before the sensitivity answer is trusted.
+     */
+    it.each([
+        ['matches nothing (the filter is silently not evaluated)', 'silent-empty' as const],
+        ['matches only some of the messages read', 'partial' as const],
+    ])('when the extended-property control %s, nothing is marked and the run says why', async (_l, control) => {
+        const { reader } = mj62Mailbox([msg('plain', 3), msg('private', 4, 2)], { control });
+        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+
+        expect(marks(batch.Payloads)).toEqual({ plain: undefined, private: undefined });
+        for (const p of batch.Payloads) expect(StandingRefusal(p, 'Message')).toMatch(/could not be read/);
+        expect(batch.Issues.join(' ')).toMatch(/control/);
+    });
+
     it('a full probe page is not a complete answer: nothing is marked and the run says why', async () => {
         // The read returned two messages, short of Limit 3. Before the probe, a third sensitive message
         // arrived, so the probe page is FULL: it may have been cut at $top, and "absent" proves nothing.
@@ -1116,8 +1140,9 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
             Lookup: { Kind: 'Tagged', Tag: 'AIDP', ModifiedSince: SINCE },
         });
 
-        expect(calls).toHaveLength(2);
-        expect(calls[1].Filter).toBe(`(${calls[0].Filter}) and (${SENSITIVE_MAIL_FILTER})`);
+        expect(calls).toHaveLength(3);
+        expect(calls[1].Filter).toBe(`(${calls[0].Filter}) and (${EXTENDED_PROPERTY_CONTROL_FILTER})`);
+        expect(calls[2].Filter).toBe(`(${calls[0].Filter}) and (${SENSITIVE_MAIL_FILTER})`);
         expect(marks(batch.Payloads)).toEqual({ 'tagged-private': 'Sensitive' });
     });
 });

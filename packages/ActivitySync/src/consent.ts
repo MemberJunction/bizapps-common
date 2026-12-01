@@ -221,6 +221,18 @@ export type ProbedSensitivity = 'Sensitive' | 'Normal';
 export const SENSITIVE_MAIL_FILTER =
     `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_SENSITIVITY}' and cast(ep/value, Edm.Int32) ne 0)`;
 
+/**
+ * Graph `$filter` used as a POSITIVE CONTROL for {@link SENSITIVE_MAIL_FILTER}: every message carrying a
+ * message class (PidTagMessageClass, on every message), written in the same padded id form.
+ *
+ * WHY IT IS NEEDED. The probe's answer is read by ABSENCE: a message not returned is Normal. An answer
+ * that is empty because Graph did not evaluate the extended-property filter as written (an id form it
+ * does not match, a lambda it ignores) would therefore mark Private mail Normal: a fail-open. Run on the
+ * same scope, this filter must return every message the read returned; only then is the probe trusted.
+ */
+export const EXTENDED_PROPERTY_CONTROL_FILTER =
+    `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_MESSAGE_CLASS}' and ep/value ne '')`;
+
 function probedSensitivity(raw: Record<string, unknown>): ProbedSensitivity | null {
     const value = raw[PROBED_SENSITIVITY];
     return value === 'Sensitive' || value === 'Normal' ? value : null;
