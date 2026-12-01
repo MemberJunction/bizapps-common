@@ -18,7 +18,9 @@ import {
     PROP_MESSAGE_CLASS,
     PROP_REFERENCES,
     PROP_SENSITIVITY,
+    PROBED_SENSITIVITY,
     ReplyReferences,
+    StandingRefusal,
     PreferTaggedCopy,
     ResolveConsent,
     StableItem,
@@ -151,6 +153,21 @@ describe('Graph signals', () => {
         expect(IsSensitive({ sensitivity: 'normal' }, 'Calendar')).toBe(false);
         expect(IsSensitive({ singleValueExtendedProperties: [{ id: PROP_SENSITIVITY, value: '2' }] }, 'Message')).toBe(true);
         expect(IsSensitive({ singleValueExtendedProperties: [{ id: PROP_SENSITIVITY, value: '0' }] }, 'Message')).toBe(false);
+    });
+
+    // MJ 6.2 drops `$expand`, so mail arrives with no extended properties. The transport then asks Graph
+    // which messages are sensitive and records the answer on each one (`PROBED_SENSITIVITY`).
+    it('IsSensitive reads the probed mark on mail that came back with no extended properties', () => {
+        expect(IsSensitive({ [PROBED_SENSITIVITY]: 'Sensitive' }, 'Message')).toBe(true);
+        expect(IsSensitive({ [PROBED_SENSITIVITY]: 'Normal' }, 'Message')).toBe(false);
+    });
+
+    it('StandingRefusal accepts a probed mark as a readable Private mark, and still refuses when there is neither', () => {
+        expect(StandingRefusal({ [PROBED_SENSITIVITY]: 'Normal' }, 'Message')).toBeNull();
+        expect(StandingRefusal({ [PROBED_SENSITIVITY]: 'Sensitive' }, 'Message')).toBe('it is marked Personal/Private/Confidential');
+        expect(StandingRefusal({}, 'Message')).toMatch(/could not be read/);
+        // A value the transport never writes is not a reading.
+        expect(StandingRefusal({ [PROBED_SENSITIVITY]: 'maybe' }, 'Message')).toMatch(/could not be read/);
     });
 
     it('StableExternalId prefers Message-ID / iCalUId over the per-mailbox Graph id', () => {
