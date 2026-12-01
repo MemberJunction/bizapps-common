@@ -26,12 +26,12 @@ import type { UserInfo } from '@memberjunction/core';
 
 import {
     CONSENT_MESSAGE_EXPAND,
-    AUTOMATIC_MAIL_FILTER,
     EXTENDED_PROPERTY_CONTROL_FILTER,
-    PROBED_AUTOMATIC,
+    ORDINARY_MAIL_FILTER,
+    PROBED_ORDINARY,
     PROBED_SENSITIVITY,
     SENSITIVE_MAIL_FILTER,
-    type ProbedAutomatic,
+    type ProbedOrdinary,
     type ProbedSensitivity,
 } from '../consent.js';
 import type { ActivityLookup, ActivitySourceQuery, RawBatch } from '../types.js';
@@ -300,28 +300,29 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
     }
 
     /**
-     * Learn the Private mark and the automatic class of mail that came back WITHOUT its extended
-     * properties, by asking for them.
+     * Learn the Private mark of mail that came back WITHOUT its extended properties, and whether it is
+     * ordinary email, by asking for them.
      *
      * MJ 6.2's `GetMessages` drops `ContextData.Expand` (MJ#6728 is on `next` only), so PidTagSensitivity
-     * and the message class never arrive: every standing grant on mail is refused as unreadable, and
-     * bounces and automatic replies pass the block. It DOES AND `ContextData.Filter` into `$filter`. So
-     * this sends requests with the SAME scope as the read (same date bounds, or the same lookup filter)
-     * plus a filter of its own, and each unread payload is returned with {@link PROBED_SENSITIVITY} and
-     * {@link PROBED_AUTOMATIC} set:
+     * and the message class never arrive: every standing grant on mail is refused as unreadable, and a
+     * bounce or an automatic reply cannot be told from a person's mail. It DOES AND `ContextData.Filter`
+     * into `$filter`. So this sends requests with the SAME scope as the read (same date bounds, or the
+     * same lookup filter) plus a filter of its own, and each unread payload is returned with
+     * {@link PROBED_SENSITIVITY} and {@link PROBED_ORDINARY} set:
      *
      *   1. SENSITIVITY ({@link SENSITIVE_MAIL_FILTER}): the sensitive messages of the scope. A message of
      *      the read that is not in it is Normal, once step 3 has passed.
-     *   2. AUTOMATIC ({@link AUTOMATIC_MAIL_FILTER}): the bounces, receipts and automatic replies of the
-     *      scope, read the same way.
+     *   2. ORDINARY ({@link ORDINARY_MAIL_FILTER}): the messages of class `IPM.Note`. Read by PRESENCE:
+     *      a message not in it is `Other` and standing consent refuses it, so this answer fails closed
+     *      by itself (Graph allows only `eq` and `and` here, so "which are automatic?" cannot be asked).
      *   3. CONTROL ({@link EXTENDED_PROPERTY_CONTROL_FILTER}): every message with a message class, which
-     *      is every message. It must return every message the read did. Both answers are read by
-     *      ABSENCE, so without this check an answer emptied by a filter Graph did not evaluate as written
-     *      would mark Private mail Normal, or a bounce a person's mail.
+     *      is every message. It must return every message the read did. The sensitivity answer is read
+     *      by ABSENCE, so without this check an answer emptied by a filter Graph did not evaluate as
+     *      written would mark Private mail Normal.
      *
      * THE CONTROL RUNS LAST, ON PURPOSE. Answers are matched on Graph's `id`, which changes when a
      * message moves folder (MJ 6.2 asks for no ImmutableId). A Private message moved or deleted after the
-     * read is absent from the answers under the id the read saw. With the control last, that
+     * read is absent from the sensitivity answer under the id the read saw. With the control last, that
      * same move makes the control miss the id, so the mail is refused. An id the control still returns
      * was the same message, under the same id, throughout every query.
      *
@@ -329,10 +330,10 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
      *
      * EVERY DOUBT LEAVES THE MAIL UNMARKED (neither answer is written), which `StandingRefusal` reads as
      * "could not be read": a request failed or threw, the control missed a message, or an answer page
-     * came back FULL (cut at `$top`, so absence proves nothing; mail that arrived between requests can do
-     * this). The mail itself is still returned, because a tag does not depend on the mark, and the
-     * returned issue says why automatic capture was refused. An unmarked bounce that is TAGGED is not
-     * blocked: the owner chose it, and nothing here could tell.
+     * came back FULL (cut at `$top`, so the answer may be incomplete; mail that arrived between requests
+     * can do this). The mail itself is still returned, because a tag does not depend on the mark, and the
+     * returned issue says why automatic capture was refused. A TAGGED bounce is still captured on such a
+     * build: the owner chose it, and its class cannot be read to block it.
      *
      * Costs three requests per drained window or lookup page, and only on such a build; `MaxRequests`
      * counts reads, so a pass makes at most four times that.
@@ -358,9 +359,9 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
         if ('Failure' in sensitive) return refused(`the sensitivity query ${sensitive.Failure}.`);
         if (sensitive.Full) return refused(`the sensitivity query returned a full page of ${query.Limit}, so the answer may be incomplete.`);
 
-        const automatic = await this.scopedIds(provider, credential, query, scope, AUTOMATIC_MAIL_FILTER);
-        if ('Failure' in automatic) return refused(`the automatic-message query ${automatic.Failure}.`);
-        if (automatic.Full) return refused(`the automatic-message query returned a full page of ${query.Limit}, so the answer may be incomplete.`);
+        const ordinary = await this.scopedIds(provider, credential, query, scope, ORDINARY_MAIL_FILTER);
+        if ('Failure' in ordinary) return refused(`the ordinary-email query ${ordinary.Failure}.`);
+        if (ordinary.Full) return refused(`the ordinary-email query returned a full page of ${query.Limit}, so the answer may be incomplete.`);
 
         // AFTER both answers; see "THE CONTROL RUNS LAST" above.
         const control = await this.scopedIds(provider, credential, query, scope, EXTENDED_PROPERTY_CONTROL_FILTER);
@@ -378,8 +379,8 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
                 if (Array.isArray(p['singleValueExtendedProperties'])) return p;
                 const id = p['id'] as string;
                 const mark: ProbedSensitivity = sensitive.Ids.has(id) ? 'Sensitive' : 'Normal';
-                const kind: ProbedAutomatic = automatic.Ids.has(id) ? 'Automatic' : 'Normal';
-                return { ...p, [PROBED_SENSITIVITY]: mark, [PROBED_AUTOMATIC]: kind };
+                const kind: ProbedOrdinary = ordinary.Ids.has(id) ? 'Ordinary' : 'Other';
+                return { ...p, [PROBED_SENSITIVITY]: mark, [PROBED_ORDINARY]: kind };
             }),
             Issue: null,
         };

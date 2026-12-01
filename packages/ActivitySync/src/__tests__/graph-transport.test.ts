@@ -35,10 +35,9 @@ import {
 import type { UserInfo } from '@memberjunction/core';
 
 import {
-    AUTOMATIC_MAIL_FILTER,
-    BlockReason,
     EXTENDED_PROPERTY_CONTROL_FILTER,
-    PROBED_AUTOMATIC,
+    ORDINARY_MAIL_FILTER,
+    PROBED_ORDINARY,
     PROBED_SENSITIVITY,
     SENSITIVE_MAIL_FILTER,
     StandingRefusal,
@@ -113,7 +112,7 @@ describe('GraphCommunicationTransport — the live path', () => {
         const batch = await liveTransport(reader).Fetch(QUERY);
         // Graph's fields verbatim. The only keys added are the transport's probed answers, read because
         // this payload came back without extended properties (see 'the Private mark on MJ 6.2' below).
-        expect(batch.Payloads).toEqual([{ ...GRAPH_MESSAGE, [PROBED_SENSITIVITY]: expect.any(String), [PROBED_AUTOMATIC]: expect.any(String) }]);
+        expect(batch.Payloads).toEqual([{ ...GRAPH_MESSAGE, [PROBED_SENSITIVITY]: expect.any(String), [PROBED_ORDINARY]: expect.any(String) }]);
     });
 
     it('treats a missing SourceData as an empty batch rather than throwing', async () => {
@@ -1005,7 +1004,6 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         __sensitivity: sensitivity,
         __class: messageClass,
     });
-    const AUTOMATIC_CLASS = /^(report\.|ipm\.note\.rules\.(ooftemplate|replytemplate))/i;
 
     /**
      * MJ 6.2.x's `GetMessages`, as far as this transport can observe it: inclusive date bounds,
@@ -1016,9 +1014,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         messages: ReturnType<typeof msg>[],
         opts: {
             probe?: 'ok' | 'fails' | 'throws';
-            automatic?: 'ok' | 'fails' | 'throws';
-            /** Graph compares `startswith` case-sensitively (the real casing is not proven live). */
-            caseSensitive?: boolean;
+            ordinary?: 'ok' | 'fails' | 'throws';
             control?: 'ok' | 'silent-empty' | 'partial';
             arrivesBeforeProbe?: ReturnType<typeof msg>[];
             /** Right after the Nth follow-up request (control or sensitivity), every message moves folder (new Graph id) or is deleted. */
@@ -1033,11 +1029,15 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
                 calls.push({ Filter: filter, After: params.ReceivedAfter, Before: params.ReceivedBefore });
                 const probing = !!filter && filter.includes(SENSITIVE_MAIL_FILTER);
                 const controlling = !!filter && filter.includes(EXTENDED_PROPERTY_CONTROL_FILTER);
-                const classifying = !!filter && filter.includes(AUTOMATIC_MAIL_FILTER);
+                const classifying = !!filter && filter.includes(ORDINARY_MAIL_FILTER);
+                // Exchange Online, live 2026-12-01: inside an extended-property lambda only `eq` and `and`.
+                if (filter && /any\(ep:[^)]*(startswith|\sor\s)/.test(filter)) {
+                    return { Success: false, ErrorMessage: 'The filter expression for $filter on property ExtendedProperty only allows [and] and [eq] operators.' };
+                }
                 if (probing && opts.probe === 'fails') return { Success: false, ErrorMessage: 'Graph 400: InefficientFilter' };
                 if (probing && opts.probe === 'throws') throw new Error('socket hang up');
-                if (classifying && opts.automatic === 'fails') return { Success: false, ErrorMessage: 'Graph 400: startswith not supported' };
-                if (classifying && opts.automatic === 'throws') throw new Error('ECONNRESET');
+                if (classifying && opts.ordinary === 'fails') return { Success: false, ErrorMessage: 'Graph 429: TooManyRequests' };
+                if (classifying && opts.ordinary === 'throws') throw new Error('ECONNRESET');
                 if (filter && !probing && !controlling && !classifying && !filter.startsWith('categories')) {
                     throw new Error(`emulator: unexpected filter ${filter}`);
                 }
@@ -1048,10 +1048,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
                     .filter((m) => after === undefined || Date.parse(m.receivedDateTime) >= after)
                     .filter((m) => before === undefined || Date.parse(m.receivedDateTime) <= before)
                     .filter((m) => !probing || m.__sensitivity !== 0)
-                    .filter((m) => !classifying || (opts.caseSensitive ? /^(REPORT\.|IPM\.Note\.Rules\.(OofTemplate|ReplyTemplate))/ : AUTOMATIC_CLASS).test(m.__class))
-                    // A control written with `startswith` is subject to the same casing; one written with
-                    // `ne ''` matches every message, whatever its class says.
-                    .filter((m) => !controlling || !opts.caseSensitive || !EXTENDED_PROPERTY_CONTROL_FILTER.includes('startswith') || /^(IPM|REPORT)\./.test(m.__class))
+                    .filter((m) => !classifying || m.__class === 'IPM.Note')
                     // The control matches every message (message class is on all of them), unless the
                     // test makes Graph silently match nothing, or only some.
                     .filter((_m, i) => !controlling || opts.control === undefined || opts.control === 'ok' || (opts.control === 'partial' && i === 0))
@@ -1081,8 +1078,8 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
 
     const marks = (payloads: Record<string, unknown>[]) =>
         Object.fromEntries(payloads.map((p) => [p.id as string, p[PROBED_SENSITIVITY]]));
-    const automatics = (payloads: Record<string, unknown>[]) =>
-        Object.fromEntries(payloads.map((p) => [p.id as string, p[PROBED_AUTOMATIC]]));
+    const kinds = (payloads: Record<string, unknown>[]) =>
+        Object.fromEntries(payloads.map((p) => [p.id as string, p[PROBED_ORDINARY]]));
 
     it('asks Graph which messages of the same window are sensitive, and marks every message with the answer', async () => {
         const { reader, calls } = mj62Mailbox([msg('plain', 3), msg('private', 4, 2), msg('confidential', 5, 3)]);
@@ -1093,7 +1090,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         // The same bounds as the read they answer for, so "not in the answer" means "not sensitive".
         // The two answers FIRST, the control LAST: see 'moves folder' below.
         expect(calls[1]).toEqual({ Filter: SENSITIVE_MAIL_FILTER, After: calls[0].After, Before: calls[0].Before });
-        expect(calls[2]).toEqual({ Filter: AUTOMATIC_MAIL_FILTER, After: calls[0].After, Before: calls[0].Before });
+        expect(calls[2]).toEqual({ Filter: ORDINARY_MAIL_FILTER, After: calls[0].After, Before: calls[0].Before });
         expect(calls[3]).toEqual({ Filter: EXTENDED_PROPERTY_CONTROL_FILTER, After: calls[0].After, Before: calls[0].Before });
         expect(batch.Issues).toEqual([]);
     });
@@ -1132,7 +1129,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         // The mail itself is still read: tagged items do not depend on the Private mark.
         expect(batch.Payloads.map((p) => p.id).sort()).toEqual(['plain', 'private']);
         expect(marks(batch.Payloads)).toEqual({ plain: undefined, private: undefined });
-        expect(automatics(batch.Payloads)).toEqual({ plain: undefined, private: undefined });
+        expect(kinds(batch.Payloads)).toEqual({ plain: undefined, private: undefined });
         for (const p of batch.Payloads) expect(StandingRefusal(p, 'Message')).toMatch(/could not be read/);
         expect(batch.Issues.join(' ')).toMatch(/Private mark/);
         expect(batch.Issues.join(' ')).toMatch(cause);
@@ -1177,10 +1174,10 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         expect(batch.Issues.join(' ')).toMatch(/control/);
     });
 
-    it('a message that moves between the automatic query and the control is never marked', async () => {
+    it('a message that moves between the ordinary-email query and the control is never marked', async () => {
         const { reader } = mj62Mailbox([msg('bounce', 4, 0, 'REPORT.IPM.Note.NDR')], { afterFollowUp: { N: 2, Then: 'moves' } });
         const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
-        expect(automatics(batch.Payloads)).toEqual({ bounce: undefined });
+        expect(kinds(batch.Payloads)).toEqual({ bounce: undefined });
         expect(batch.Issues.join(' ')).toMatch(/control/);
     });
 
@@ -1211,7 +1208,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
 
         expect(calls).toHaveLength(4);
         expect(calls[1].Filter).toBe(`(${calls[0].Filter}) and (${SENSITIVE_MAIL_FILTER})`);
-        expect(calls[2].Filter).toBe(`(${calls[0].Filter}) and (${AUTOMATIC_MAIL_FILTER})`);
+        expect(calls[2].Filter).toBe(`(${calls[0].Filter}) and (${ORDINARY_MAIL_FILTER})`);
         expect(calls[3].Filter).toBe(`(${calls[0].Filter}) and (${EXTENDED_PROPERTY_CONTROL_FILTER})`);
         expect(marks(batch.Payloads)).toEqual({ 'tagged-private': 'Sensitive' });
     });
@@ -1220,51 +1217,46 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
      * BOUNCES. Found live, 2026-12-01: mail to an owned-account address bounced, and the bounce (its own
      * Message-ID, normal sensitivity, usually quoting the original) was captured by standing consent,
      * including the bounce of a Private email. The block reads the message class, which MJ 6.2 never
-     * returns, so the transport asks Graph which messages are automatic, on the same scope.
+     * returns, so the transport asks Graph which messages of the same scope are ordinary email, and
+     * standing consent takes only those.
      */
-    it('asks Graph which messages are automatic (bounces, receipts, automatic replies), and the block reads the answer', async () => {
+    it('asks Graph which messages are ordinary email; a bounce, a receipt, an automatic reply or an unforeseen class is not', async () => {
         const { reader } = mj62Mailbox([
             msg('plain', 3),
             msg('bounce-of-private', 4, 0, 'REPORT.IPM.Note.NDR'),
             msg('read-receipt', 5, 0, 'REPORT.IPM.Note.IPNRN'),
             msg('out-of-office', 6, 0, 'IPM.Note.Rules.OofTemplate.Microsoft'),
+            msg('unforeseen', 7, 0, 'IPM.Note.Contoso.Custom'),
         ]);
         const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
         const byId = new Map(batch.Payloads.map((p) => [p.id as string, p]));
 
-        expect(automatics(batch.Payloads)).toEqual({ plain: 'Normal', 'bounce-of-private': 'Automatic', 'read-receipt': 'Automatic', 'out-of-office': 'Automatic' });
-        expect(BlockReason(byId.get('plain')!, 'Message')).toBeNull();
-        for (const id of ['bounce-of-private', 'read-receipt', 'out-of-office']) expect(BlockReason(byId.get(id)!, 'Message')).toMatch(/automatic/);
+        expect(kinds(batch.Payloads)).toEqual({ plain: 'Ordinary', 'bounce-of-private': 'Other', 'read-receipt': 'Other', 'out-of-office': 'Other', unforeseen: 'Other' });
+        expect(StandingRefusal(byId.get('plain')!, 'Message')).toBeNull();
+        for (const id of ['bounce-of-private', 'read-receipt', 'out-of-office', 'unforeseen']) {
+            expect(StandingRefusal(byId.get(id)!, 'Message')).toMatch(/not an ordinary email/);
+        }
         expect(batch.Issues).toEqual([]);
     });
 
-    /**
-     * FAIL-OPEN GUARD for the automatic answer, read by absence like the sensitivity one. If Graph
-     * compares `startswith` case-sensitively, a bounce whose class is written in another case is absent
-     * from the automatic answer. The control uses the same `startswith` form and prefixes, so it misses
-     * that message too, and nothing is marked.
-     */
-    it('a bounce the automatic filter cannot see (another casing) is never marked as a person\'s mail', async () => {
-        const { reader } = mj62Mailbox([msg('plain', 3), msg('odd-bounce', 4, 0, 'report.ipm.note.ndr')], { caseSensitive: true });
-        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
-
-        expect(automatics(batch.Payloads)).toEqual({ plain: undefined, 'odd-bounce': undefined });
-        for (const p of batch.Payloads) expect(StandingRefusal(p, 'Message')).toMatch(/could not be read/);
-        expect(batch.Issues.join(' ')).toMatch(/control/);
+    it('every probe filter uses only what Graph accepts inside an extended-property lambda (eq, and; live 2026-12-01)', () => {
+        for (const filter of [SENSITIVE_MAIL_FILTER, ORDINARY_MAIL_FILTER, EXTENDED_PROPERTY_CONTROL_FILTER]) {
+            expect(filter).not.toMatch(/startswith|\sor\s/);
+        }
     });
 
     it.each([
-        ['Graph refuses the automatic filter', 'fails' as const, /startswith not supported/],
-        ['the automatic request throws', 'throws' as const, /ECONNRESET/],
-    ])('when %s, neither answer is written (standing consent fails closed) and the run says why', async (_l, automatic, cause) => {
-        const { reader } = mj62Mailbox([msg('plain', 3), msg('bounce', 4, 0, 'REPORT.IPM.Note.NDR')], { automatic });
+        ['Graph refuses the ordinary-email query', 'fails' as const, /TooManyRequests/],
+        ['the ordinary-email request throws', 'throws' as const, /ECONNRESET/],
+    ])('when %s, neither answer is written (standing consent fails closed) and the run says why', async (_l, ordinary, cause) => {
+        const { reader } = mj62Mailbox([msg('plain', 3), msg('bounce', 4, 0, 'REPORT.IPM.Note.NDR')], { ordinary });
         const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
 
         expect(batch.Payloads.map((p) => p.id).sort()).toEqual(['bounce', 'plain']);
         expect(marks(batch.Payloads)).toEqual({ plain: undefined, bounce: undefined });
-        expect(automatics(batch.Payloads)).toEqual({ plain: undefined, bounce: undefined });
+        expect(kinds(batch.Payloads)).toEqual({ plain: undefined, bounce: undefined });
         for (const p of batch.Payloads) expect(StandingRefusal(p, 'Message')).toMatch(/could not be read/);
-        expect(batch.Issues.join(' ')).toMatch(/automatic/);
+        expect(batch.Issues.join(' ')).toMatch(/ordinary-email query/);
         expect(batch.Issues.join(' ')).toMatch(cause);
     });
 });

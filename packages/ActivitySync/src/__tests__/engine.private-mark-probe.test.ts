@@ -39,9 +39,9 @@ vi.mock('@memberjunction/core', () => ({
 import { ActivitySyncEngine } from '../ActivitySyncEngine.js';
 import { BaseActivityConsentSource, type StandingConsent, type StandingConsentRequest } from '../BaseActivityConsentSource.js';
 import {
-    AUTOMATIC_MAIL_FILTER,
     EXTENDED_PROPERTY_CONTROL_FILTER,
-    PROBED_AUTOMATIC,
+    ORDINARY_MAIL_FILTER,
+    PROBED_ORDINARY,
     PROBED_SENSITIVITY,
     SENSITIVE_MAIL_FILTER,
     type StandingDomains,
@@ -155,7 +155,7 @@ function mj62(messages: ReturnType<typeof graphMail>[], probe: 'ok' | 'fails' = 
         const filter = params.ContextData?.Filter;
         filters.push(filter);
         const probing = filter === SENSITIVE_MAIL_FILTER;
-        const classifying = filter === AUTOMATIC_MAIL_FILTER;
+        const classifying = filter === ORDINARY_MAIL_FILTER;
         if (filter && !probing && !classifying && filter !== EXTENDED_PROPERTY_CONTROL_FILTER) throw new Error(`emulator: unexpected filter ${filter}`);
         if (probing && probe === 'fails') return { Success: false, ErrorMessage: 'Graph 400: BadRequest' };
         const after = params.ReceivedAfter?.getTime();
@@ -164,7 +164,7 @@ function mj62(messages: ReturnType<typeof graphMail>[], probe: 'ok' | 'fails' = 
             .filter((m) => after === undefined || Date.parse(m.graph.receivedDateTime) >= after)
             .filter((m) => before === undefined || Date.parse(m.graph.receivedDateTime) <= before)
             .filter((m) => !probing || m.sensitivity !== 0)
-            .filter((m) => !classifying || /^(report\.|ipm\.note\.rules\.(ooftemplate|replytemplate))/i.test(m.messageClass))
+            .filter((m) => !classifying || m.messageClass === 'IPM.Note')
             .slice(0, params.NumMessages)
             .map((m) => structuredClone(m.graph));
         return { Success: true, SourceData: page, AppliedFilters: { ReceivedAfter: !!params.ReceivedAfter, ReceivedBefore: !!params.ReceivedBefore } };
@@ -205,12 +205,12 @@ describe('ActivitySyncEngine on MJ 6.2: automatic email capture through the Priv
         const { written, writtenRaw } = await run(SOURCES, reader);
         expect(written).toEqual(['<plain@x>']);
         expect(writtenRaw.get('<plain@x>')?.[PROBED_SENSITIVITY]).toBe('Normal');
-        expect(writtenRaw.get('<plain@x>')?.[PROBED_AUTOMATIC]).toBe('Normal');
+        expect(writtenRaw.get('<plain@x>')?.[PROBED_ORDINARY]).toBe('Ordinary');
     });
 
     // Found live, 2026-12-01: a Private email to an owned-account address bounced, and the bounce (its
     // own Message-ID, normal sensitivity, quoting the original) was captured by standing consent.
-    it('never captures a bounce or an automatic reply, even from an owned account and even when tagged', async () => {
+    it('standing consent never captures a bounce or an automatic reply; a tag still does', async () => {
         const { reader, filters } = mj62([
             graphMail('<private@x>', 'rep@tenant.test', { sensitivity: 2, conversation: 'conv-1' }),
             graphMail('<bounce@x>', 'postmaster@acme.test', { messageClass: 'REPORT.IPM.Note.NDR', conversation: 'conv-1' }),
@@ -221,10 +221,12 @@ describe('ActivitySyncEngine on MJ 6.2: automatic email capture through the Priv
         const { result, written, details } = await run(SOURCES, reader);
 
         expect(result.Success, result.Issues.join(' | ')).toBe(true);
-        expect(filters).toContain(AUTOMATIC_MAIL_FILTER);
-        expect(written).toEqual(['<plain@x>']);
-        for (const id of ['<bounce@x>', '<ooo@x>', '<tagged-receipt@x>']) {
-            expect(details.find((d) => d.ExternalID === id)).toMatchObject({ Decision: 'Excluded', DecidedByStage: 'ConsentBlock', Reason: expect.stringMatching(/automatic/) });
+        expect(filters).toContain(ORDINARY_MAIL_FILTER);
+        // The tagged receipt is captured: on 6.2 its class cannot be read to block it, and the tag is
+        // the owner's explicit choice. Everything else automatic is refused by standing consent.
+        expect(written.sort()).toEqual(['<plain@x>', '<tagged-receipt@x>']);
+        for (const id of ['<bounce@x>', '<ooo@x>']) {
+            expect(details.find((d) => d.ExternalID === id)).toMatchObject({ Decision: 'Excluded', DecidedByStage: 'Consent', Reason: expect.stringMatching(/not an ordinary email/) });
         }
     });
 
