@@ -149,7 +149,17 @@ Confidential item is not captured by a standing grant. On mail the mark is an ex
 Graph provider that does not forward `$expand` returns none. "No properties" is not "not Private", so
 a standing grant on a message without the property list is refused (`StandingRefusal`). Calendar items
 carry `sensitivity` directly and are not affected. The effect on a host whose MJ lacks the `$expand`
-fix (MJ #6728): standing consent captures meetings, and mail is captured by tag only.
+fix (MJ #6728) was that standing consent captured meetings and mail only by tag.
+
+**Reading the mark without `$expand` (added 2026-11-30).** MJ 6.2's `GetMessages` drops `Expand` but
+ANDs `ContextData.Filter` into `$filter`. When mail comes back with no property list, the transport
+sends one more request with the same scope (date bounds, or the lookup's filter) plus
+`SENSITIVE_MAIL_FILTER` (PidTagSensitivity present and not 0), and writes `@mj.probedSensitivity`
+(`Sensitive` / `Normal`) onto each payload; `IsSensitive` and `StandingRefusal` read it when the list is
+absent. A failed or thrown probe, or a FULL probe page (cut at `$top`), leaves the mail unmarked, so it
+still fails closed, and the run reports why. A full READ page is not probed: the drain discards it, and
+in the capped fallback its mail stays unmarked. An MJ that forwards `$expand` returns the list and no
+probe is sent.
 
 **The skip tag.** `SkipTag` is the owner's "never log this". It blocks an item in the `ConsentBlock`
 stage whatever else would capture it, so a skip-tagged item can neither be captured nor prove a reply.
@@ -178,7 +188,7 @@ a second writer to a JSON column the engine already writes. (b) Widening `BaseAc
 so an extension can include items: it breaks "never veto" and shows the extension mail that has not
 qualified.
 
-**Not built here.** Reading the Private mark of mail on a host without the `$expand` fix; back-fill
+**Not built here.** Back-fill
 when an account gains an owner later; a timeout on a source. A source is asked once per surface, so
 twice per connection per run.
 

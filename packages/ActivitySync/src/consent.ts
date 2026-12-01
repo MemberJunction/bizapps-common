@@ -198,6 +198,38 @@ export const CONSENT_MESSAGE_EXPAND =
     ')';
 
 /**
+ * The Private mark of a message, as the transport learned it by ASKING Graph rather than reading it.
+ *
+ * WHY IT EXISTS. On an MJ build whose `GetMessages` drops `ContextData.Expand` (the 6.2 line; MJ#6728
+ * is on `next` only), mail arrives with no `singleValueExtendedProperties`, so PidTagSensitivity cannot
+ * be read and every standing grant on mail fails closed. The same build DOES pass `ContextData.Filter`
+ * through, so the transport sends a second request for the same window with
+ * {@link SENSITIVE_MAIL_FILTER} and writes the answer onto each payload under this key.
+ *
+ * Written ONLY by a transport, ONLY onto a payload that has no extended properties, and ONLY when the
+ * second request came back complete. Any other value, or no value, reads as "could not be read", so a
+ * failed or partial probe keeps failing closed. It stays on the payload (and so in `Activity.Details`)
+ * as the record of how the mark was read.
+ */
+export const PROBED_SENSITIVITY = '@mj.probedSensitivity';
+
+export type ProbedSensitivity = 'Sensitive' | 'Normal';
+
+/**
+ * Graph `$filter`: messages whose PidTagSensitivity is set and not 0 (Personal 1, Private 2,
+ * Confidential 3), the same test {@link IsSensitive} applies to an expanded property. A message marked
+ * Normal usually has no such property at all, so `any(...)` leaves it out, which is the answer wanted.
+ * The `cast` is required: Graph stores every single-value extended property as a string.
+ */
+export const SENSITIVE_MAIL_FILTER =
+    `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_SENSITIVITY}' and cast(ep/value, Edm.Int32) ne 0)`;
+
+function probedSensitivity(raw: Record<string, unknown>): ProbedSensitivity | null {
+    const value = raw[PROBED_SENSITIVITY];
+    return value === 'Sensitive' || value === 'Normal' ? value : null;
+}
+
+/**
  * Whether two MAPI property ids name the same property.
  *
  * GRAPH DOES NOT ECHO THE ID YOU ASKED FOR. Asked for `Integer 0x0036` and `String 0x001A`, it answers
@@ -291,11 +323,17 @@ export function BlockReason(raw: Record<string, unknown>, kind: ActivitySourceKi
     return null;
 }
 
-/** Outlook marked it Personal, Private or Confidential. Events carry it directly; mail as MAPI 0x0036. */
+/**
+ * Outlook marked it Personal, Private or Confidential. Events carry it directly; mail as MAPI 0x0036,
+ * or, when that could not be expanded, as the transport's probed answer ({@link PROBED_SENSITIVITY}).
+ */
 export function IsSensitive(raw: Record<string, unknown>, kind: ActivitySourceKind): boolean {
     if (kind === 'Calendar') {
         const s = typeof raw['sensitivity'] === 'string' ? raw['sensitivity'].toLowerCase() : 'normal';
         return s !== 'normal';
+    }
+    if (!Array.isArray(raw['singleValueExtendedProperties'])) {
+        return probedSensitivity(raw) === 'Sensitive';
     }
     const value = ExtendedProperty(raw, PROP_SENSITIVITY);
     return value !== null && value.trim() !== '' && value.trim() !== '0';
@@ -361,13 +399,15 @@ export function StandingMatch(item: NormalizedItem, standing: StandingDomains): 
  * overrides it. FAIL CLOSED WHEN THE MARK CANNOT BE READ: mail carries it only as an extended property,
  * and an MJ Graph provider that does not forward `$expand` (6.2.1) returns none. "No properties" is then
  * not "not Private", and treating it so would file Private mail from every owned account. Message class
- * 0x001A is on every message, so a message read WITH the expand always has the list.
+ * 0x001A is on every message, so a message read WITH the expand always has the list. On such a build
+ * the transport asks Graph for the sensitive messages instead and records the answer
+ * ({@link PROBED_SENSITIVITY}); a message carrying that answer has a readable mark.
  *
  * The same holds for an event with no `sensitivity`. Graph sends it on every event, so its absence
  * means the payload was trimmed somewhere, and `IsSensitive` reads an absent value as "normal".
  */
 export function StandingRefusal(raw: Record<string, unknown>, kind: ActivitySourceKind): string | null {
-    if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties'])) {
+    if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties']) && probedSensitivity(raw) === null) {
         return 'its Private mark could not be read (the mail provider returned no extended properties)';
     }
     if (kind === 'Calendar' && typeof raw['sensitivity'] !== 'string') {
