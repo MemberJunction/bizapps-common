@@ -300,9 +300,12 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
         // marks would be thrown away. It is used only as the capped fallback, where its mail stays
         // unmarked and standing consent fails closed on it, as it did before the probe existed.
         if (payloads.length >= query.Limit || query.ReadPrivateMarks !== true) return { Payloads: payloads, Bounded: bounded, Issue: null };
-        // An OPEN window (no upper bound) is closed at the newest message read, so mail arriving between
-        // the requests cannot fill a probe page. The bound is inclusive, so every message read is inside.
-        const probeBefore = before ?? newestReceived(payloads);
+        // An OPEN window (no upper bound) is closed at the END OF THE SECOND of the newest message read, so
+        // mail arriving between the requests cannot fill a probe page. Not at the newest time itself: Graph
+        // shows `receivedDateTime` in whole seconds but filters on the stored instant, so `le 09:00:00` left
+        // out a bounce received at 09:00:00.6 (live, 2026-12-02), and the control then refused the window.
+        const newest = before ? undefined : newestReceived(payloads);
+        const probeBefore = before ?? (newest ? new Date(newest.getTime() + MIN_MAIL_WINDOW_MS - 1) : undefined);
         const marked = await this.readPrivateMarks(provider, credential, query, payloads, { ReceivedAfter: after, ReceivedBefore: probeBefore });
         return { Payloads: marked.Payloads, Bounded: bounded, Issue: marked.Issue };
     }
