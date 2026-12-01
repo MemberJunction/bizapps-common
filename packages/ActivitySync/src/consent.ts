@@ -225,16 +225,26 @@ export const SENSITIVE_MAIL_FILTER =
     `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_SENSITIVITY}' and cast(ep/value, Edm.Int32) ne 0)`;
 
 /**
- * Graph `$filter` used as a POSITIVE CONTROL for {@link SENSITIVE_MAIL_FILTER}: every message carrying a
- * message class (PidTagMessageClass, on every message), written in the same padded id form.
+ * Graph `$filter` used as a POSITIVE CONTROL for {@link SENSITIVE_MAIL_FILTER} and
+ * {@link AUTOMATIC_MAIL_FILTER}: every message whose class (PidTagMessageClass, on every message)
+ * starts with `IPM.` or `REPORT.`, which is every message Exchange delivers, written in the same padded
+ * id form.
  *
- * WHY IT IS NEEDED. The probe's answer is read by ABSENCE: a message not returned is Normal. An answer
- * that is empty because Graph did not evaluate the extended-property filter as written (an id form it
- * does not match, a lambda it ignores) would therefore mark Private mail Normal: a fail-open. Run on the
- * same scope, this filter must return every message the read returned; only then is the probe trusted.
+ * WHY IT IS NEEDED. Both answers are read by ABSENCE: a message not returned is Normal. An answer that
+ * is empty because Graph did not evaluate the extended-property filter as written (an id form it does
+ * not match, a lambda it ignores) would therefore mark Private mail Normal, or a bounce a person's mail:
+ * a fail-open. Run on the same scope, this filter must return every message the read returned; only
+ * then are the answers trusted.
+ *
+ * WHY `startswith`, IN THE SAME CASE AS THE AUTOMATIC FILTER. A plain `ne ''` would prove the lambda,
+ * but not `startswith`. If Graph compared `startswith` case-sensitively, or ignored it, a bounce whose
+ * class is written another way would be absent from the automatic answer and still present in a
+ * `ne ''` control. Written this way, the same blind spot hides the message from the control too, and
+ * the mail is left unmarked (refused). A class outside both prefixes is refused the same way.
  */
 export const EXTENDED_PROPERTY_CONTROL_FILTER =
-    `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_MESSAGE_CLASS}' and ep/value ne '')`;
+    `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_MESSAGE_CLASS}' and ` +
+    `(startswith(ep/value, 'IPM.') or startswith(ep/value, 'REPORT.')))`;
 
 /**
  * Whether a message is AUTOMATIC (a delivery or read report, or an automatic reply), as the transport

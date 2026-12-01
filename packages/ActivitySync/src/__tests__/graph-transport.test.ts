@@ -1017,6 +1017,8 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         opts: {
             probe?: 'ok' | 'fails' | 'throws';
             automatic?: 'ok' | 'fails' | 'throws';
+            /** Graph compares `startswith` case-sensitively (the real casing is not proven live). */
+            caseSensitive?: boolean;
             control?: 'ok' | 'silent-empty' | 'partial';
             arrivesBeforeProbe?: ReturnType<typeof msg>[];
             /** Right after the Nth follow-up request (control or sensitivity), every message moves folder (new Graph id) or is deleted. */
@@ -1046,7 +1048,10 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
                     .filter((m) => after === undefined || Date.parse(m.receivedDateTime) >= after)
                     .filter((m) => before === undefined || Date.parse(m.receivedDateTime) <= before)
                     .filter((m) => !probing || m.__sensitivity !== 0)
-                    .filter((m) => !classifying || AUTOMATIC_CLASS.test(m.__class))
+                    .filter((m) => !classifying || (opts.caseSensitive ? /^(REPORT\.|IPM\.Note\.Rules\.(OofTemplate|ReplyTemplate))/ : AUTOMATIC_CLASS).test(m.__class))
+                    // A control written with `startswith` is subject to the same casing; one written with
+                    // `ne ''` matches every message, whatever its class says.
+                    .filter((m) => !controlling || !opts.caseSensitive || !EXTENDED_PROPERTY_CONTROL_FILTER.includes('startswith') || /^(IPM|REPORT)\./.test(m.__class))
                     // The control matches every message (message class is on all of them), unless the
                     // test makes Graph silently match nothing, or only some.
                     .filter((_m, i) => !controlling || opts.control === undefined || opts.control === 'ok' || (opts.control === 'partial' && i === 0))
@@ -1231,6 +1236,21 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         expect(BlockReason(byId.get('plain')!, 'Message')).toBeNull();
         for (const id of ['bounce-of-private', 'read-receipt', 'out-of-office']) expect(BlockReason(byId.get(id)!, 'Message')).toMatch(/automatic/);
         expect(batch.Issues).toEqual([]);
+    });
+
+    /**
+     * FAIL-OPEN GUARD for the automatic answer, read by absence like the sensitivity one. If Graph
+     * compares `startswith` case-sensitively, a bounce whose class is written in another case is absent
+     * from the automatic answer. The control uses the same `startswith` form and prefixes, so it misses
+     * that message too, and nothing is marked.
+     */
+    it('a bounce the automatic filter cannot see (another casing) is never marked as a person\'s mail', async () => {
+        const { reader } = mj62Mailbox([msg('plain', 3), msg('odd-bounce', 4, 0, 'report.ipm.note.ndr')], { caseSensitive: true });
+        const batch = await transport(reader).Fetch({ ...QUERY, Since: SINCE, Limit: 50 });
+
+        expect(automatics(batch.Payloads)).toEqual({ plain: undefined, 'odd-bounce': undefined });
+        for (const p of batch.Payloads) expect(StandingRefusal(p, 'Message')).toMatch(/could not be read/);
+        expect(batch.Issues.join(' ')).toMatch(/control/);
     });
 
     it.each([
