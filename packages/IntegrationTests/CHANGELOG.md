@@ -1,5 +1,17 @@
 # @mj-biz-apps/common-integration-tests
 
+## 5.69.0
+
+### Patch Changes
+
+- Updated dependencies [35f6953]
+- Updated dependencies [b90cdaa]
+- Updated dependencies [c3801a9]
+- Updated dependencies [d49f6f0]
+- Updated dependencies [564340a]
+- Updated dependencies [7b775a9]
+  - @mj-biz-apps/common-entities@5.69.0
+
 ## 5.68.0
 
 ### Patch Changes
