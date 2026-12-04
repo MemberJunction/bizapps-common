@@ -17,7 +17,7 @@
  *
  * @module @mj-biz-apps/common-activity-sync
  */
-import { BlockReason, HasTag, IsSensitive, StandingRefusal, type ConsentGrant } from './consent.js';
+import { BlockReason, HasTag, IsSensitive, MarkUnreadable, StandingRefusal, type ConsentGrant } from './consent.js';
 import type { IQualificationStage, QualificationContext, QualificationVerdict } from './qualification.js';
 import { ExclusionStage, RulesStage, type EngineQualificationContext } from './stages.js';
 import type { ActivitySourceKind, NormalizedItem } from './types.js';
@@ -37,6 +37,14 @@ export const REASON_PROVEN = 'Proven';
 export const REASON_STANDING = 'Standing consent';
 export const REASON_UNTAGGED_KNOWN = 'Not tagged; a known contact is on it';
 export const REASON_UNTAGGED = 'Not tagged';
+
+/** A standing-consent item whose Private mark could not be read: undecided, so the run counts it Failed. */
+export class MarkUnreadableError extends Error {
+    public constructor(message: string) {
+        super(message);
+        this.name = 'MarkUnreadableError';
+    }
+}
 
 export class ConsentBlockStage implements IQualificationStage {
     public readonly Name = 'ConsentBlock';
@@ -80,6 +88,13 @@ export class ConsentStage implements IQualificationStage {
         }
         if (grant?.Kind === 'Standing') {
             const where = `${grant.Domain} (${grant.Label})`;
+            // NOT A DECISION, FOR MAIL. An exclusion lets the mail watermark pass the item, and the next run
+            // never reads it again, so a probe that failed once would lose owned-account mail for good.
+            // Throwing makes the engine record it Failed: the watermark holds and the next run decides it.
+            // The calendar re-reads its whole window every run, so an excluded meeting is judged again
+            // anyway; it keeps the plain refusal below.
+            const unreadable = ctx.Kind === 'Message' ? MarkUnreadable(item.Raw, ctx.Kind) : null;
+            if (unreadable) throw new MarkUnreadableError(`Standing consent covers ${where}, but ${unreadable}; left for the next run.`);
             const refusal = StandingRefusal(item.Raw, ctx.Kind);
             return refusal
                 ? { Decision: 'Exclude', Reason: `Standing consent covers ${where}, but ${refusal}`, StageName: this.Name }

@@ -73,10 +73,12 @@ describe('GraphCommunicationTransport lookups — what reaches MJ', () => {
     }
 
     it('a Tagged lookup is one request with the tag filter and the consent $expand', async () => {
-        const { transport, GetMessages } = live([[{ id: 'a' }]]);
+        // Extended properties came back, as from an MJ that forwards $expand, so no Private-mark probe follows.
+        const expanded = { id: 'a', singleValueExtendedProperties: [] };
+        const { transport, GetMessages } = live([[expanded]]);
         const since = new Date('2026-11-05T00:00:00Z');
         const batch = await transport.Fetch({ Mailbox: BOX, Since: null, Limit: 50, Lookup: { Kind: 'Tagged', Tag: 'AIDP', ModifiedSince: since } });
-        expect(batch.Payloads).toEqual([{ id: 'a' }]);
+        expect(batch.Payloads).toEqual([expanded]);
         expect(GetMessages).toHaveBeenCalledTimes(1);
         expect(GetMessages.mock.calls[0][0]).toMatchObject({
             Identifier: BOX,

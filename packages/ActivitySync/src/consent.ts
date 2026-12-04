@@ -195,6 +195,89 @@ export const CONSENT_MESSAGE_EXPAND =
     ')';
 
 /**
+ * The Private mark of a message, as the transport learned it by ASKING Graph rather than reading it.
+ *
+ * WHY IT EXISTS. On an MJ build whose `GetMessages` drops `ContextData.Expand` (the 6.2 line; MJ#6728
+ * is on `next` only), mail arrives with no `singleValueExtendedProperties`, so PidTagSensitivity cannot
+ * be read and every standing grant on mail fails closed. The same build DOES pass `ContextData.Filter`
+ * through, so the transport asks about the same window with {@link SENSITIVE_MAIL_FILTER} (one of three
+ * requests; see `GraphCommunicationTransport.readPrivateMarks`) and writes the answer under this key.
+ *
+ * Written ONLY by a transport, ONLY onto a payload that has no extended properties, and ONLY when the
+ * whole probe came back complete (together with {@link PROBED_ORDINARY}). Any other value, or no value,
+ * reads as "could not be read", so a failed or partial probe keeps failing closed. It stays on the payload (and so in `Activity.Details`)
+ * as the record of how the mark was read.
+ */
+export const PROBED_SENSITIVITY = '@mj.probedSensitivity';
+
+export type ProbedSensitivity = 'Sensitive' | 'Normal';
+
+/**
+ * Graph `$filter`: messages whose PidTagSensitivity is set and not 0 (Personal 1, Private 2,
+ * Confidential 3), the same test {@link IsSensitive} applies to an expanded property. A message marked
+ * Normal usually has no such property at all, so `any(...)` leaves it out, which is the answer wanted.
+ * The `cast` is required: Graph stores every single-value extended property as a string.
+ */
+export const SENSITIVE_MAIL_FILTER =
+    `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_SENSITIVITY}' and cast(ep/value, Edm.Int32) ne 0)`;
+
+/**
+ * Graph `$filter` used as a POSITIVE CONTROL for {@link SENSITIVE_MAIL_FILTER}: every message carrying a
+ * message class (PidTagMessageClass, on every message), written in the same padded id form.
+ *
+ * WHY IT IS NEEDED. The sensitivity answer is read by ABSENCE: a message not returned is Normal. An
+ * answer that is empty because Graph did not evaluate the extended-property filter as written (an id
+ * form it does not match, a lambda it ignores) would therefore mark Private mail Normal: a fail-open.
+ * Run on the same scope, this filter must return every message the read returned; only then is the
+ * sensitivity answer trusted. ({@link ORDINARY_MAIL_FILTER} is read by PRESENCE and needs no control.)
+ */
+export const EXTENDED_PROPERTY_CONTROL_FILTER =
+    `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_MESSAGE_CLASS}' and ep/value ne '')`;
+
+/**
+ * Whether a message is ORDINARY EMAIL (message class exactly `IPM.Note`), as the transport learned it by
+ * asking Graph: the message-class counterpart of {@link PROBED_SENSITIVITY}, for the same MJ builds and
+ * for the same reason. On those builds the class never arrives, so {@link BlockReason} cannot see a
+ * bounce, a receipt or an automatic reply, and standing consent would capture them.
+ *
+ * READ BY PRESENCE, SO IT FAILS CLOSED. Graph refuses `startswith` and `or` inside an extended-property
+ * filter (live, 2026-12-01; its error says only `and` and `eq` are allowed, although the `ne` and `cast`
+ * the other two filters use were accepted in the same run), so "which messages are automatic?" cannot
+ * be asked as a prefix, and a list of exact automatic classes would let an unlisted one through.
+ * The question is turned around: only a message Graph names as `IPM.Note` is `Ordinary`; anything else
+ * (a bounce, a receipt, an automatic reply, a class not foreseen, a message that moved between the
+ * queries) is `Other`, and {@link StandingRefusal} refuses it. A tag still captures it: the owner chose.
+ *
+ * THE TRANSPORT WRITES BOTH ANSWERS OR NEITHER, so {@link StandingRefusal} accepts a probed reading only
+ * when both are present: one without the other means the payload was altered.
+ */
+export const PROBED_ORDINARY = '@mj.probedOrdinaryMail';
+
+export type ProbedOrdinary = 'Ordinary' | 'Other';
+
+/** Graph `$filter`: messages whose class is exactly `IPM.Note`. See {@link PROBED_ORDINARY}. */
+export const ORDINARY_MAIL_FILTER =
+    `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_MESSAGE_CLASS}' and ep/value eq 'IPM.Note')`;
+
+/** What an expanded message class says about who wrote the message; null for a person. */
+function automaticClass(messageClass: string): string | null {
+    const c = messageClass.toLowerCase();
+    if (c.startsWith('report.')) return 'an automatic delivery or read report';
+    if (c.startsWith('ipm.note.rules.ooftemplate') || c.startsWith('ipm.note.rules.replytemplate')) return 'an automatic reply';
+    return null;
+}
+
+function probedSensitivity(raw: Record<string, unknown>): ProbedSensitivity | null {
+    const value = raw[PROBED_SENSITIVITY];
+    return value === 'Sensitive' || value === 'Normal' ? value : null;
+}
+
+function probedOrdinary(raw: Record<string, unknown>): ProbedOrdinary | null {
+    const value = raw[PROBED_ORDINARY];
+    return value === 'Ordinary' || value === 'Other' ? value : null;
+}
+
+/**
  * Whether two MAPI property ids name the same property.
  *
  * GRAPH DOES NOT ECHO THE ID YOU ASKED FOR. Asked for `Integer 0x0036` and `String 0x001A`, it answers
@@ -241,7 +324,10 @@ export function PreferTaggedCopy(current: NormalizedItem | undefined, incoming: 
     // The skip tag is "never log this" and wins over the tag, so the copy carrying it is the one kept.
     if (skipTag && HasTag(current.Raw, skipTag)) return current;
     if (skipTag && HasTag(incoming.Raw, skipTag)) return incoming;
-    return !HasTag(current.Raw, tag) && HasTag(incoming.Raw, tag) ? incoming : current;
+    if (HasTag(current.Raw, tag) !== HasTag(incoming.Raw, tag)) return HasTag(incoming.Raw, tag) ? incoming : current;
+    // Tied on tags: the copy whose Private mark can be read is the one that can be judged. Keeping an
+    // unread copy (a probe that failed for one read) would turn a passing failure into a decision.
+    return MarkUnreadable(current.Raw, 'Message') !== null && MarkUnreadable(incoming.Raw, 'Message') === null ? incoming : current;
 }
 
 /** How many Message-IDs of a tagged message's `References` are followed back. A real chain is short. */
@@ -272,7 +358,10 @@ export function IsForward(raw: Record<string, unknown>): boolean {
  * Why an item can never be captured, whoever consented. Null when nothing blocks it.
  *
  * Drafts were never sent. A meeting invitation arrives in the mailbox as a message and is captured
- * as the meeting, on the calendar surface. An out-of-office reply is a machine talking.
+ * as the meeting, on the calendar surface. An out-of-office reply, a bounce, and a read receipt are a
+ * machine talking; a bounce also quotes the message it bounced, Private or not, under its own normal
+ * sensitivity. Mail read without its extended properties has no class to read here; standing consent
+ * refuses it unless the transport's probe named it ordinary email ({@link PROBED_ORDINARY}).
  */
 export function BlockReason(raw: Record<string, unknown>, kind: ActivitySourceKind): string | null {
     if (kind !== 'Message') return null;
@@ -281,18 +370,20 @@ export function BlockReason(raw: Record<string, unknown>, kind: ActivitySourceKi
     if (odataType.includes('eventmessage') || typeof raw['meetingMessageType'] === 'string') {
         return 'a meeting invitation; the meeting is captured from the calendar';
     }
-    const messageClass = (ExtendedProperty(raw, PROP_MESSAGE_CLASS) ?? '').toLowerCase();
-    if (messageClass.startsWith('ipm.note.rules.ooftemplate') || messageClass.startsWith('ipm.note.rules.replytemplate')) {
-        return 'an automatic reply';
-    }
-    return null;
+    return automaticClass(ExtendedProperty(raw, PROP_MESSAGE_CLASS) ?? '');
 }
 
-/** Outlook marked it Personal, Private or Confidential. Events carry it directly; mail as MAPI 0x0036. */
+/**
+ * Outlook marked it Personal, Private or Confidential. Events carry it directly; mail as MAPI 0x0036,
+ * or, when that could not be expanded, as the transport's probed answer ({@link PROBED_SENSITIVITY}).
+ */
 export function IsSensitive(raw: Record<string, unknown>, kind: ActivitySourceKind): boolean {
     if (kind === 'Calendar') {
         const s = typeof raw['sensitivity'] === 'string' ? raw['sensitivity'].toLowerCase() : 'normal';
         return s !== 'normal';
+    }
+    if (!Array.isArray(raw['singleValueExtendedProperties'])) {
+        return probedSensitivity(raw) === 'Sensitive';
     }
     const value = ExtendedProperty(raw, PROP_SENSITIVITY);
     return value !== null && value.trim() !== '' && value.trim() !== '0';
@@ -358,19 +449,41 @@ export function StandingMatch(item: NormalizedItem, standing: StandingDomains): 
  * overrides it. FAIL CLOSED WHEN THE MARK CANNOT BE READ: mail carries it only as an extended property,
  * and an MJ Graph provider that does not forward `$expand` (6.2.1) returns none. "No properties" is then
  * not "not Private", and treating it so would file Private mail from every owned account. Message class
- * 0x001A is on every message, so a message read WITH the expand always has the list.
+ * 0x001A is on every message, so a message read WITH the expand always has the list. On such a build
+ * the transport asks Graph which messages are sensitive and which are ordinary email instead, and
+ * records both answers ({@link PROBED_SENSITIVITY}, {@link PROBED_ORDINARY}). A message carrying both has
+ * a readable mark; one that is not ordinary email (it may be a bounce quoting Private mail) is refused.
  *
  * The same holds for an event with no `sensitivity`. Graph sends it on every event, so its absence
  * means the payload was trimmed somewhere, and `IsSensitive` reads an absent value as "normal".
  */
 export function StandingRefusal(raw: Record<string, unknown>, kind: ActivitySourceKind): string | null {
+    const unreadable = MarkUnreadable(raw, kind);
+    if (unreadable) return unreadable;
+    if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties']) && probedOrdinary(raw) === 'Other') {
+        return 'it is not an ordinary email (it may be a bounce, a receipt or an automatic reply)';
+    }
+    return IsSensitive(raw, kind) ? 'it is marked Personal/Private/Confidential' : null;
+}
+
+/**
+ * Why this item's Private mark (and, for mail, its class) cannot be judged, or null when it can.
+ *
+ * The part of {@link StandingRefusal} that is NOT A DECISION. A refusal for a mark that was read is
+ * final; a refusal because the mark could not be read only says "not yet". Callers that would act on
+ * the difference (the Consent stage, which must not let the watermark pass the item; withdrawal, which
+ * must not purge it) test this first. Every other caller keeps failing closed through StandingRefusal.
+ */
+export function MarkUnreadable(raw: Record<string, unknown>, kind: ActivitySourceKind): string | null {
     if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties'])) {
-        return 'its Private mark could not be read (the mail provider returned no extended properties)';
+        if (probedSensitivity(raw) === null || probedOrdinary(raw) === null) {
+            return 'its Private mark could not be read (the mail provider returned no extended properties)';
+        }
     }
     if (kind === 'Calendar' && typeof raw['sensitivity'] !== 'string') {
         return 'its Private mark could not be read (the calendar provider returned no sensitivity)';
     }
-    return IsSensitive(raw, kind) ? 'it is marked Personal/Private/Confidential' : null;
+    return null;
 }
 
 /**
