@@ -1,5 +1,25 @@
 # Change Log - mj_generatedentities
 
+## 5.69.0
+
+### Minor Changes
+
+- b90cdaa: Add canonical `MJ: Companies` → `MJ_BizApps_Common: Organizations` mirroring via `Organization.LinkedCompanyID` (filtered unique FK symmetric with `Person.LinkedUserID`), server-side `CompanyOrganizationMirrorEntityServer` auto-sync on `MJ: Companies` saves, and the `BizAppsCommon.SyncCompaniesToOrganizations` Remotable Operation for idempotent backfill and drift reconciliation. Also export sandbox consent source classes from `@mj-biz-apps/common-server` for MJ 6.3 class-manifest compatibility.
+- c3801a9: Add index `IX_ContactMethod_Value` on `ContactMethod.Value` (SQL Server and PostgreSQL), so Activity Sync's address lookup (`Value IN (...)` on `vwContactMethods`) seeks instead of scanning the table.
+- d49f6f0: Add the PostgreSQL counterpart of the Organization.LinkedCompanyID migration (V202611201420). On PostgreSQL it adds the nullable LinkedCompanyID column with its foreign key to MJ: Companies, the unique index that allows one Organization per Company, the LinkedCompany name in vwOrganizationsGenerated, and the entity field metadata, matching the SQL Server migration.
+- 7b775a9: Installed databases now get organization search by website domain (V202612040000 Metadata_Sync). The Organizations.WebsiteDomain field becomes a user-search field with a starts-with match, pinned so CodeGen keeps it. The update skips a host that pinned the field's search settings itself.
+
+### Patch Changes
+
+- 35f6953: Harden Company → Organization mirror integrity (`LinkedCompanyID`): add pre-create Organization deduplication via `RunView` (`ResultType: 'simple'`), replace silent mirror error swallowing with a strongly typed `CompanyMirrorError` / `CompanyMirrorResult` contract, add deterministic transactional Company delete unlink/archive handling preserving internal Organizations across SQL Server and PostgreSQL, enforce BUSL-1.1 headers and domain-neutral copy across mirror sources/tests/docs, and verify MJ 6.3 edge release-line and CI workflow alignment.
+- 564340a: Consolidated security hardening across server actions, activity sync, entity helpers, Angular filters, and release workflow credentials:
+
+  - Require `ContextUser` in `Common.SyncActivities` (`SyncActivitiesAction`) returning `VALIDATION_ERROR`, matching sibling actions.
+  - Validate `Links[].EntityName` against `provider.EntityByName` in `ActivityWriter.WriteManual` before opening a write transaction.
+  - Enforce UUID validation inside `quoteList` in `person-user-link.ts` as defense-in-depth.
+  - Route `AddressEditorComponent` address IDs and `related-links.ts` through the shared `EscapeFilterValue` helper; document the pre-escaped `filter` contract on `SearchPeople`/`SearchOrganizations`; replace `href="javascript:void(0)"` in `relationship-list` with a `<button type="button">`.
+  - Harden `.github/workflows/publish.yml` with `persist-credentials: false` on checkout and explicit per-step credentials, minting the GitHub App token only after install/build/publish.
+
 ## 5.68.0
 
 ### Minor Changes

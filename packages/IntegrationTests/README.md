@@ -47,13 +47,14 @@ Rows are keyed by `@com-world.test` emails so they are idempotent and easy to fi
 | `relationships` | R1–R4 |
 | `activities` | A1–A5 |
 | `party-lookup` | PL1–PL4 |
+| `company-org-mirror` | CM1–CM4 (`MJ: Companies` → `Organization` auto-mirroring, update sync, `SyncCompaniesToOrganizations` RPC, `UQ_Organization_LinkedCompanyID` uniqueness) |
 | `activity-sync` | AS-D1–D4, AS-R1–R5, AS-S1–S3, AS-C1–C5 (needs a sandbox host, below; not in the default run, so name it) |
 
 ## Activity Sync sandbox (`activity-sync`)
 
 These checks run the real `Common.SyncActivities` action over GraphQL against Microsoft365
 connections whose mail and calendar come from fixture files in [`sandbox/`](sandbox/), instead of
-Microsoft Graph. Like Stripe test mode: same front door, test data.
+Microsoft Graph. Like a payment sandbox test mode: same front door, test data.
 
 - **The host must opt in.** Start MJAPI with `ACTIVITY_SYNC_SANDBOX_DIR` set to the absolute path of
   `packages/IntegrationTests/sandbox`. On any other host a `sandbox:` connection is refused (never
