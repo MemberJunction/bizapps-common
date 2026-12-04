@@ -9,19 +9,15 @@
 // Import entity package to trigger @RegisterClass decorators for entity subclasses
 import '@mj-biz-apps/common-entities';
 
-// Import generated form components (triggers @RegisterClass for form components)
-import './lib/generated/generated-forms.module';
-
-// Import custom form panels so @RegisterClassEx contributions fire
-import './lib/custom/custom-forms.module';
+import { GeneratedFormsModule } from './lib/generated/generated-forms.module';
+import { CustomFormsModule } from './lib/custom/custom-forms.module';
 
 // Import class registrations manifest
 import { CLASS_REGISTRATIONS } from './lib/generated/class-registrations-manifest';
 
 // Re-export for consumers
 export { CLASS_REGISTRATIONS } from './lib/generated/class-registrations-manifest';
-export { GeneratedFormsModule } from './lib/generated/generated-forms.module';
-export { CustomFormsModule } from './lib/custom/custom-forms.module';
+export { GeneratedFormsModule, CustomFormsModule };
 export { mjBizAppsCommonAddressLinkFormComponent } from './lib/generated/Entities/mjBizAppsCommonAddressLink/mjbizappscommonaddresslink.form.component';
 
 // Reusable UI components
@@ -97,9 +93,12 @@ export {
     PrimaryKeyFieldFor,
     RelatedChipNavigation,
     ResolveRelatedChip,
+    ResolveRelatedChips,
     type BizAppsRelatedLink,
     type RelatedChipClick,
+    type RelatedLinkBatchReader,
     type RelatedLinkEntity,
+    type RelatedLinkReadParams,
     type RelatedLinkReadResult,
     type RelatedLinkReader,
     type ResolvedRelatedChip,
@@ -111,6 +110,34 @@ export { CompanySenderIdentitiesComponent } from './lib/components/company-sende
 export { CompanySenderIdentitiesPanel } from './lib/custom/panels/company-sender-identities.panel';
 export { OrganizationIdentityComponent } from './lib/components/identity-header/organization-identity.component';
 export { ActivityIdentityComponent } from './lib/components/identity-header/activity-identity.component';
+export { ActivityArtifactBadgeComponent } from './lib/components/activity-artifact-badge/activity-artifact-badge.component';
+export { ActivityArtifactSectionComponent } from './lib/components/activity-artifact-section/activity-artifact-section.component';
+export {
+    ActivityComposerComponent,
+    type ActivityComposerSavedEvent,
+    type QuickActivityTypeOption,
+} from './lib/components/activity-composer/activity-composer.component';
+export {
+    MJ_ARTIFACT_ENTITIES,
+    ARTIFACT_BADGE_FIELDS,
+    ARTIFACT_PICKER_FIELDS,
+    StripActivityMarkdownExcerpt,
+    CollectDistinctValidArtifactIDs,
+    LoadActivityArtifactsByIDs,
+    ResolveActivityArtifactBadge,
+    SearchLinkableArtifacts,
+    SaveQuickActivity,
+    LinkExistingArtifactToActivity,
+    UnlinkArtifactFromActivity,
+    ExpandActivityToArtifact,
+    OpenLinkedArtifact,
+    type ActivityArtifactSummary,
+    type ActivityArtifactBadgeState,
+    type ActivityQuickCaptureInput,
+    type ActivityQuickCaptureResult,
+    type ActivityArtifactActionResult,
+    type ExpandActivityToArtifactOptions,
+} from './lib/data/activity-artifact';
 export { ActivityTypeHierarchyPanel } from './lib/custom/panels/activity-type-hierarchy.panel';
 export { ActivityHierarchyPanel } from './lib/custom/panels/activity-hierarchy.panel';
 export { ActivityHeaderPanel } from './lib/custom/panels/activity-header.panel';
@@ -136,6 +163,7 @@ export {
 // Directory dashboard + People / Organizations lists / Graph / Activities (Explorer Custom nav)
 import './lib/sections/common-sections.component';
 import { LoadCommonSectionResources } from './lib/sections/common-sections.component';
+import { LoadCommonPluggableWidgets } from './lib/widgets';
 export {
     LoadCommonSectionResources,
     CommonDirectoryResource,
@@ -144,6 +172,62 @@ export {
     CommonRelationshipGraphResource,
     CommonActivitiesResource
 } from './lib/sections/common-sections.component';
+export {
+    BaseCommonWidgetComponent,
+    BuildPeopleDirectoryExtraFilter,
+    BuildPeopleDirectorySummary,
+    BuildRecentActivitySummary,
+    COMMON_PEOPLE_DIRECTORY_SUPPORTED_SURFACES,
+    COMMON_PEOPLE_DIRECTORY_WIDGET_CLASS,
+    COMMON_PEOPLE_DIRECTORY_WIDGET_METADATA,
+    COMMON_RECENT_ACTIVITY_SUPPORTED_SURFACES,
+    COMMON_RECENT_ACTIVITY_WIDGET_CLASS,
+    COMMON_RECENT_ACTIVITY_WIDGET_METADATA,
+    COMMON_WIDGET_CATEGORY,
+    COMMON_WIDGET_SOURCE_APP,
+    CommonPeopleDirectoryWidgetComponent,
+    CommonRecentActivityWidgetComponent,
+    DEFAULT_PEOPLE_DIRECTORY_MAX_ITEMS,
+    DEFAULT_RECENT_ACTIVITY_MAX_ITEMS,
+    LoadCommonPeopleDirectoryWidget,
+    LoadCommonPluggableWidgets,
+    LoadCommonRecentActivityWidget,
+    MAX_PEOPLE_DIRECTORY_ITEMS_CAP,
+    MAX_RECENT_ACTIVITY_ITEMS_CAP,
+    PEOPLE_DIRECTORY_ORDER_BY,
+    PEOPLE_DIRECTORY_QUERY_FIELDS,
+    RECENT_ACTIVITY_QUERY_FIELDS,
+    type CommonPeopleDirectoryItem,
+    type CommonPeopleDirectorySummary,
+    type CommonPrimitiveIconName,
+    type CommonPrimitiveTone,
+    type CommonRecentActivityItem,
+    type CommonRecentActivitySummary,
+    type CommonWidgetDiscoveryMetadata,
+    type CommonWidgetHostContext,
+    type CommonWidgetHostProps,
+    type CommonWidgetInvokeActionRequest,
+    type CommonWidgetInvokeActionResult,
+    type CommonWidgetJsonObject,
+    type CommonWidgetJsonValue,
+    type CommonWidgetNotifyRequest,
+    type CommonWidgetOpenRecordRequest,
+    type CommonWidgetSettingsSchema,
+    type CommonWidgetSizeClass,
+    type CommonWidgetStandardSizeClass,
+    type CommonWidgetStandardSurface,
+    type CommonWidgetSurface,
+    type PeopleDirectoryComputationInput,
+    type PeopleDirectoryStatusFilter,
+    type PeopleDirectoryWidgetRow,
+    type RecentActivityComputationInput,
+    type RecentActivityEntityScope,
+    type RecentActivityRecordKind,
+    type RecentActivityRecordRow,
+    type RecentOrganizationRecordRow,
+    type RecentPersonRecordRow,
+    type RecentRelationshipRecordRow,
+} from './lib/widgets';
 export { CommonDashboardPageComponent } from './lib/pages/common-dashboard.page';
 export { CommonPeoplePageComponent } from './lib/pages/people-list.page';
 export { CommonOrganizationsPageComponent } from './lib/pages/organizations-list.page';
@@ -182,5 +266,9 @@ export {
  * Static imports above handle all registration.
  */
 export function LoadBizAppsCommonClient(): void {
+    void CLASS_REGISTRATIONS;
+    void GeneratedFormsModule;
+    void CustomFormsModule;
     LoadCommonSectionResources();
+    LoadCommonPluggableWidgets();
 }

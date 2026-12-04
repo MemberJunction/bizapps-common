@@ -193,16 +193,45 @@ Declarative JSON under `metadata/`, pushed by `mj sync push`. Every record, nest
 ## Repo-specific conventions
 
 - **Server code always passes `contextUser`** to `GetEntityObject`, `RunView` and `RunViews`, and uses the request's provider rather than `new Metadata()`.
-- **Never `RunView` in a loop.** One `RunViews` per batch; use the denormalized fields on `vwPeople`, `vwRelationships` and friends instead of lookups.
 - **Angular:** `<mj-loading>` from `@memberjunction/ng-shared-generic` for every wait, never a custom spinner; confirm buttons on the **left**, cancel on the right; Font Awesome icons; getter/setter `@Input()`s; `cdr.detectChanges()` after programmatic changes and `Promise.resolve().then()` instead of `setTimeout`; semantic `--mj-*` tokens only.
+- **UUID comparisons:** Record IDs compare with `UUIDsEqual` from `@memberjunction/global` and map/set keys use `NormalizeUUID(id)` (`scripts/check-uuid-comparisons.mjs`).
 - **Functions stay short**, about 30 to 40 lines; decompose anything longer.
 - Everything else about data access, typing, naming and styling: the rules below.
+
+## Performance Standard (Canonical 5 Rules)
+
+Every data-access path in `bizapps-common` (`packages/Entities`, `packages/Angular`, `packages/ActivitySync`, `packages/CoreEntitiesServer`, `packages/Server`) must follow these five rules:
+
+1. **`BaseEngine` (`BaseSingleton`) for bounded reference/taxonomy metadata.**
+   Cache bounded reference/taxonomy tables (`Activity Types`, `Address Types`, `Consent Purposes`, `Contact Types`, `Job Functions`, `Organization Types`, `Relationship Types`, `Seniority Levels`, `Activity Sync Provider Types`) in `CommonEngine` (`packages/Entities/src/common-engine.ts`) via `BaseEnginePropertyConfig` with `AutoRefresh: true` and O(1) lookup maps rebuilt on every reload in `AdditionalLoading`. Components and services read taxonomy data from `CommonEngine.Instance` instead of issuing per-view `RunView`s.
+2. **Multi-Provider & Impersonation Safety.**
+   An engine's active `ProviderToUse` must follow the provider passed to `Config()` (or ambient `Metadata.Provider` when none is pinned); switching provider or `userId` (impersonation / persona switch) must auto-evict per-user caches; set `CacheLocal: false` on any RLS-filtered entity; gate optional queries on `EntityInfo.GetUserPermisions(user)?.CanRead`.
+3. **Mandatory `rv.RunViews([...])` single-request batching.**
+   Always create views via `RunView.FromMetadataProvider(provider)`, use `ResultType: 'simple'` + narrow `Fields` whenever mutation is not needed, and collapse independent reads into a single `rv.RunViews([...])` batch. Never write `Promise.all([new RunView().RunView(...), ...])`, never call `RunView` in a loop, and never write multi-hop `ParentID` loops when `RootParentID` exists.
+4. **`ConversationEngine`-style bounded container caching.**
+   Cache only bounded per-container windows/subtrees or bounded ID-keyed caches (such as `CommonEngine.Instance.GetPeopleByIDs` / `GetOrganizationsByIDs`) with `BaseEntity` event invalidation, explicit `Invalidate*()` helpers, and persona-switch eviction. **NEVER** globally cache unbounded transactional tables (`People`, `Organizations`, `Activities`, `Relationships`, `Addresses`) or arbitrary `ExtraFilter` list queries.
+5. **RLS-safe two-step entity reads.**
+   Never embed raw SQL subqueries against RLS-filtered `vw*` views inside `ExtraFilter` (they bypass entity-level RLS filters). Query the RLS-filtered entity first via `RunView`, then pass the resolved IDs (`ID IN (...)`) into the dependent query.
 
 ## Purpose
 
 **Consumer blindness.** Common must not name, refresh, cascade into, or heal consumer apps (Orders, Accounting, Tasks, …). FKs and package deps point **up** only. Shipped entities have `CascadeDeletes = false`. CodeGen cascade SQL is intra-schema unless a host sets `allowCrossSchemaCascadeDeletes` (do not turn that on here).
 
 This repository provides foundational business entities that other MemberJunction applications consume. Applications can reference the BizApps entities in their own migrations, link their entities to Person, Organization and so on, and extend the core entities with additional fields or relationships. The Committees application, for example, links Committee Members to BizApps Person records.
+
+## MJ Docs (MJ: Artifacts) vs. MJ: Comments vs. Quick Notes
+
+`MJ_BizApps_Common: Activities` (`[__mj_BizAppsCommon].[Activity]`) follows the **Category B Hybrid Spine** pattern:
+
+- **Fast path by default (`ArtifactID = NULL`, `<2s` capture):** Quick Notes, Calls, Meetings, and Emails persist directly into `Activity.Description` and `Activity.Details` with `ArtifactID = NULL`. **Never** auto-create an `MJ: Artifacts` record during quick capture or activity sync.
+- **Opt-in MJ Doc link or expansion (`Activity.ArtifactID` -> `[__mj].[Artifact]([ID])`):** When an activity requires a long-form, versioned, shareable collaborative document (account plan, legal brief, steering memo, proposal), the user explicitly links an existing `MJ: Artifacts` record or triggers opt-in expansion (atomically via `TransactionGroup` or compensating rollback). Unlinking resets `ArtifactID = NULL` without altering `Description`/`Details` or deleting the underlying Artifact.
+- **Batched hydration & graceful degradation:** Activity timelines hydrate distinct non-null `ArtifactID`s in a single batched `RunViews` query (`ResultType: 'simple'`, `Fields: ['ID', 'Name', 'Type']`, `CacheLocal: false`), short-circuiting with zero queries when no visible rows carry an `ArtifactID`, and rendering an unavailable fallback badge when an Artifact is deleted or permission-restricted.
+
+| Surface | Primary Purpose | Storage & Versioning | Latency / UX | When to Choose |
+|---|---|---|---|---|
+| **Quick Notes (`Common.Activity`, `ArtifactID = NULL`)** | Fast operational logging of Notes, Calls, Meetings, Emails tied to People/Organizations via `ActivityLink` | `Activity.Description` + JSON `Activity.Details`; single-table write, filtered FK index excludes `NULL` | `<2s` frictionless inline capture | Default for everyday CRM/interaction notes, call logs, meeting summaries, and synced emails |
+| **MJ: Comments** | Threaded record-level discussions, `@mentions`, and short back-and-forth feedback on an existing entity record | Core MJ comment stream attached to `(EntityID, RecordID)` | Instant inline thread replies | Conversational Q&A or review discussion scoped to a specific record rather than a standalone activity or formal document |
+| **MJ Docs (`MJ: Artifacts`, opt-in via `Activity.ArtifactID`)** | Long-form structured deliverables, collaborative briefs, proposals, and AI-authored/co-edited documents | `[__mj].[Artifact]` + `ArtifactVersion` + `ArtifactPermission` (version history, sharing, visibility) | Explicit opt-in **Link MJ Doc** or **Expand to MJ Doc** action; opens via `NavigationService` | Multi-section documents that need version history, sharing/permissions, or reuse across multiple records/conversations |
 
 ## Angular pinning model
 
@@ -246,6 +275,7 @@ MJ's `changesets.md` rule is deliberately not copied: here changesets are user-a
 
 ### Skills (`.claude/skills/`), load only when invoked
 
+- **`refresh-readme-screenshots`** (this repo's): re-seed the ICF More Cheese showcase dataset, capture all 8 HiDPI README screenshots (`docs/images/readme/`), and run the 7-point visual QA rubric.
 - **`report-issue`** (this repo's): file a bug on the right repo.
 - From MJ: **`bootstrap-clean-db`** (a database from migrations alone, see [Fresh database](#fresh-database)), **`debug-build-failures`** (a package won't build, Turbo, cycles), **`playwright-cli`** (browser automation against MJ's dev servers), **`scaffold-mj-dashboard`** (a new Explorer dashboard; the L3 pattern applies to `packages/Angular` pages here too).
 

@@ -35,6 +35,8 @@ class Mailbox extends BaseActivitySyncProvider {
         public readonly Kind: ActivitySourceKind,
         payloads: Payload[],
         private readonly forceCapped = false,
+        /** A non-fatal issue every lookup reports, as a transport whose Private-mark probe failed does. */
+        private readonly lookupIssue: string | null = null,
     ) {
         super();
         this.transport = new RecordedMessageTransport([{ Mailbox: BOX, Payloads: payloads, Provenance: 'test' }]);
@@ -42,7 +44,8 @@ class Mailbox extends BaseActivitySyncProvider {
     protected async FetchRaw(q: ActivitySourceQuery): Promise<RawBatch> {
         this.Calls.push(q);
         const raw = await this.transport.Fetch(q);
-        return this.forceCapped && q.Lookup ? { ...raw, Capped: true } : raw;
+        const withIssue = this.lookupIssue && q.Lookup ? { ...raw, Issues: [...raw.Issues, this.lookupIssue] } : raw;
+        return this.forceCapped && q.Lookup ? { ...withIssue, Capped: true } : withIssue;
     }
     protected Normalize(raw: RawBatch): NormalizedItem[] {
         return raw.Payloads.map(toItem);
@@ -132,6 +135,24 @@ function consent(ExternalID: string, Reason: string, opts: { conn?: string; type
 const TAGGED = `Tagged "${TAG}" by the mailbox owner`;
 const provenBy = (id: string): string => `Proven reply to ${id}`;
 const intake = new ConsentIntake(() => NOW);
+
+describe('a lookup that succeeds with something to report', () => {
+    // A lookup can succeed and still have a reason a decision may be off (on MJ 6.2: the Private mark
+    // could not be read). Only a FAILED lookup's issues were read, so these vanished from the run.
+    const ISSUE = 'Could not read the Private mark of 1 message(s): the ordinary-email query failed (429).';
+
+    it('the withdrawal re-read reports it', async () => {
+        const store = new MemoryStore([consent('<m1@x>', TAGGED)]);
+        const res = await intake.Withdraw(new Mailbox('Message', [msg('<m1@x>', { tagged: true })], false, ISSUE), query, [], policy, CONN1, true, store);
+        expect(res.Issues).toContain(ISSUE);
+    });
+
+    it('the late-tag sweep reports it', async () => {
+        const mailbox = new Mailbox('Message', [msg('<t1@x>', { tagged: true })], false, ISSUE);
+        const res = await intake.Gather(mailbox, query, [], { ...policy, SweptThrough: new Date('2026-11-10T00:00:00Z') }, CONN1, new MemoryStore([]));
+        expect(res.Issues).toContain(ISSUE);
+    });
+});
 
 describe('Withdraw', () => {
     it('F1: a calendar pass never considers email captures (and a mail pass never looks up meetings)', async () => {

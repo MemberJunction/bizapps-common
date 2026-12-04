@@ -24,7 +24,16 @@
 import type { BaseCommunicationProvider } from '@memberjunction/communication-types';
 import type { UserInfo } from '@memberjunction/core';
 
-import { CONSENT_MESSAGE_EXPAND } from '../consent.js';
+import {
+    CONSENT_MESSAGE_EXPAND,
+    EXTENDED_PROPERTY_CONTROL_FILTER,
+    ORDINARY_MAIL_FILTER,
+    PROBED_ORDINARY,
+    PROBED_SENSITIVITY,
+    SENSITIVE_MAIL_FILTER,
+    type ProbedOrdinary,
+    type ProbedSensitivity,
+} from '../consent.js';
 import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from '../limits.config.js';
 import type { ActivityLookup, ActivitySourceQuery, RawBatch } from '../types.js';
 import type { ActivityMessageTransport } from './MessageTransport.js';
@@ -171,7 +180,7 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
         query: ActivitySourceQuery,
     ): Promise<MailDrain> {
         const now = this.Now();
-        const state: MailDrain = { Drained: [], FirstPage: [], ReadThrough: null, Requests: 0, Stop: 'Budget' };
+        const state: MailDrain = { Drained: [], FirstPage: [], ReadThrough: null, Requests: 0, Stop: 'Budget', Issues: [] };
         const seen = new Set<string>();
         let cursor = query.Since ?? new Date(0);
         let width = Math.max(now.getTime() - cursor.getTime(), MIN_MAIL_WINDOW_MS);
@@ -189,6 +198,7 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
                 const merged = keepNew(state.Drained, page.Payloads, seen);
                 if (merged.length > query.Limit) return state;
                 state.Drained = merged;
+                if (page.Issue) state.Issues.push(page.Issue);
                 if (open) return { ...state, Stop: 'CaughtUp' };
                 state.ReadThrough = hi;
                 cursor = hi;
@@ -224,6 +234,7 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
                   ? chunk(request.MessageIds, batchSize).map(MessageIdFilter)
                   : chunk(request.ConversationIds, batchSize).map(ConversationFilter);
         const payloads: Record<string, unknown>[] = [];
+        const issues: string[] = [];
         let capped = false;
         for (const filter of filters) {
             const result = await provider.GetMessages(
@@ -234,10 +245,15 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
                 throw new Error(result?.ErrorMessage?.trim() || `Graph returned no result for the ${request.Kind} lookup on "${query.Mailbox}".`);
             }
             const page = (result.SourceData ?? []) as Record<string, unknown>[];
-            capped = capped || page.length >= query.Limit;
-            payloads.push(...page);
+            const full = page.length >= query.Limit;
+            capped = capped || full;
+            // A tagged item is captured for its tag whatever its mark, so the late-tag sweep is never probed.
+            const probe = query.ReadPrivateMarks === true && request.Kind !== 'Tagged' && !full;
+            const marked = probe ? await this.readPrivateMarks(provider, credential, query, page, { Filter: filter }) : { Payloads: page, Issue: null };
+            if (marked.Issue) issues.push(marked.Issue);
+            payloads.push(...marked.Payloads);
         }
-        return { Payloads: payloads, Issues: [], Capped: capped };
+        return { Payloads: payloads, Issues: issues, Capped: capped };
     }
 
     /**
@@ -262,7 +278,7 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
         query: ActivitySourceQuery,
         after: Date | undefined,
         before: Date | undefined,
-    ): Promise<{ Payloads: Record<string, unknown>[]; Bounded: boolean }> {
+    ): Promise<{ Payloads: Record<string, unknown>[]; Bounded: boolean; Issue: string | null }> {
         const result = await provider.GetMessages(
             {
                 Identifier: query.Mailbox,
@@ -279,7 +295,139 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
         const applied = result.AppliedFilters;
         const bounded =
             (!after || applied?.ReceivedAfter === true) && (!before || applied?.ReceivedBefore === true);
-        return { Payloads: (result.SourceData ?? []) as Record<string, unknown>[], Bounded: bounded };
+        const payloads = (result.SourceData ?? []) as Record<string, unknown>[];
+        // A FULL page is never kept as a drained window (the drain narrows and reads again), so its
+        // marks would be thrown away. It is used only as the capped fallback, where its mail stays
+        // unmarked and standing consent fails closed on it, as it did before the probe existed.
+        if (payloads.length >= query.Limit || query.ReadPrivateMarks !== true) return { Payloads: payloads, Bounded: bounded, Issue: null };
+        // An OPEN window (no upper bound) is closed at the END OF THE SECOND of the newest message read, so
+        // mail arriving between the requests cannot fill a probe page. Not at the newest time itself: Graph
+        // shows `receivedDateTime` in whole seconds but filters on the stored instant, so `le 09:00:00` left
+        // out a bounce received at 09:00:00.6 (live, 2026-12-02), and the control then refused the window.
+        const newest = before ? undefined : newestReceived(payloads);
+        const probeBefore = before ?? (newest ? new Date(newest.getTime() + MIN_MAIL_WINDOW_MS - 1) : undefined);
+        const marked = await this.readPrivateMarks(provider, credential, query, payloads, { ReceivedAfter: after, ReceivedBefore: probeBefore });
+        return { Payloads: marked.Payloads, Bounded: bounded, Issue: marked.Issue };
+    }
+
+    /**
+     * Learn the Private mark of mail that came back WITHOUT its extended properties, and whether it is
+     * ordinary email, by asking for them.
+     *
+     * MJ 6.2's `GetMessages` drops `ContextData.Expand` (MJ#6728 is on `next` only), so PidTagSensitivity
+     * and the message class never arrive: every standing grant on mail is refused as unreadable, and a
+     * bounce or an automatic reply cannot be told from a person's mail. It DOES AND `ContextData.Filter`
+     * into `$filter`. So this sends requests with the SAME scope as the read (same date bounds, or the
+     * same lookup filter) plus a filter of its own, and each unread payload is returned with
+     * {@link PROBED_SENSITIVITY} and {@link PROBED_ORDINARY} set:
+     *
+     *   1. SENSITIVITY ({@link SENSITIVE_MAIL_FILTER}): the sensitive messages of the scope. A message of
+     *      the read that is not in it is Normal, once step 3 has passed.
+     *   2. ORDINARY ({@link ORDINARY_MAIL_FILTER}): the messages of class `IPM.Note`. Read by PRESENCE:
+     *      a message not in it is `Other` and standing consent refuses it, so this answer fails closed
+     *      by itself (Graph refuses `startswith` and `or` here, so "which are automatic?" cannot be asked).
+     *   3. CONTROL ({@link EXTENDED_PROPERTY_CONTROL_FILTER}): every message with a message class, which
+     *      is every message. It must return every message the read did. The sensitivity answer is read
+     *      by ABSENCE, so without this check an answer emptied by a filter Graph did not evaluate as
+     *      written would mark Private mail Normal.
+     *
+     * THE CONTROL RUNS LAST, ON PURPOSE. Answers are matched on Graph's `id`, which changes when a
+     * message moves folder (MJ 6.2 asks for no ImmutableId). A Private message moved or deleted after the
+     * read is absent from the sensitivity answer under the id the read saw. With the control last, that
+     * same move makes the control miss the id, so the mail is refused. An id the control still returns
+     * was the same message, under the same id, throughout every query.
+     *
+     * An MJ that forwards `$expand` returns the properties, nothing is unread, and no request is made.
+     *
+     * EVERY DOUBT LEAVES THE MAIL UNMARKED (neither answer is written), which `StandingRefusal` reads as
+     * "could not be read": a request failed or threw, the control missed a message, or an answer page
+     * came back FULL (cut at `$top`, so the answer may be incomplete; mail that arrived between requests
+     * can do this). The mail itself is still returned, because a tag does not depend on the mark, and the
+     * returned issue says why automatic capture was refused. A TAGGED bounce is still captured on such a
+     * build: the owner chose it, and its class cannot be read to block it.
+     *
+     * Costs three requests per drained window or lookup page, and only on such a build; `MaxRequests`
+     * counts reads, so a pass makes at most four times that.
+     */
+    private async readPrivateMarks(
+        provider: GraphMessageReader,
+        credential: GraphServicePrincipal,
+        query: ActivitySourceQuery,
+        payloads: Record<string, unknown>[],
+        scope: { ReceivedAfter?: Date; ReceivedBefore?: Date; Filter?: string },
+    ): Promise<{ Payloads: Record<string, unknown>[]; Issue: string | null }> {
+        const unread = payloads.filter((p) => !Array.isArray(p['singleValueExtendedProperties']));
+        if (unread.length === 0) return { Payloads: payloads, Issue: null };
+        const refused = (why: string) => ({
+            Payloads: payloads,
+            Issue:
+                `Could not read the Private mark of ${unread.length} message(s) in "${query.Mailbox}": ${why} ` +
+                'Their extended properties did not come back (an MJ Graph provider that does not forward ContextData.Expand), ' +
+                'so standing consent could not decide them; they are left for the next run. Tagged items are unaffected.',
+        });
+
+        const sensitive = await this.scopedIds(provider, credential, query, scope, SENSITIVE_MAIL_FILTER);
+        if ('Failure' in sensitive) return refused(`the sensitivity query ${sensitive.Failure}.`);
+        if (sensitive.Full) return refused(`the sensitivity query returned a full page of ${query.Limit}, so the answer may be incomplete.`);
+
+        const ordinary = await this.scopedIds(provider, credential, query, scope, ORDINARY_MAIL_FILTER);
+        if ('Failure' in ordinary) return refused(`the ordinary-email query ${ordinary.Failure}.`);
+        if (ordinary.Full) return refused(`the ordinary-email query returned a full page of ${query.Limit}, so the answer may be incomplete.`);
+
+        // AFTER both answers; see "THE CONTROL RUNS LAST" above.
+        const control = await this.scopedIds(provider, credential, query, scope, EXTENDED_PROPERTY_CONTROL_FILTER);
+        if ('Failure' in control) return refused(`the extended-property control query ${control.Failure}.`);
+        const missed = unread.filter((p) => typeof p['id'] !== 'string' || !control.Ids.has(p['id'])).length;
+        if (missed > 0) {
+            return refused(
+                `the extended-property control query did not return ${missed} of them (moved, deleted, or the filter ` +
+                    'was not evaluated as written), so an absent sensitivity answer could not be trusted.',
+            );
+        }
+
+        return {
+            Payloads: payloads.map((p) => {
+                if (Array.isArray(p['singleValueExtendedProperties'])) return p;
+                const id = p['id'] as string;
+                const mark: ProbedSensitivity = sensitive.Ids.has(id) ? 'Sensitive' : 'Normal';
+                const kind: ProbedOrdinary = ordinary.Ids.has(id) ? 'Ordinary' : 'Other';
+                return { ...p, [PROBED_SENSITIVITY]: mark, [PROBED_ORDINARY]: kind };
+            }),
+            Issue: null,
+        };
+    }
+
+    /**
+     * The Graph ids of the messages in `scope` that also match `filter`, one request of `Limit`.
+     * `Full` says the page was cut at `$top`. A failure is returned with its cause, never thrown, because
+     * every caller answers it the same way: leave the mail unmarked and say why.
+     */
+    private async scopedIds(
+        provider: GraphMessageReader,
+        credential: GraphServicePrincipal,
+        query: ActivitySourceQuery,
+        scope: { ReceivedAfter?: Date; ReceivedBefore?: Date; Filter?: string },
+        filter: string,
+    ): Promise<{ Ids: Set<string>; Full: boolean } | { Failure: string }> {
+        try {
+            const result = await provider.GetMessages(
+                {
+                    Identifier: query.Mailbox,
+                    NumMessages: query.Limit,
+                    ReceivedAfter: scope.ReceivedAfter,
+                    ReceivedBefore: scope.ReceivedBefore,
+                    ContextData: { Filter: scope.Filter ? `(${scope.Filter}) and (${filter})` : filter },
+                },
+                { ...credential, accountEmail: query.Mailbox, disableEnvironmentFallback: true },
+            );
+            if (!result?.Success) return { Failure: `failed (${result?.ErrorMessage?.trim() || 'no result'})` };
+            const page = (result.SourceData ?? []) as Record<string, unknown>[];
+            const ids = new Set(page.map((m) => m['id']).filter((id): id is string => typeof id === 'string'));
+            return { Ids: ids, Full: page.length >= query.Limit };
+        } catch (e) {
+            if (!(e instanceof Error)) throw e;
+            return { Failure: `threw (${e.message})` };
+        }
     }
 
     /**
@@ -292,6 +440,7 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
      * cannot help, and saying why.
      */
     private toBatch(drain: MailDrain, query: ActivitySourceQuery, issues: string[]): RawBatch {
+        issues.push(...drain.Issues);
         if (drain.Stop === 'CaughtUp') {
             return { Payloads: drain.Drained, Issues: issues };
         }
@@ -328,6 +477,8 @@ interface MailDrain {
     Stop: 'CaughtUp' | 'Budget' | 'Unbounded' | 'Crowded';
     /** For `Crowded`: the instant more than one page of mail arrived within a second of. */
     CrowdedAt?: Date;
+    /** Why the Private mark of some drained mail could not be read (`readPrivateMarks`). */
+    Issues: string[];
 }
 
 function stopReason(drain: MailDrain, query: ActivitySourceQuery): string {
@@ -366,6 +517,17 @@ function narrowedWidth(from: Date, to: Date, page: readonly Record<string, unkno
         if (!Number.isNaN(at) && at > from.getTime()) width = Math.min(width, at - from.getTime());
     }
     return allAtStart ? 0 : width;
+}
+
+/** The latest `receivedDateTime` on a page; undefined when any is missing or unparsable (then no bound is set). */
+function newestReceived(page: readonly Record<string, unknown>[]): Date | undefined {
+    let newest = -Infinity;
+    for (const message of page) {
+        const at = typeof message.receivedDateTime === 'string' ? Date.parse(message.receivedDateTime) : NaN;
+        if (Number.isNaN(at)) return undefined;
+        newest = Math.max(newest, at);
+    }
+    return Number.isFinite(newest) ? new Date(newest) : undefined;
 }
 
 /** `kept` plus whatever in `page` it does not already hold by Graph id. Windows share their boundary instant. */

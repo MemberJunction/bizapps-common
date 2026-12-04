@@ -1,8 +1,8 @@
-<div class="biz-hero" [class.biz-hero--collapsed]="Collapsed">
+<mj-card [class.biz-hero]="true" [class.biz-hero--collapsed]="Collapsed" Level="base" Elevation="md" Padding="md" Gap="sm">
     <div class="biz-hero__identity">
         <div class="biz-hero__avatar" aria-hidden="true">
             @if (Record.PhotoURL && !EditMode) {
-                <img [src]="Record.PhotoURL" [alt]="Record.DisplayName" (error)="OnPhotoError($event)">
+                <img [src]="Record.PhotoURL" alt="{{ Record.DisplayName || '' }}" (error)="OnPhotoError($event)">
             } @else {
                 <span class="biz-hero__initials">{{ Initials }}</span>
             }
@@ -19,34 +19,43 @@
                 <div class="biz-hero__aka">Goes by {{ Record.PreferredName }}</div>
             }
             <div class="biz-hero__badges">
-                <span class="biz-hero__entity-chip">
-                    <i class="fa-solid fa-database"></i>
+                <mj-badge class="biz-hero__entity-chip" Tone="info" Variant="subtle" Size="sm">
+                    <i mjBadgeIcon class="fa-solid fa-database" aria-hidden="true"></i>
                     People
-                </span>
-                <span class="biz-hero__chip" [attr.data-tone]="StatusTone">{{ Record.Status }}</span>
+                </mj-badge>
+                @if (Record.Status) {
+                    <mj-badge class="biz-hero__chip" [Tone]="PrimitiveStatusTone" Variant="subtle" Size="sm" [Pill]="true" [Dot]="StatusTone === 'success'" [attr.data-tone]="StatusTone">{{ Record.Status }}</mj-badge>
+                }
                 @if (Record.SeniorityLevel) {
-                    <span class="biz-hero__chip" data-tone="muted" title="Seniority Level">
-                        <i class="fa-solid fa-layer-group"></i>
+                    <mj-badge class="biz-hero__chip" Tone="neutral" Variant="subtle" Size="sm" [Pill]="true" data-tone="muted" title="Seniority Level">
+                        <i mjBadgeIcon class="fa-solid fa-layer-group" aria-hidden="true"></i>
                         {{ Record.SeniorityLevel }}
-                    </span>
+                    </mj-badge>
                 }
                 @if (Record.PrimaryJobFunction) {
-                    <button type="button" class="biz-hero__chip biz-hero__chip--interactive"
-                            [title]="ShowAllFunctions ? 'Hide job functions' : 'Show all job functions'"
-                            (click)="ToggleAllFunctions()">
-                        <i class="fa-solid fa-briefcase"></i>
+                    <mj-badge
+                        class="biz-hero__chip biz-hero__chip--interactive"
+                        Tone="neutral"
+                        Variant="outline"
+                        Size="sm"
+                        [Pill]="true"
+                        [Interactive]="true"
+                        [AriaLabel]="ShowAllFunctions ? 'Hide job functions' : 'Show all job functions'"
+                        [title]="ShowAllFunctions ? 'Hide job functions' : 'Show all job functions'"
+                        (Activated)="ToggleAllFunctions()">
+                        <i mjBadgeIcon class="fa-solid fa-briefcase" aria-hidden="true"></i>
                         {{ Record.PrimaryJobFunction }}
                         @if (AllJobFunctions.length > 1) {
                             <span class="biz-hero__chip-count">+{{ AllJobFunctions.length - 1 }}</span>
                         }
-                    </button>
+                    </mj-badge>
                 }
             </div>
             @if (ShowAllFunctions && AllJobFunctions.length > 0) {
                 <div class="biz-hero__secondary-chips">
                     <span class="biz-hero__secondary-label">Job Functions:</span>
                     @for (fn of AllJobFunctions; track fn) {
-                        <span class="biz-hero__sub-chip">{{ fn }}</span>
+                        <mj-badge class="biz-hero__sub-chip" Tone="neutral" Variant="outline" Size="xs">{{ fn }}</mj-badge>
                     }
                 </div>
             }
@@ -57,7 +66,7 @@
                 [title]="Collapsed ? 'Expand header' : 'Collapse header'"
                 [attr.aria-label]="Collapsed ? 'Expand header' : 'Collapse header'"
                 (click)="ToggleCollapsed()">
-            <i [class]="Collapsed ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-up'"></i>
+            <i [class]="Collapsed ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-up'" aria-hidden="true"></i>
         </button>
     </div>
 
@@ -65,43 +74,51 @@
         @if (!EditMode && (DisplayTitle || Record.CurrentOrganizationName || Record.PrimaryEmail || Record.Email || LocationLine)) {
             <div class="biz-hero__summary">
                 @if (DisplayTitle) {
-                    <div class="biz-hero__stat">
-                        <span class="biz-hero__stat-label">Title</span>
-                        <span class="biz-hero__stat-val">{{ DisplayTitle }}</span>
-                    </div>
+                    <mj-row class="biz-hero__stat" Density="sm" Tone="neutral">
+                        <div mjRowContent class="biz-hero__stat-content">
+                            <span class="biz-hero__stat-label">Title</span>
+                            <span class="biz-hero__stat-val">{{ DisplayTitle }}</span>
+                        </div>
+                    </mj-row>
                 }
                 @if (Record.CurrentOrganizationName) {
-                    <div class="biz-hero__stat">
-                        <span class="biz-hero__stat-label">Organization</span>
-                        @if (Record.CurrentOrganizationID) {
-                            <button type="button" class="biz-hero__stat-val"
-                                    [mjRecordLink]="Record"
-                                    FieldName="CurrentOrganizationID"
-                                    EntityName="MJ_BizApps_Common: Organizations"
-                                    [HandleClick]="false"
-                                    (Navigate)="Navigate.emit($event)"
-                                    (click)="OnOrgClick($event)">
-                                {{ Record.CurrentOrganizationName }}
-                            </button>
-                        } @else {
-                            <span class="biz-hero__stat-val">{{ Record.CurrentOrganizationName }}</span>
-                        }
-                    </div>
+                    <mj-row class="biz-hero__stat" Density="sm" Tone="neutral">
+                        <div mjRowContent class="biz-hero__stat-content">
+                            <span class="biz-hero__stat-label">Organization</span>
+                            @if (Record.CurrentOrganizationID) {
+                                <button type="button" class="biz-hero__stat-val"
+                                        [mjRecordLink]="Record"
+                                        FieldName="CurrentOrganizationID"
+                                        EntityName="MJ_BizApps_Common: Organizations"
+                                        [HandleClick]="false"
+                                        (Navigate)="Navigate.emit($event)"
+                                        (click)="OnOrgClick($event)">
+                                    {{ Record.CurrentOrganizationName }}
+                                </button>
+                            } @else {
+                                <span class="biz-hero__stat-val">{{ Record.CurrentOrganizationName }}</span>
+                            }
+                        </div>
+                    </mj-row>
                 }
                 @if (Record.PrimaryEmail || Record.Email) {
-                    <div class="biz-hero__stat">
-                        <span class="biz-hero__stat-label">Email</span>
-                        <a class="biz-hero__stat-val is-link"
-                           [href]="'mailto:' + (Record.PrimaryEmail || Record.Email)">
-                            {{ Record.PrimaryEmail || Record.Email }}
-                        </a>
-                    </div>
+                    <mj-row class="biz-hero__stat" Density="sm" Tone="neutral">
+                        <div mjRowContent class="biz-hero__stat-content">
+                            <span class="biz-hero__stat-label">Email</span>
+                            <a class="biz-hero__stat-val is-link"
+                               [href]="'mailto:' + (Record.PrimaryEmail || Record.Email)">
+                                {{ Record.PrimaryEmail || Record.Email }}
+                            </a>
+                        </div>
+                    </mj-row>
                 }
                 @if (LocationLine) {
-                    <div class="biz-hero__stat">
-                        <span class="biz-hero__stat-label">Location</span>
-                        <span class="biz-hero__stat-val">{{ LocationLine }}</span>
-                    </div>
+                    <mj-row class="biz-hero__stat" Density="sm" Tone="neutral">
+                        <div mjRowContent class="biz-hero__stat-content">
+                            <span class="biz-hero__stat-label">Location</span>
+                            <span class="biz-hero__stat-val">{{ LocationLine }}</span>
+                        </div>
+                    </mj-row>
                 }
             </div>
         }
@@ -159,4 +176,4 @@
             </div>
         </div>
     }
-</div>
+</mj-card>
