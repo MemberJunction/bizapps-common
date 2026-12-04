@@ -9,7 +9,18 @@
 import { describe, expect, it } from 'vitest';
 
 import { StandingGrantDomains } from '../BaseActivityConsentSource.js';
-import { ConsentPolicyFromSettings, PreferTaggedCopy, PROP_IN_REPLY_TO, PROP_MESSAGE_CLASS, PROP_SENSITIVITY, ResolveConsent, type ConsentGrant, type StandingDomains } from '../consent.js';
+import {
+    ConsentPolicyFromSettings,
+    PreferTaggedCopy,
+    PROBED_ORDINARY,
+    PROBED_SENSITIVITY,
+    PROP_IN_REPLY_TO,
+    PROP_MESSAGE_CLASS,
+    PROP_SENSITIVITY,
+    ResolveConsent,
+    type ConsentGrant,
+    type StandingDomains,
+} from '../consent.js';
 import { ChooseWithdrawals } from '../consent-intake.js';
 import { ConsentEligible, ConsentStages, type ConsentQualificationContext } from '../consent-stages.js';
 import type { ConsentRecord } from '../consent-store.js';
@@ -215,11 +226,11 @@ describe('The Consent stage with a standing grant', () => {
         expect((await decide([e], e, 'Calendar')).Decision).toBe('Exclude');
     });
 
-    it('MJ 6.2.1: mail that came back with no extended properties is not captured, because its Private mark is unknown', async () => {
+    it('MJ 6.2.1: mail that came back with no extended properties is not captured, and not decided: its Private mark is unknown', async () => {
+        // Undecided, not excluded: the engine records a throw from the cascade as Failed, which holds the
+        // mail watermark so the next run reads the message again (an exclusion would pass it for good).
         const m = mail({ id: 'm1', from: BUYER, to: [BOX], props: null });
-        const verdict = await decide([m], m);
-        expect(verdict.Decision).toBe('Exclude');
-        expect(verdict.Reason).toMatch(/acme\.test.*could not be read/);
+        await expect(decide([m], m)).rejects.toThrow(/acme\.test.*could not be read.*left for the next run/);
     });
 
     it('MJ 6.2.1: the tag still captures such mail, and a meeting needs no extended properties', async () => {
@@ -289,6 +300,26 @@ describe('SkipTag: the owner said never to log this', () => {
     });
 });
 
+describe('PreferTaggedCopy, when neither copy carries a tag', () => {
+    // Two reads of one message (the window read and a re-read). When the tags tie, the copy whose
+    // Private mark is readable is the one that can be judged; keeping the unreadable one turns a
+    // probe that failed once into a wrong decision, whichever read came first.
+    const unread = mail({ id: 'm1', from: BUYER, to: [BOX], props: null });
+    const probed: NormalizedItem = { ...unread, Raw: { ...unread.Raw, [PROBED_SENSITIVITY]: 'Normal', [PROBED_ORDINARY]: 'Ordinary' } };
+
+    it.each([
+        ['the unreadable copy came first', unread, probed],
+        ['the readable copy came first', probed, unread],
+    ])('keeps the copy with a readable Private mark when %s', (_l, first, second) => {
+        expect(PreferTaggedCopy(first, second, TAG, SKIP)).toBe(probed);
+    });
+
+    it('a tag still outranks a readable mark', () => {
+        const tagged: NormalizedItem = { ...unread, Raw: { ...unread.Raw, categories: [TAG] } };
+        expect(PreferTaggedCopy(probed, tagged, TAG, SKIP)).toBe(tagged);
+    });
+});
+
 describe('ChooseWithdrawals with standing captures and a skip tag', () => {
     const record = (id: string, reason: string): ConsentRecord => ({
         ActivityID: `act-${id}`, ExternalID: `<${id}@x>`, ExternalThreadID: 'conv-1', Details: null, Reason: reason, ConsentedAt: new Date('2026-11-10T09:00:00Z'),
@@ -321,6 +352,22 @@ describe('ChooseWithdrawals with standing captures and a skip tag', () => {
     it('a tagged capture that now also carries the skip tag is withdrawn', () => {
         const seen = seenOf(mail({ id: 'm1', from: 'pat@other.test', to: [BOX], tags: [TAG, SKIP] }));
         expect(ids(ChooseWithdrawals([record('m1', `Tagged "${TAG}" by the mailbox owner`)], seen, TAG, { SkipTag: SKIP, Standing: new Map() }).Rows)).toEqual(['<m1@x>']);
+    });
+
+    /**
+     * MJ 6.2: the re-read copy came back without its Private mark (the probe failed, or a request was
+     * throttled). "Standing consent no longer holds" is then not known, and withdrawing purges content
+     * the owner's standing consent may still cover. Found in review of #506.
+     */
+    it('a tag removed from an owned-account item whose Private mark could not be read is kept, and counted unknown', () => {
+        const seen = seenOf(mail({ id: 'm1', from: BUYER, to: [BOX], props: null }));
+        expect(ChooseWithdrawals([record('m1', `Tagged "${TAG}" by the mailbox owner`)], seen, TAG, { SkipTag: SKIP, Standing: OWNED })).toEqual({ Rows: [], Unknown: 1 });
+    });
+
+    it('a tag removed from an owned-account item that IS marked Private is still withdrawn', () => {
+        const unread = mail({ id: 'm1', from: BUYER, to: [BOX], props: null });
+        const seen = seenOf({ ...unread, Raw: { ...unread.Raw, [PROBED_SENSITIVITY]: 'Sensitive', [PROBED_ORDINARY]: 'Ordinary' } });
+        expect(ids(ChooseWithdrawals([record('m1', `Tagged "${TAG}" by the mailbox owner`)], seen, TAG, { SkipTag: SKIP, Standing: OWNED }).Rows)).toEqual(['<m1@x>']);
     });
 
     it('removing the tag from an item on an owned-account domain does not withdraw it: standing consent still holds', () => {

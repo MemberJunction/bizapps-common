@@ -149,7 +149,46 @@ Confidential item is not captured by a standing grant. On mail the mark is an ex
 Graph provider that does not forward `$expand` returns none. "No properties" is not "not Private", so
 a standing grant on a message without the property list is refused (`StandingRefusal`). Calendar items
 carry `sensitivity` directly and are not affected. The effect on a host whose MJ lacks the `$expand`
-fix (MJ #6728): standing consent captures meetings, and mail is captured by tag only.
+fix (MJ #6728) was that standing consent captured meetings and mail only by tag.
+
+**Reading the mark without `$expand` (added 2026-11-30).** MJ 6.2's `GetMessages` drops `Expand` but
+ANDs `ContextData.Filter` into `$filter`. When mail comes back with no property list, the transport
+sends three more requests with the same scope (date bounds, or the lookup's filter): `SENSITIVE_MAIL_FILTER`
+(PidTagSensitivity present and not 0), then a positive control (`EXTENDED_PROPERTY_CONTROL_FILTER`, every
+message with a message class) that must return every message the read did. The control runs last
+because answers match on Graph's `id`, which changes when a message moves folder: a message moved or
+deleted before the control is missed by it and refused. It writes
+`@mj.probedSensitivity` (`Sensitive` / `Normal`) onto each payload; `IsSensitive` and `StandingRefusal`
+read it when the list is absent. The sensitivity answer is read by absence, so the control is what stops
+an answer emptied by a filter Graph did not evaluate as written from marking Private mail Normal. A
+failed or thrown request, a control that misses a message, or a FULL sensitivity page (cut at `$top`)
+leaves the mail unmarked, so it still fails closed, and the run reports why. A full READ page is not probed: the drain discards it, and
+in the capped fallback its mail stays unmarked. An MJ that forwards `$expand` returns the list and no
+probe is sent.
+
+**Bounces, receipts and automatic replies (added 2026-12-01).** Found in the live smoke test: a Private
+email to an owned-account address bounced, and the bounce (its own Message-ID, normal sensitivity,
+usually quoting the original) was captured by standing consent. `BlockReason` now blocks every
+`REPORT.*` class (bounce, delivery and read receipts, delay notices) when the class is expanded. On
+MJ 6.2 the class never arrives, so the probe asks a second question before the control:
+`ORDINARY_MAIL_FILTER` (class exactly `IPM.Note`), written as `@mj.probedOrdinaryMail`
+(`Ordinary` / `Other`). Standing consent takes only `Ordinary`. The question is asked positively
+because Exchange Online refuses `startswith` and `or` inside an extended-property filter (live: its
+error says only `and` and `eq` are allowed, although `ne` and `cast` were accepted in the same run), and an exact list of automatic classes would let an unlisted
+one through; read by presence, the answer fails closed by itself. Both answers are written together or
+not at all. Trade-offs, on 6.2 only: a TAGGED bounce is still captured (its class cannot be read to
+block it, and the tag is the owner's choice), and signed or encrypted mail (`IPM.Note.SMIME*`) is not
+captured by standing consent, only by tag.
+
+**Unreadable is undecided (added 2026-12-02, review of #506).** A standing-consent message whose mark
+could not be read is not excluded: the Consent stage throws `MarkUnreadableError`, the engine counts it
+Failed, and the mail watermark holds so the next run decides it. An exclusion would let the watermark
+pass it, and one throttled request would lose that mail for good. Meetings keep the plain refusal: the
+calendar re-reads its whole window every run. Withdrawal treats the same case as unknown and keeps the
+capture; of two reads of one message, the one with a readable mark wins a tie on tags. The probe runs
+only when the engine asks (`ReadPrivateMarks`, set when standing consent is configured), never for the
+late-tag sweep (a tag does not depend on the mark), and an open window is closed at the newest message
+read, so mail arriving between requests cannot fill a probe page.
 
 **The skip tag.** `SkipTag` is the owner's "never log this". It blocks an item in the `ConsentBlock`
 stage whatever else would capture it, so a skip-tagged item can neither be captured nor prove a reply.
@@ -178,7 +217,7 @@ a second writer to a JSON column the engine already writes. (b) Widening `BaseAc
 so an extension can include items: it breaks "never veto" and shows the extension mail that has not
 qualified.
 
-**Not built here.** Reading the Private mark of mail on a host without the `$expand` fix; back-fill
+**Not built here.** Back-fill
 when an account gains an owner later; a timeout on a source. A source is asked once per surface, so
 twice per connection per run.
 

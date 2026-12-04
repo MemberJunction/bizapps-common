@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { LogError, type EntityInfo } from '@memberjunction/core';
 import type { MJUserViewEntityExtended } from '@memberjunction/core-entities';
@@ -10,7 +10,7 @@ import { StatTileComponent } from '../components/stat-tile/stat-tile.component';
 import { COMMON_ENTITIES } from '../data/entity-names';
 import { LoadDirectoryDashboardSummary } from '../data/directory-queries';
 import { BuildDirectoryHeadline } from '../data/directory-stats';
-import { LoadLatestPeopleView, LoadLatestRelationshipsView } from '../data/directory-views';
+import { LoadLatestDirectoryViews } from '../data/directory-views';
 import type {
     DirectoryAttentionItem,
     DirectoryBarRow,
@@ -33,7 +33,7 @@ import { OpenCommonRecord, OpenNewCommonRecord } from '../open-record';
  */
 @Component({
     selector: 'bizapps-common-dashboard-page',
-    standalone: true,
+    standalone: true, changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [CommonModule, MJAlertComponent, MJButtonDirective, MJEmptyStateComponent, EntityViewerModule, StatRowComponent, StatTileComponent],
     template: `
         <div class="mjc-dash">
@@ -570,7 +570,7 @@ export class CommonDashboardPageComponent implements OnInit, OnDestroy {
     public async ngOnInit(): Promise<void> {
         void this.loadSummary();
         try {
-            const [peopleView, relView] = await Promise.all([LoadLatestPeopleView(), LoadLatestRelationshipsView()]);
+            const { people: peopleView, relationships: relView } = await LoadLatestDirectoryViews();
             this.PersonEntity = peopleView.entity;
             this.LatestPeopleView = peopleView.view;
             this.RelationshipEntity = relView.entity;
