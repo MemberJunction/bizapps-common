@@ -46,6 +46,10 @@ const CALPROVIDER = 'src/providers/MSGraphCalendarSyncProvider.ts';
 const MAPPER = 'src/providers/GraphMessageMapper.ts';
 const CAPTURE = 'src/content-capture.ts';
 const BASE = 'src/BaseActivitySyncProvider.ts';
+// The Private-mark probe on MJ 6.2 (#506): its fail-closed guards are the feature, so each one is pinned.
+const CONSENT = 'src/consent.ts';
+const CSTAGES = 'src/consent-stages.ts';
+const INTAKE = 'src/consent-intake.ts';
 
 const PRODUCT = [
     /**
@@ -798,6 +802,66 @@ const PRODUCT = [
         expect: ['clamps a partial watermark to ReadThrough when a message carries a future sentDateTime'],
         from: '                  ? raw.ReadThrough.getTime() <= computedWatermark.getTime()',
         to: '                  ? raw.ReadThrough.getTime() >= computedWatermark.getTime()',
+    },
+    /**
+     * THE PRIVATE-MARK PROBE (#506). Both answers are read by absence or presence of a Graph id, so
+     * each guard below is what stops a probe that went wrong from reading as "not Private" or "a
+     * person's mail". Without the control check, a Private message that moved folder mid-probe is Normal.
+     */
+    {
+        id: 'M-PM1',
+        file: TRANSPORT,
+        expect: ['a Private message that moves folder between the two follow-up queries is never marked Normal'],
+        from: '        if (missed > 0) {',
+        to: '        if (missed > 0 && false) {',
+    },
+    /** A sensitivity page cut at $top proves nothing by absence. */
+    {
+        id: 'M-PM2',
+        file: TRANSPORT,
+        expect: ['a full sensitivity page is not a complete answer, even when every other answer is whole'],
+        from: '        if (sensitive.Full) return refused(',
+        to: '        if (false) return refused(',
+    },
+    /** The bounce leak found live: standing consent must refuse mail Graph did not name ordinary. */
+    {
+        id: 'M-PM3',
+        file: CONSENT,
+        expect: ['StandingRefusal refuses mail the probe did not name ordinary email'],
+        from: "    if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties']) && probedOrdinary(raw) === 'Other') {",
+        to: "    if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties']) && probedOrdinary(raw) === 'Never') {",
+    },
+    /** Both answers or neither: a payload carrying only the sensitivity answer has an unknown class. */
+    {
+        id: 'M-PM4',
+        file: CONSENT,
+        expect: ['StandingRefusal accepts a probed mark as a readable Private mark'],
+        from: '        if (probedSensitivity(raw) === null || probedOrdinary(raw) === null) {',
+        to: '        if (probedSensitivity(raw) === null) {',
+    },
+    /** With the class expanded, every REPORT.* class is blocked whoever consented. */
+    {
+        id: 'M-PM5',
+        file: CONSENT,
+        expect: ['BlockReason blocks a non-delivery report (bounce)'],
+        from: "    if (c.startsWith('report.')) return 'an automatic delivery or read report';",
+        to: "    if (c.startsWith('report.ndr')) return 'an automatic delivery or read report';",
+    },
+    /** An unreadable mark is undecided: excluding it let the watermark pass owned-account mail for good. */
+    {
+        id: 'M-PM6',
+        file: CSTAGES,
+        expect: ['the watermark holds so the next run retries'],
+        from: '            if (unreadable) throw new MarkUnreadableError(',
+        to: '            if (unreadable && false) throw new MarkUnreadableError(',
+    },
+    /** Withdrawal must keep a capture whose standing consent could not be judged, not purge it. */
+    {
+        id: 'M-PM7',
+        file: INTAKE,
+        expect: ['a tag removed from an owned-account item whose Private mark could not be read is kept, and counted unknown'],
+        from: "        if (MarkUnreadable(item.Raw, kind) !== null) return 'Unknown';",
+        to: "        if (MarkUnreadable(item.Raw, kind) !== null && false) return 'Unknown';",
     },
 ];
 
