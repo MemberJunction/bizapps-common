@@ -1,8 +1,16 @@
 import { ChangeDetectionStrategy, Component, Input, ViewEncapsulation } from '@angular/core';
+import {
+    MJBadgeComponent,
+    MJBadgeIconDirective,
+    MJIconComponent,
+    MJSurfaceComponent,
+} from '@memberjunction/ui-primitives-core/angular';
 
 /**
  * `bizapps-stat-row` — the row a set of {@link StatTileComponent}s sits in, plus the one place their
- * failures are reported.
+ * failures are reported. Composes `@memberjunction/ui-primitives-core/angular` (`<mj-surface>`,
+ * `<mj-badge>`, `<mj-icon>`) while preserving the responsive stat-tile grid and muted partial-data
+ * error line.
  *
  * WHY THE ERROR LINE LIVES HERE RATHER THAN ON EACH TILE. Dashboard tiles are counted concurrently
  * and fail independently, so the honest report is per-row, not per-tile: each failed tile already
@@ -23,26 +31,55 @@ import { ChangeDetectionStrategy, Component, Input, ViewEncapsulation } from '@a
 @Component({
     selector: 'bizapps-stat-row',
     standalone: true,
+    imports: [MJSurfaceComponent, MJBadgeComponent, MJBadgeIconDirective, MJIconComponent],
     encapsulation: ViewEncapsulation.None,
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
-        <div class="bizapps-stat-row">
-            <ng-content />
-        </div>
-        @if (Error) {
-            <p class="bizapps-stat-row__error" role="status">{{ Error }}</p>
-        }
+        <mj-surface
+            [class.bizapps-stat-row-surface]="true"
+            Level="sunken"
+            Padding="none"
+            Radius="none">
+            <div class="bizapps-stat-row">
+                <ng-content />
+            </div>
+            @if (Error) {
+                <div class="bizapps-stat-row__error" role="status">
+                    <mj-badge Tone="warning" Variant="subtle" Size="xs" [Pill]="true">
+                        <mj-icon mjBadgeIcon Name="alert-triangle" Size="xs" Tone="warning" [Decorative]="true" />
+                        <span>Partial data</span>
+                    </mj-badge>
+                    <span class="bizapps-stat-row__error-text">{{ Error }}</span>
+                </div>
+            }
+        </mj-surface>
     `,
     styles: [
         `
+            .bizapps-stat-row-surface.mj-surface {
+                display: flex;
+                flex-direction: column;
+                gap: var(--mj-space-2);
+                padding: 0;
+                background: transparent;
+                border: none;
+                box-shadow: var(--mj-shadow-none);
+            }
             .bizapps-stat-row {
                 display: grid;
                 grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
                 gap: var(--mj-space-4);
             }
             .bizapps-stat-row__error {
-                margin: var(--mj-space-2) 0 0;
+                display: flex;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: var(--mj-space-2);
+                margin: 0;
                 font-size: var(--mj-text-xs);
+                color: var(--mj-text-muted);
+            }
+            .bizapps-stat-row__error-text {
                 color: var(--mj-text-muted);
             }
         `,

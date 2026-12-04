@@ -112,8 +112,13 @@ jobs:
           echo "Building against MJ core $TAG"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
+      # PRs into next (and next itself) install against MJ next via ci-install so newly introduced
+      # MJ next peer/dev dependencies resolve without modifying pnpm-lock.yaml; release and lts/*
+      # builds install the committed lockfile with --frozen-lockfile --ignore-scripts.
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        uses: ./.github/actions/ci-install
+        with:
+          published-install: pnpm install --frozen-lockfile --ignore-scripts
 
       # The self-test runs FIRST and against its own throwaway fixture database, so it needs none of
       # the build below. A gate nobody has watched fail is indistinguishable from one that returns
