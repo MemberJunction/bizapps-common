@@ -16,10 +16,10 @@ PostgreSQL set lives under `migrations-pg/`. A single environment variable selec
 export DB_PLATFORM=postgresql
 # DB_HOST/DB_PORT(5432)/DB_DATABASE/DB_USERNAME/DB_PASSWORD + CODEGEN_DB_* as usual
 
-# 2. three-stage install (same shape as MemberJunction core on PG)
-npm run mj:migrate            # DDL — runs migrations-pg/ automatically (folder auto-swap)
-npm run mj:codegen            # regenerates CRUD functions, views, triggers as native PG
-npx mj sync push --dir ./metadata   # seeds reference data (AddressTypes, etc.)
+# 2. install: runs migrations-pg/ automatically (folder auto-swap). On an empty database it runs
+#    only the newest B baseline, which carries the CodeGen objects and seed data, so no
+#    `mj codegen` or `mj sync push` is needed.
+npm run mj:migrate
 
 # 3. build + start
 npm run build
@@ -99,6 +99,26 @@ cannot produce).
 plus two narrow one-offs — the `fnOrganizationParentID_GetRootID` inline table-valued function and
 the `Person.DisplayName` `PERSISTED` computed column — which have no analogue in any other migration.)
 
+### Fresh installs start from the baseline
+
+`migrations-pg/B<stamp>__…__Baseline.pg.sql` covers every migration stamped at or before it. On an
+empty database Skyway (`mj migrate` and `mj app install` alike) runs only the newest `B` file and
+skips every `V` file stamped at or before it. A database with migration history never runs a `B`
+file and keeps applying `V` files in order.
+
+The baseline is complete on its own: its views, CRUD functions, triggers and grants are CodeGen's
+native PostgreSQL output, so a fresh install needs no `mj codegen`, and a later CodeGen run changes
+nothing in this schema.
+
+- **A new PostgreSQL file must be stamped after the newest baseline.** A fresh install skips a `V`
+  file stamped at or before it. `changes.yml` checks a new migration's stamp against `migrations/`
+  only, so a migration stamped before the baseline but merged after it passes CI and is missing from
+  every fresh PostgreSQL install.
+- **Check a baseline with a second CodeGen run.** Build a database from the baseline alone, snapshot
+  every function, view, trigger and the app's `Entity`/`EntityField` rows, run
+  `mj codegen --skipfiles --no-ai --no-app-packages`, and snapshot again. The two snapshots must be
+  identical.
+
 ---
 
 ## Schema name casing — lowercase on PostgreSQL (expands on Patch #9)
@@ -136,7 +156,10 @@ MJ_BizApps_Common: Organization Types____mj_bizappscommon → missing create rou
 So every `__mj_bizappscommon` reference in `migrations-pg/*.pg.sql` is lowercase — `CREATE SCHEMA` /
 `SET search_path`, schema-qualified object refs, `v_target_schema` PL/pgSQL constants, and the
 `SchemaName` values seeded into `SchemaInfo` / `Entity` rows — so the physical schema and the metadata
-agree. The core `__mj` schema never had this problem because it is already all-lowercase. The SQL
+agree. The app's `SchemaInfo` row also carries `CanonicalSchemaName = '__mj_BizAppsCommon'`: MJ takes
+the prefix of entity class names and GraphQL type names from it, so they match the published packages
+(`mjBizAppsCommonPerson`, not `mjbizappscommonPerson`). Without it, every GraphQL operation on this
+app's entities fails validation. The core `__mj` schema never had this problem because it is already all-lowercase. The SQL
 Server migrations (`migrations/`) are unaffected (they use `${flyway:defaultSchema}` and SS is
 case-insensitive). A companion MemberJunction-core CodeGen fix makes its new-entity-detection schema
 comparison case-insensitive so the split can't recur even if the two ever diverge.
@@ -192,13 +215,26 @@ BizApps Common declares `@memberjunction/*` at **`^6.2.1`**, the MJ 6.2 LTS line
 - **`mj app install` (the OpenApp installer) is platform-aware from MJ 6.1.6.** On PostgreSQL,
   `@memberjunction/open-app-engine` downloads `<migrations.directory>-pg` (`migrations-pg`) from the
   release, falling back to `migrations` only when that folder is empty, runs it with Skyway's
-  PostgreSQL provider, and uses `<teardownDirectory>-pg` on remove. Checked on 6.1.6 against
-  PostgreSQL 17 with a fresh MJ core: `DownloadMigrations` fetched v5.55.0's 20 `migrations-pg`
-  files, and `RunAppMigrations` with `Platform: 'postgresql'` applied them through the PostgreSQL
-  provider. It stopped where `mj migrate` stops, at `V202610151046__v5.54.x__Address_DisplayName.pg.sql`
-  (`column "DisplayName" does not exist`). That failure is in this repo's PostgreSQL migrations, not
-  the installer: the file creates `IX_Address_DisplayName` before it adds the column, and a fresh
-  PostgreSQL install from either path stops there until that is fixed.
+  PostgreSQL provider, and uses `<teardownDirectory>-pg` on remove. Its migration runner selects the
+  highest `B` file on an empty database, the same as `mj migrate`.
+- **A fresh install takes 15 to 25 minutes.** Most of it is MJ core's
+  `spUpdateExistingEntityFieldsFromSchema`, which the baseline calls after each replayed step; on
+  MJ 6.3 core the slowest calls take one to two minutes each.
+- **`mj migrate --schema __mj_BizAppsCommon` keeps its history table in a separate mixed-case schema**
+  (`"__mj_BizAppsCommon"`, MJ 6.3.0-edge.1). The refresh after the migrations then adds an empty
+  `SchemaInfo` row for that schema. No entity uses it. `mj app install` canonicalizes the name and
+  keeps the history table in `__mj_bizappscommon`.
+- **Do not push `metadata/schema-info` to a PostgreSQL database.** It declares the SQL Server name,
+  `__mj_BizAppsCommon`. After `mj migrate` the push fails on `IX_SchemaInfo` (the empty row above has
+  that name). Where it succeeds, it renames the app's row, and class and GraphQL type names fall back
+  to lowercase. `mj app install` pushes no metadata.
+- **A PostgreSQL database that has migration history before the baseline cannot move past v5.54.**
+  The released `V202610151046__v5.54.x__Address_DisplayName.pg.sql` creates `IX_Address_DisplayName`
+  before it adds the column, and released files are immutable. Build such a database again from the
+  baseline.
+- **`mj codegen` on PostgreSQL reports a `MANAGE_METADATA` failure** (`Error seeding legacy hierarchy
+  configuration: column "ROUTINE_SCHEMA" does not exist`, MJ 6.3.0-edge.1 to edge.3). That step only
+  seeds `Hierarchy.IsHierarchy` on legacy self-referencing keys; the rest of the run completes.
 - **A *fresh* MemberJunction-core install on PostgreSQL is a separate, MJ-core concern.** BizApps Common
   installs *into* an existing MJ instance and runs only its own `migrations-pg`, which are
   platform-independent of the core baselines. The MJ-core PostgreSQL baseline regeneration (so a brand-new
