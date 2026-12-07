@@ -289,6 +289,14 @@ is genuinely provider-specific.
   - A **calendar** source must never advance on `max(StartedAt)` — a meeting's start is routinely
     in the future, so one December event pins the watermark to December and the calendar silently
     stops ingesting, permanently and with no error. Calendar sources advance on ingest time.
+    Meetings older than the rolling window are read by an opt-in backfill (`Settings.CalendarBackfill`,
+    #518) with its own progress mark; it never reads the calendar watermark as an event time.
+    The backfill is one pass, like a meeting that has aged out of the rolling window: a meeting it
+    passed is not read again, so a tag added or removed on it later is not seen, and a meeting it
+    refused stays refused. Changing `From` restarts it (meetings already written count as duplicates).
+    So once the backfill has passed a meeting, untagging or skip-tagging it does not withdraw it: calendar
+    withdrawal checks only the meetings the run read, by their stable ids. The backfill is Tagged only:
+    KnownContact never reads the Private mark, so there it would capture years of Private meetings.
   - **Never advance past a failure.** A *discarded* item has been seen to a conclusion and the
     watermark may pass it; a *failed* one has not, and because most sources have no date filter,
     anything the watermark passes can never be re-fetched. Losing it is permanent.
@@ -501,8 +509,10 @@ allowed, and the fixture provider is how the engine is exercised until the polic
 1. **Body storage for INCLUDED activities.** `ActivitySyncConnectionSettings.StoreBody`:
    `'None' | 'Snippet' | 'Full'`, default `'Snippet'`. The writer persists `Activity.Description`
    through `BodyForStorage`; `Full` is a per-connection opt-in. Independent of `SkippedContentPolicy`.
-2. **`Activity.Visibility` for synced mail.** The writer sets `Visibility = 'Private'` explicitly.
-   Column default `Internal` stays for manually logged rows.
+2. **`Activity.Visibility` for synced mail.** The writer sets the connection's `Settings.Visibility`
+   (`'Private' | 'Internal'`, default `'Private'`; any other value stops the run before the mailbox is
+   read; added for #518). Withdrawn rows are always `Private`. Column default `Internal` stays for
+   manually logged rows.
 3. **Composes with #46 / #47 — CLOSED for this design (Amith, 2026-08-30). Not a gate.**
    #47 records that `MJ_BizApps_Common: People` grants the `UI` role `CanRead = 1` — CodeGen's
    default, not a choice made for People — so on a host whose middleware grants `UI` to every

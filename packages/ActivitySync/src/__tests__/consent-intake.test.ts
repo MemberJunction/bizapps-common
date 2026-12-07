@@ -19,7 +19,7 @@ const BOX = 'rep@internal.test';
 const CONN1 = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const CONN2 = '3f2504e0-4f89-41d3-9a0c-0305e82c3302';
 const NOW = new Date('2026-11-17T12:00:00Z');
-const policy: ConsentPolicy & { Tag: string } = { Mode: 'Tagged', Tag: TAG, SweptThrough: null, WithdrawWindowDays: 30, SkipTag: null, Sources: [] };
+const policy: ConsentPolicy & { Tag: string } = { Mode: 'Tagged', Tag: TAG, SweptThrough: null, WithdrawWindowDays: 30, SkipTag: null, Sources: [], StandingIgnoresSensitivity: false };
 const query: ActivitySourceQuery = { Mailbox: BOX, Since: null, Limit: 50 };
 const daysAgo = (n: number): Date => new Date(NOW.getTime() - n * 86_400_000);
 
@@ -163,6 +163,38 @@ describe('Withdraw', () => {
         await intake.Withdraw(mail, query, [], policy, CONN1, true, store);
         const asked = mail.Calls.flatMap((c) => (c.Lookup?.Kind === 'MessageIds' ? c.Lookup.MessageIds : []));
         expect(asked).toEqual(['<m1@x>']);
+    });
+
+    // #518 review, then PR #519 review #5: a calendar backfill consents many old meetings in one run. The
+    // calendar is not re-read per candidate, so a meeting this run did not read cannot be judged; loading
+    // those filled the cap ahead of current meetings, loaded thousands of rows every hour for a month, and
+    // reported each unread tagged one as missing. Only the meetings this run read are asked for.
+    it('the calendar checks only the meetings this run read, so a backfill cannot crowd them out', async () => {
+        // lts/6.2 has no limits registry (#472), so the cap is MAX_WITHDRAW_CHECKS; what this pins is that
+        // unread meetings are never loaded, which is what kept them out of the cap on next.
+        const store = new MemoryStore([
+            consent('ical-current', TAGGED, { type: 'Meeting', at: daysAgo(3) }),
+            consent('ical-2022-a', TAGGED, { type: 'Meeting', at: daysAgo(1) }),
+            consent('ical-2022-b', TAGGED, { type: 'Meeting', at: daysAgo(1) }),
+        ]);
+        const present = [toItem({ id: 'ical-current', iCalUId: 'ical-current', categories: [] })];
+        const res = await intake.Withdraw(new Mailbox('Calendar', []), query, present, policy, CONN1, true, store);
+        expect(res.Withdrawn).toBe(1);
+        expect(res.Unknown, 'a backfilled meeting is not "missing from the mailbox"').toBe(0);
+        expect(res.Issues.join(' ')).not.toContain('consented items in the window');
+    });
+
+    it('the calendar matches what it read by the stable meeting id, not by the Graph event id', async () => {
+        const store = new MemoryStore([consent('ical-1', TAGGED, { type: 'Meeting' })]);
+        const present = [toItem({ id: 'AAMkAGraphEventId', iCalUId: 'ical-1', categories: [] })];
+        const res = await intake.Withdraw(new Mailbox('Calendar', []), query, present, policy, CONN1, true, store);
+        expect(res.Withdrawn).toBe(1);
+    });
+
+    it('a calendar run that read nothing asks the store for nothing', async () => {
+        const store = new MemoryStore([consent('ical-1', TAGGED, { type: 'Meeting' })]);
+        const res = await intake.Withdraw(new Mailbox('Calendar', []), query, [], policy, CONN1, true, store);
+        expect(res).toEqual({ Withdrawn: 0, Unknown: 0, Issues: [], Revoked: [] });
     });
 
     it('F4: an item consented recently is re-checked whatever the date of the message itself', async () => {
@@ -330,7 +362,7 @@ describe('Gather', () => {
 
     it('F2b: the stored sweep position never moves backwards', () => {
         const stored = JSON.stringify({ Consent: { Mode: 'Tagged', SweptThrough: '2026-11-10T00:00:00.000Z' } });
-        expect(JSON.parse(MergeConsentSweptThrough(stored, new Date('2026-11-01T00:00:00Z'))).Consent.SweptThrough).toBe('2026-11-10T00:00:00.000Z');
+        expect(JSON.parse(MergeConsentSweptThrough(stored, new Date('2026-11-01T00:00:00Z'))!).Consent.SweptThrough).toBe('2026-11-10T00:00:00.000Z');
     });
 
     it('F12: a late tag on a thread root brings in the replies already behind the watermark', async () => {
