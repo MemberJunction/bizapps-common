@@ -115,8 +115,28 @@ export function SurfaceWatermark(
 }
 
 /** Merge the calendar watermark into Settings without dropping other keys. */
-export function MergeCalendarWatermark(settings: string | null | undefined, at: Date): string {
-    const bag = ParseConnectionSettings(settings);
+/**
+ * Settings parsed for a WRITE: the object to merge a position into, or null when the stored text is not
+ * a JSON object. {@link ParseConnectionSettings} reads anything else as `{}`, which is safe for reading a
+ * position (the run re-reads and dedupe absorbs it) and destructive for writing one: the save would
+ * replace an operator's whole column with `{}` and one key, consent block included. Empty Settings
+ * hold nothing to lose, so they merge into `{}`.
+ */
+export function ConnectionSettingsForWrite(settings: string | null | undefined): Record<string, unknown> | null {
+    if (!settings) return {};
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(settings);
+    } catch (e) {
+        if (e instanceof SyntaxError) return null;
+        throw e;
+    }
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+}
+
+export function MergeCalendarWatermark(settings: string | null | undefined, at: Date): string | null {
+    const bag = ConnectionSettingsForWrite(settings);
+    if (bag === null) return null;
     bag[CALENDAR_WATERMARK_SETTING] = at.toISOString();
     return JSON.stringify(bag);
 }
@@ -147,7 +167,24 @@ export type CalendarBackfillResult = { Backfill: CalendarBackfill | null; Error?
  * FAILS CLOSED, like the consent block: a block that is present and unreadable is an error, and the
  * engine refuses the calendar run on it rather than running without the backfill someone asked for.
  */
-export function CalendarBackfillFromSettings(settings: string | null | undefined): CalendarBackfillResult {
+/**
+ * A date an operator typed, read strictly: `YYYY-MM-DD` (midnight UTC) or an ISO timestamp WITH a zone
+ * (`Z` or `±hh:mm`). `new Date()` alone reads `"2022-02-31"` as 3 March, `"1"` as 2001 and a zoneless
+ * time in the host's zone, so a typo would move a backfill silently. Null when the text is not one.
+ */
+function strictIsoDate(text: string): Date | null {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2}))?$/.exec(text);
+    if (!m) return null;
+    const [, y, mo, d, h, mi] = m;
+    const day = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+    if (day.getUTCFullYear() !== Number(y) || day.getUTCMonth() !== Number(mo) - 1 || day.getUTCDate() !== Number(d)) return null;
+    if (h === undefined) return day;
+    const at = new Date(text);
+    return Number(h) > 23 || Number(mi) > 59 || Number.isNaN(at.getTime()) ? null : at;
+}
+
+/** `now`: when the run started, so a From in the future is refused rather than silently doing nothing. */
+export function CalendarBackfillFromSettings(settings: string | null | undefined, now: Date): CalendarBackfillResult {
     const text = (settings ?? '').trim();
     if (!text) return { Backfill: null };
     let bag: unknown;
@@ -157,15 +194,21 @@ export function CalendarBackfillFromSettings(settings: string | null | undefined
         if (!(e instanceof SyntaxError)) throw e;
         return { Error: `ActivitySyncConnection.Settings is not JSON (${e.message}), so ${CALENDAR_BACKFILL_SETTING} cannot be read.` };
     }
-    const block = bag !== null && typeof bag === 'object' && !Array.isArray(bag) ? (bag as Record<string, unknown>)[CALENDAR_BACKFILL_SETTING] : undefined;
+    if (bag === null || typeof bag !== 'object' || Array.isArray(bag)) {
+        return { Error: `ActivitySyncConnection.Settings must be a JSON object, so ${CALENDAR_BACKFILL_SETTING} cannot be read.` };
+    }
+    const block = (bag as Record<string, unknown>)[CALENDAR_BACKFILL_SETTING];
     if (block === undefined) return { Backfill: null };
     if (block === null || typeof block !== 'object' || Array.isArray(block)) {
         return { Error: `Settings.${CALENDAR_BACKFILL_SETTING} must be an object like {"From":"2022-01-01"}.` };
     }
     const fields = block as Record<string, unknown>;
-    const from = typeof fields['From'] === 'string' ? asDate(fields['From']) : null;
+    const from = typeof fields['From'] === 'string' ? strictIsoDate(fields['From'].trim()) : null;
     if (!from) {
         return { Error: `Settings.${CALENDAR_BACKFILL_SETTING}.From is ${JSON.stringify(fields['From'])}; it must be a date such as "2022-01-01".` };
+    }
+    if (from.getTime() > now.getTime()) {
+        return { Error: `Settings.${CALENDAR_BACKFILL_SETTING}.From is ${JSON.stringify(fields['From'])}, in the future; a backfill reads the past.` };
     }
     const progress = backfillProgress(fields['Progress']);
     if (progress === 'Unreadable') {
@@ -197,8 +240,9 @@ export function CalendarBackfillStart(backfill: CalendarBackfill): Date {
  * NOTHING IS WRITTEN WHEN THE BLOCK IS GONE (an operator removed it while the run read): a block holding
  * only `Progress` has no `From`, and every later calendar run would refuse it as a bad setting.
  */
-export function MergeCalendarBackfillProgress(settings: string | null | undefined, from: Date, through: Date): string {
-    const bag = ParseConnectionSettings(settings);
+export function MergeCalendarBackfillProgress(settings: string | null | undefined, from: Date, through: Date): string | null {
+    const bag = ConnectionSettingsForWrite(settings);
+    if (bag === null) return null;
     const raw = bag[CALENDAR_BACKFILL_SETTING];
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return JSON.stringify(bag);
     const block: Record<string, unknown> = { ...(raw as Record<string, unknown>) };

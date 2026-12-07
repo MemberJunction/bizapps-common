@@ -200,9 +200,11 @@ standing grant is then not refused for a Personal/Private/Confidential mark, and
 and tag grants. Reply and ancestor continuation still yields to a Private mark: the decision was about
 the accounts' domains, not about every message that answers one. On MJ 6.2 the probe keeps the ORDINARY
 query (the only bounce/receipt guard there, still required: mail without that answer stays undecided)
-and skips the sensitivity and control queries, so one request per window instead of three. With the
-opt-in, marking an item Private after capture no longer withdraws it, and a Private item whose tag is
-removed stays captured while a source still covers it; the skip tag is how the owner takes one back.
+and the control, and skips only the sensitivity query, so two requests per window instead of three.
+#518 asked for ORDINARY alone; the PR #519 review showed that ORDINARY is read by presence, so without
+the control a message that moved folder after the read is marked `Other` and excluded for good. With
+the opt-in, a Private item whose tag is removed stays captured while a source still covers it (marking
+a captured item Private never withdrew it, opt-in or not); the skip tag is how the owner takes one back.
 `StandingRefusal` and `MarkUnreadable` take the rule as a required argument, so no caller applies the
 sensitivity rule without choosing which one.
 

@@ -1027,7 +1027,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
             arrivesBeforeProbe?: ReturnType<typeof msg>[];
             /** Graph's order is undefined: the sensitivity query returns the late arrivals ahead of the mail read. */
             arrivalsFirstInSensitivity?: boolean;
-            /** Right after the Nth follow-up request (control or sensitivity), every message moves folder (new Graph id) or is deleted. */
+            /** Right after the Nth follow-up request (control, sensitivity or ordinary), every message moves folder (new Graph id) or is deleted. N = 0: right after the mail read itself. */
             afterFollowUp?: { N: number; Then: 'moves' | 'deleted' };
         } = {},
     ) {
@@ -1075,6 +1075,9 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
                     })
                     .slice(0, params.NumMessages)
                     .map(({ __sensitivity: _s, __class: _c, __exact: _e, ...graph }) => graph);
+                if (!probing && !controlling && !classifying && opts.afterFollowUp?.N === 0) {
+                    messages = opts.afterFollowUp.Then === 'deleted' ? [] : messages.map((m) => ({ ...m, id: `${m.id}-moved` }));
+                }
                 if ((probing || controlling || classifying) && ++followUps === opts.afterFollowUp?.N) {
                     messages = opts.afterFollowUp.Then === 'deleted' ? [] : messages.map((m) => ({ ...m, id: `${m.id}-moved` }));
                 }
@@ -1335,11 +1338,12 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
     describe('when standing consent ignores the Private mark', () => {
         const ORDINARY_ONLY: ActivitySourceQuery = { ...MARKS, StandingIgnoresSensitivity: true };
 
-        it('sends only the read and the ORDINARY query, and writes only the ordinary answer', async () => {
+        it('sends the read, the ORDINARY query and the control, and writes only the ordinary answer', async () => {
             const { reader, calls } = mj62Mailbox([msg('plain', 3), msg('private', 4, 2), msg('bounce', 5, 0, 'REPORT.IPM.Note.NDR')]);
             const batch = await transport(reader).Fetch({ ...ORDINARY_ONLY, Since: SINCE, Limit: 50 });
 
-            expect(calls.map((c) => c.Filter)).toEqual([undefined, ORDINARY_MAIL_FILTER]);
+            // No sensitivity query: the mark is not needed. The control still runs, last (PR #519 review #6).
+            expect(calls.map((c) => c.Filter)).toEqual([undefined, ORDINARY_MAIL_FILTER, EXTENDED_PROPERTY_CONTROL_FILTER]);
             expect(kinds(batch.Payloads)).toEqual({ plain: 'Ordinary', private: 'Ordinary', bounce: 'Other' });
             expect(marks(batch.Payloads)).toEqual({ plain: undefined, private: undefined, bounce: undefined });
             expect(batch.Issues).toEqual([]);
@@ -1354,6 +1358,27 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
             expect(StandingRefusal(byId.get('bounce')!, 'Message', true)).toMatch(/not an ordinary email/);
             // The same payload judged WITHOUT the opt-in is unreadable: no sensitivity answer was asked for.
             expect(MarkUnreadable(byId.get('private')!, 'Message', false)).toMatch(/could not be read/);
+        });
+
+        // PR #519 review #6: ORDINARY is read by presence, so a message missing from its answer reads as
+        // "not ordinary" and is excluded for good, the watermark passing it. A customer email that moved
+        // folder after the read (its Graph id changed) is missing for that reason only. The control misses
+        // it too, so it stays undecided and the next run reads it again.
+        it('a message that moved folder after the read stays undecided, not excluded as automatic mail', async () => {
+            const { reader } = mj62Mailbox([msg('customer', 4)], { afterFollowUp: { N: 0, Then: 'moves' } });
+            const batch = await transport(reader).Fetch({ ...ORDINARY_ONLY, Since: SINCE, Limit: 50 });
+
+            expect(kinds(batch.Payloads)).toEqual({ customer: undefined });
+            expect(MarkUnreadable(batch.Payloads[0], 'Message', true)).toMatch(/could not be read/);
+            expect(batch.Issues.join(' ')).toMatch(/control query did not return 1/);
+        });
+
+        it('extended-property filters that Graph silently matched to nothing leave the mail undecided', async () => {
+            const { reader } = mj62Mailbox([msg('customer', 4)], { control: 'silent-empty' });
+            const batch = await transport(reader).Fetch({ ...ORDINARY_ONLY, Since: SINCE, Limit: 50 });
+
+            expect(kinds(batch.Payloads)).toEqual({ customer: undefined });
+            expect(batch.Issues.join(' ')).toMatch(/Could not read the message class of 1 message/);
         });
 
         it('when the ORDINARY query fails, nothing is marked and the mail stays undecided', async () => {

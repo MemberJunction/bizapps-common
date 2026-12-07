@@ -457,8 +457,8 @@ const PRODUCT = [
         id: 'M-CAL7',
         file: CALENDAR,
         expect: ['flags a read that cannot page past an instant, which may have left events behind'],
-        from: "                return { Payloads: payloads, Stop: 'Stuck', Cursor: cursor };",
-        to: "                return { Payloads: payloads, Stop: 'Done', Cursor: cursor };",
+        from: "                return { Payloads: payloads, Stop: 'Stuck', Cursor: cursor, Pages: page + 1 };",
+        to: "                return { Payloads: payloads, Stop: 'Done', Cursor: cursor, Pages: page + 1 };",
     },
     {
         id: 'M-CAL9',
@@ -820,8 +820,8 @@ const PRODUCT = [
         id: 'M-PM2',
         file: TRANSPORT,
         expect: ['a full sensitivity page is not a complete answer, even when every other answer is whole'],
-        from: '        if (sensitive.Full) return refused(',
-        to: '        if (false) return refused(',
+        from: '            if (answer.Full) return refused(',
+        to: '            if (false) return refused(',
     },
     /** The bounce leak found live: standing consent must refuse mail Graph did not name ordinary. */
     {
@@ -886,9 +886,9 @@ const PRODUCT = [
     {
         id: 'M-SI3',
         file: TRANSPORT,
-        expect: ['sends only the read and the ORDINARY query, and writes only the ordinary answer'],
-        from: '        if (query.StandingIgnoresSensitivity === true) {',
-        to: '        if (query.StandingIgnoresSensitivity === false) {',
+        expect: ['sends the read, the ORDINARY query and the control, and writes only the ordinary answer'],
+        from: '        const classOnly = query.StandingIgnoresSensitivity === true;',
+        to: '        const classOnly = query.StandingIgnoresSensitivity === false;',
     },
     /** #518 item 3: a withdrawn meeting keeps no address or meeting link. */
     {
@@ -936,8 +936,8 @@ const PRODUCT = [
         id: 'M-BF4',
         file: CALENDAR,
         expect: ['stops, reports it, and names how far it read so the next run resumes there'],
-        from: '        return { Payloads: read.Payloads, Through: read.Cursor };',
-        to: '        return { Payloads: read.Payloads, Through: rollingStart };',
+        from: '                    return { Payloads: payloads, Through: read.Cursor };',
+        to: '                    return { Payloads: payloads, Through: rollingStart };',
     },
     {
         id: 'M-BF5',
@@ -949,9 +949,9 @@ const PRODUCT = [
     {
         id: 'M-BF6',
         file: INTAKE,
-        expect: ['the calendar checks the meetings this run read before any it did not, inside the cap'],
-        from: '        const candidates = (ranksByRead ? readFirst(loaded.Value, present) : loaded.Value).slice(0, maxWithdrawChecks);',
-        to: '        const candidates = loaded.Value.slice(0, maxWithdrawChecks);',
+        expect: ['the calendar checks only the meetings this run read, so a backfill cannot crowd them out'],
+        from: '            ExternalIDs: readOnly ? [...new Set(present.map((i) => StableExternalId(i, plugin.Kind)))] : undefined,',
+        to: '            ExternalIDs: undefined,',
     },
     {
         id: 'M-BF7',
@@ -964,8 +964,68 @@ const PRODUCT = [
         id: 'M-BF8',
         file: CALENDAR,
         expect: ['when it cannot page past one instant, says the backfill will not move until the limit is raised'],
-        from: "            read.Stop === 'Budget'",
-        to: '            true',
+        from: "        return stop === 'Budget'",
+        to: '        return true',
+    },
+    /** PR #519 review #2: backfill requests are bounded slices, and a failed one keeps the rolling window. */
+    {
+        id: 'M-BF9',
+        file: CALENDAR,
+        expect: ['never asks Graph for more than 180 days at once, and still reads the whole range'],
+        from: '                const sliceEnd = new Date(Math.min(sliceStart.getTime() + BACKFILL_SLICE_DAYS * 86_400_000, rollingStart.getTime()));',
+        to: '                const sliceEnd = rollingStart;',
+    },
+    {
+        id: 'M-BF10',
+        file: CALENDAR,
+        expect: ['a failed backfill request keeps the rolling window, reports it, and records progress only up to it'],
+        from: '            if (!(err instanceof Error)) throw err;',
+        to: '            throw err;',
+    },
+    /** PR #519 review #3: a merge never replaces Settings it cannot read as an object. */
+    {
+        id: 'M-SM1',
+        file: WATER,
+        expect: ['writes nothing over Settings that are not a JSON object'],
+        from: "    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;",
+        to: '    return (parsed ?? {}) as Record<string, unknown>;',
+    },
+    {
+        id: 'M-SM2',
+        file: ENGINE,
+        expect: ['leaves Settings an operator broke during the run exactly as they are'],
+        from: '        if (merged === null) {\n            LogError(',
+        to: '        if (merged === null && false) {\n            LogError(',
+    },
+    /** PR #519 review #6: the control guards the ORDINARY answer with the opt-in too. */
+    {
+        id: 'M-SI4',
+        file: TRANSPORT,
+        expect: ['a message that moved folder after the read stays undecided, not excluded as automatic mail'],
+        from: '        if (missed > 0) {',
+        to: '        if (missed > 0 && !classOnly) {',
+    },
+    /** PR #519 review #7: a backfill start is read strictly. */
+    {
+        id: 'M-BF11',
+        file: WATER,
+        expect: ['refuses a local time with no zone as From'],
+        from: '(?::(\\d{2})(?:\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2}))?$/',
+        to: '(?::(\\d{2})(?:\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})?)?$/',
+    },
+    {
+        id: 'M-BF12',
+        file: WATER,
+        expect: ['refuses a From in the future: a typo would otherwise do nothing, silently'],
+        from: '    if (from.getTime() > now.getTime()) {',
+        to: '    if (false) {',
+    },
+    {
+        id: 'M-SV1',
+        file: WRITER,
+        expect: ['refuses Settings that are JSON but not an object (PR #519 review #7)'],
+        from: "    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {\n        return { Error: `ActivitySyncConnection.Settings must be a JSON object, so its",
+        to: "    if (false) {\n        return { Error: `ActivitySyncConnection.Settings must be a JSON object, so its",
     },
 ];
 
