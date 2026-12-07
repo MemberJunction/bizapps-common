@@ -50,43 +50,51 @@ describe('CalendarBackfillFromSettings: strict reading (PR #519 review #7)', () 
         ['a local time with no zone', '2022-01-01T09:00:00'],
         ['prose', 'January 2022'],
     ])('refuses %s as From', (_why, from) => {
-        const read = CalendarBackfillFromSettings(JSON.stringify({ CalendarBackfill: { From: from } }), NOW_AT);
+        const read = CalendarBackfillFromSettings(JSON.stringify({ CalendarBackfill: { From: from } }), NOW_AT, 'Tagged');
         expect(read.Error).toMatch(/From/);
     });
 
     it('accepts a date and a zoned timestamp', () => {
-        expect(CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2022-01-01"}}', NOW_AT).Backfill?.From).toEqual(new Date('2022-01-01T00:00:00Z'));
-        expect(CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2022-01-01T05:00:00-05:00"}}', NOW_AT).Backfill?.From).toEqual(new Date('2022-01-01T10:00:00Z'));
+        expect(CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2022-01-01"}}', NOW_AT, 'Tagged').Backfill?.From).toEqual(new Date('2022-01-01T00:00:00Z'));
+        expect(CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2022-01-01T05:00:00-05:00"}}', NOW_AT, 'Tagged').Backfill?.From).toEqual(new Date('2022-01-01T10:00:00Z'));
     });
 
     it('refuses a From in the future: a typo would otherwise do nothing, silently', () => {
-        expect(CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2027-01-01"}}', NOW_AT).Error).toMatch(/future/);
+        expect(CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2027-01-01"}}', NOW_AT, 'Tagged').Error).toMatch(/future/);
+    });
+
+    // PR #519 review (rkihm-BC): KnownContact never reads the Private mark, so a backfill there would bring in
+    // years of Private meetings in one run. Tagged only, like StandingIgnoresSensitivity.
+    it('refuses a backfill on a connection that is not Tagged', () => {
+        const read = CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2022-01-01"}}', NOW_AT, 'KnownContact');
+        expect(read.Error).toMatch(/Tagged/);
+        expect(CalendarBackfillFromSettings('{"StoreBody":"Full"}', NOW_AT, 'KnownContact')).toEqual({ Backfill: null });
     });
 
     it('refuses Settings that are JSON but not an object', () => {
-        expect(CalendarBackfillFromSettings('[]', NOW_AT).Error).toMatch(/object/);
-        expect(CalendarBackfillFromSettings('"x"', NOW_AT).Error).toMatch(/object/);
+        expect(CalendarBackfillFromSettings('[]', NOW_AT, 'Tagged').Error).toMatch(/object/);
+        expect(CalendarBackfillFromSettings('"x"', NOW_AT, 'Tagged').Error).toMatch(/object/);
     });
 });
 
 describe('CalendarBackfillFromSettings', () => {
     it('no setting, no backfill', () => {
-        expect(CalendarBackfillFromSettings(null, NOW)).toEqual({ Backfill: null });
-        expect(CalendarBackfillFromSettings('{"StoreBody":"Full"}', NOW)).toEqual({ Backfill: null });
+        expect(CalendarBackfillFromSettings(null, NOW, 'Tagged')).toEqual({ Backfill: null });
+        expect(CalendarBackfillFromSettings('{"StoreBody":"Full"}', NOW, 'Tagged')).toEqual({ Backfill: null });
     });
 
     it('reads the start; a date alone means midnight UTC', () => {
-        expect(CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2022-01-01"}}', NOW)).toEqual({ Backfill: { From: new Date(FROM), Through: null } });
+        expect(CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2022-01-01"}}', NOW, 'Tagged')).toEqual({ Backfill: { From: new Date(FROM), Through: null } });
     });
 
     it('reads progress recorded for the same start', () => {
         const settings = JSON.stringify({ CalendarBackfill: { From: '2022-01-01', Progress: { From: FROM, Through: '2023-05-01T00:00:00.000Z' } } });
-        expect(CalendarBackfillFromSettings(settings, NOW).Backfill?.Through).toEqual(new Date('2023-05-01T00:00:00.000Z'));
+        expect(CalendarBackfillFromSettings(settings, NOW, 'Tagged').Backfill?.Through).toEqual(new Date('2023-05-01T00:00:00.000Z'));
     });
 
     it('ignores progress recorded for another start: moving the start earlier must not skip the years between', () => {
         const settings = JSON.stringify({ CalendarBackfill: { From: '2020-01-01', Progress: { From: FROM, Through: '2023-05-01T00:00:00.000Z' } } });
-        expect(CalendarBackfillFromSettings(settings, NOW).Backfill).toEqual({ From: new Date('2020-01-01T00:00:00.000Z'), Through: null });
+        expect(CalendarBackfillFromSettings(settings, NOW, 'Tagged').Backfill).toEqual({ From: new Date('2020-01-01T00:00:00.000Z'), Through: null });
     });
 
     it.each([
@@ -97,7 +105,7 @@ describe('CalendarBackfillFromSettings', () => {
         ['progress that is not readable', '{"CalendarBackfill":{"From":"2022-01-01","Progress":{"From":"2022-01-01T00:00:00.000Z","Through":"soon"}}}'],
         ['Settings that are not JSON', '{"CalendarBackfill":'],
     ])('refuses %s, naming the setting', (_label, settings) => {
-        const read = CalendarBackfillFromSettings(settings, NOW);
+        const read = CalendarBackfillFromSettings(settings, NOW, 'Tagged');
         expect(read.Backfill).toBeUndefined();
         expect(read.Error).toMatch(/CalendarBackfill/);
     });
@@ -119,7 +127,7 @@ describe('MergeCalendarBackfillProgress', () => {
         const removed = JSON.stringify({ StoreBody: 'Full' });
         const merged = MergeCalendarBackfillProgress(removed, new Date(FROM), new Date('2023-05-01T00:00:00Z'));
         expect(JSON.parse(merged!)).toEqual({ StoreBody: 'Full' });
-        expect(CalendarBackfillFromSettings(merged, NOW)).toEqual({ Backfill: null });
+        expect(CalendarBackfillFromSettings(merged, NOW, 'Tagged')).toEqual({ Backfill: null });
     });
 
     it('records progress under the start it belongs to, keeping every other key', () => {
@@ -269,6 +277,15 @@ describe('ActivitySyncEngine: calendar backfill', () => {
         const plugin = new BackfillingFixture([], THROUGH, 'Message');
         await run({ CalendarBackfill: { From: '2022-01-01' } }, plugin);
         expect(plugin.Calls[0].CalendarBackfillFrom).toBeUndefined();
+    });
+
+    it('a KnownContact connection is refused a backfill before the calendar is read', async () => {
+        const plugin = new BackfillingFixture([meeting('ical-1')], THROUGH);
+        const { result, progress } = await run({ Consent: { Mode: 'KnownContact' }, CalendarBackfill: { From: '2022-01-01' } }, plugin);
+        expect(result.Success).toBe(false);
+        expect(result.Issues.join(' ')).toMatch(/CalendarBackfill.*Tagged/);
+        expect(plugin.Calls).toHaveLength(0);
+        expect(progress).toEqual([]);
     });
 
     it('a setting that cannot be read stops the calendar run before the calendar is read', async () => {

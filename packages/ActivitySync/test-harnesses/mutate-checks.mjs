@@ -1020,6 +1020,14 @@ const PRODUCT = [
         from: '    if (from.getTime() > now.getTime()) {',
         to: '    if (false) {',
     },
+    /** PR #519 review (rkihm-BC): no backfill on a connection that never reads the Private mark. */
+    {
+        id: 'M-BF13',
+        file: WATER,
+        expect: ['a KnownContact connection is refused a backfill before the calendar is read', 'refuses a backfill on a connection that is not Tagged'],
+        from: "    if (mode !== 'Tagged') {",
+        to: '    if (false) {',
+    },
     {
         id: 'M-SV1',
         file: WRITER,

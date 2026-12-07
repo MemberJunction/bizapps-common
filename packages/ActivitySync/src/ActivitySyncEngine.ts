@@ -500,7 +500,7 @@ export class ActivitySyncEngine {
         const since = SurfaceWatermark(plugin.Kind, connection.LastSyncAt, connection.Settings);
         // A CALENDAR setting, so only the calendar surface reads it, and refuses on it before the calendar
         // is read: running without a backfill someone asked for would look like a calendar with no past.
-        const backfillRead = plugin.Kind === 'Calendar' ? CalendarBackfillFromSettings(connection.Settings, now) : { Backfill: null };
+        const backfillRead = plugin.Kind === 'Calendar' ? CalendarBackfillFromSettings(connection.Settings, now, consent.Mode) : { Backfill: null };
         if (backfillRead.Error !== undefined) {
             result.Issues.push(backfillRead.Error);
             return result;
