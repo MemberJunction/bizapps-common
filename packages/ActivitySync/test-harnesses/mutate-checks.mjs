@@ -443,8 +443,8 @@ const PRODUCT = [
         id: 'M-CAL5',
         file: CALENDAR,
         expect: ['warns when recurrence was not expanded despite a bounded window'],
-        from: '            if (read.RecurrenceExpanded === false && !collapsedReported) {',
-        to: '        if (false) {',
+        from: '            if (read.RecurrenceExpanded === false && !issues.includes(RECURRENCE_NOT_EXPANDED)) {',
+        to: '            if (false) {',
     },
     {
         id: 'M-CAL6',
@@ -457,15 +457,15 @@ const PRODUCT = [
         id: 'M-CAL7',
         file: CALENDAR,
         expect: ['flags a read that cannot page past an instant, which may have left events behind'],
-        from: '                return { Payloads: payloads, Capped: true };',
-        to: '                return { Payloads: payloads, Capped: false };',
+        from: "                return { Payloads: payloads, Stop: 'Stuck', Cursor: cursor };",
+        to: "                return { Payloads: payloads, Stop: 'Done', Cursor: cursor };",
     },
     {
         id: 'M-CAL9',
         file: CALENDAR,
         expect: ['stops at the page budget and says the window holds more'],
-        from: ['        );', '        return { Payloads: payloads, Capped: true };'].join('\n'),
-        to: ['        );', '        return { Payloads: payloads, Capped: false };'].join('\n'),
+        from: "        const capped = rolling.Stop !== 'Done';",
+        to: "        const capped = rolling.Stop === 'Stuck';",
     },
     /** A replayed calendar run that claims to be live writes rows indistinguishable from real ones. */
     {
@@ -905,6 +905,46 @@ const PRODUCT = [
         expect: ['refuses a value the column does not allow, naming the setting'],
         from: "    if (value === 'Private' || value === 'Internal') return { Visibility: value };",
         to: "    if (value === 'Private' || value === 'Internal' || true) return { Visibility: 'Private' };",
+    },
+    /**
+     * #518 item 2, the calendar backfill. Progress moves only after the slice was written in full, it
+     * never moves backwards, it belongs to the start it was recorded for, and the backfill ends where
+     * the rolling window begins.
+     */
+    {
+        id: 'M-BF1',
+        file: ENGINE,
+        expect: ['does not record progress when an item of the slice failed to write: the next run reads it again'],
+        from: '        if (!options.DryRun && backfill && batch.BackfillThrough && result.Failed === 0) {',
+        to: '        if (!options.DryRun && backfill && batch.BackfillThrough) {',
+    },
+    {
+        id: 'M-BF2',
+        file: WATER,
+        expect: ['never moves progress backwards: two overlapping runs can finish out of order'],
+        from: '    if (stored && stored !== \'Unreadable\' && stored.From.getTime() === from.getTime() && stored.Through.getTime() >= through.getTime()) {',
+        to: '    if (false) {',
+    },
+    {
+        id: 'M-BF3',
+        file: WATER,
+        expect: ['ignores progress recorded for another start: moving the start earlier must not skip the years between'],
+        from: '    const through = progress && progress.From.getTime() === from.getTime() ? progress.Through : null;',
+        to: '    const through = progress ? progress.Through : null;',
+    },
+    {
+        id: 'M-BF4',
+        file: CALENDAR,
+        expect: ['stops, reports it, and names how far it read so the next run resumes there'],
+        from: '        return { Payloads: read.Payloads, Through: read.Cursor };',
+        to: '        return { Payloads: read.Payloads, Through: rollingStart };',
+    },
+    {
+        id: 'M-BF5',
+        file: ENGINE,
+        expect: ['resumes from the recorded progress'],
+        from: '            CalendarBackfillFrom: backfill ? CalendarBackfillStart(backfill) : undefined,',
+        to: '            CalendarBackfillFrom: backfill ? backfill.From : undefined,',
     },
 ];
 

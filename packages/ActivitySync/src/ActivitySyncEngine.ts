@@ -75,7 +75,10 @@ import {
 import { RequireUUID, UuidInList } from './sql.js';
 import type { ActivitySourceKind, ActivitySourceQuery, NormalizedItem } from './types.js';
 import {
+    CalendarBackfillFromSettings,
+    CalendarBackfillStart,
     CanAdvanceWatermark,
+    MergeCalendarBackfillProgress,
     MergeCalendarWatermark,
     NextWatermark,
     SurfaceWatermark,
@@ -493,6 +496,14 @@ export class ActivitySyncEngine {
 
         const sourceSystem = typeRow?.Code ?? plugin.ProviderTypeCode;
         const since = SurfaceWatermark(plugin.Kind, connection.LastSyncAt, connection.Settings);
+        // A CALENDAR setting, so only the calendar surface reads it, and refuses on it before the calendar
+        // is read: running without a backfill someone asked for would look like a calendar with no past.
+        const backfillRead = plugin.Kind === 'Calendar' ? CalendarBackfillFromSettings(connection.Settings) : { Backfill: null };
+        if (backfillRead.Error !== undefined) {
+            result.Issues.push(backfillRead.Error);
+            return result;
+        }
+        const backfill = backfillRead.Backfill;
 
         const extensions = await this.loadExtensions(connection.ID, typeRow?.ID ?? null, contextUser);
         if (extensions.Failed) {
@@ -517,6 +528,7 @@ export class ActivitySyncEngine {
             Limit: options.Limit,
             ReadPrivateMarks: standingAsked.Domains.length > 0,
             StandingIgnoresSensitivity: tagged?.StandingIgnoresSensitivity === true,
+            CalendarBackfillFrom: backfill ? CalendarBackfillStart(backfill) : undefined,
         };
         const batch = await plugin.Fetch(fetchQuery);
         result.Fetched = batch.Items.length;
@@ -838,6 +850,14 @@ export class ActivitySyncEngine {
                 if (!(await this.stampConsentSweep(connectionID, sweptThrough, contextUser, provider))) {
                     result.Issues.push('Failed to persist the late-tag sweep position; the next run re-reads it.');
                 }
+            }
+        }
+
+        // AFTER THE SLICE WAS WRITTEN, and only when all of it was: a failed item means the next run must
+        // read that slice again, so the mark stays where it was. Same rule as the late-tag sweep above.
+        if (!options.DryRun && backfill && batch.BackfillThrough && result.Failed === 0) {
+            if (!(await this.stampCalendarBackfill(connectionID, backfill.From, batch.BackfillThrough, contextUser, provider))) {
+                result.Issues.push('Failed to persist the calendar backfill position; the next run re-reads that slice.');
             }
         }
 
@@ -1327,6 +1347,23 @@ export class ActivitySyncEngine {
         );
         if (!(await row.Load(connectionID))) return false;
         row.Settings = MergeConsentSweptThrough(row.Settings, at);
+        return row.Save();
+    }
+
+    /** Record how far the calendar backfill for `from` has read, so the next run resumes there. */
+    private async stampCalendarBackfill(
+        connectionID: string,
+        from: Date,
+        through: Date,
+        user: UserInfo,
+        provider: IMetadataProvider,
+    ): Promise<boolean> {
+        const row = await provider.GetEntityObject<mjBizAppsCommonActivitySyncConnectionEntity>(
+            ACTIVITY_SYNC_ENTITIES.Connections,
+            user,
+        );
+        if (!(await row.Load(connectionID))) return false;
+        row.Settings = MergeCalendarBackfillProgress(row.Settings, from, through);
         return row.Save();
     }
 
