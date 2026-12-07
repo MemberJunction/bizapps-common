@@ -6,8 +6,11 @@
  * and #347 (Private is not enforced) was the only reason the rows were visible at all. The setting
  * defaults to today's `Private` and refuses anything it does not know, before a row is written.
  *
- * Withdrawal: a withdrawn activity keeps its row for the links and notes on it, but nothing the owner
- * wrote or arranged. `Location` is a meeting's address or online-meeting link, so it is content too.
+ * Withdrawal: a withdrawn activity keeps its row for the links and notes on it, but none of the content
+ * the sync wrote. `Location` is a meeting's address or online-meeting link, so it is content too. This is
+ * the ROW only: Activities track record changes, so the Record Changes history still holds the original
+ * values, and `SentimentScore` (derived from the content by the tagging pipeline, not by the writer) is
+ * kept. Both predate #518; see the follow-up issue linked from PR #519.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IMetadataProvider, UserInfo } from '@memberjunction/core';

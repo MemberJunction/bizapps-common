@@ -7,6 +7,7 @@
  *
  * @module @mj-biz-apps/common-activity-sync
  */
+import type { ConsentMode } from './consent.js';
 import { ActivitySourceKind, NormalizedItem, WatermarkBasisForKind } from './types.js';
 
 /** The per-item tallies a run produces, and the only input to whether the watermark may move. */
@@ -183,8 +184,15 @@ function strictIsoDate(text: string): Date | null {
     return Number(h) > 23 || Number(mi) > 59 || Number.isNaN(at.getTime()) ? null : at;
 }
 
-/** `now`: when the run started, so a From in the future is refused rather than silently doing nothing. */
-export function CalendarBackfillFromSettings(settings: string | null | undefined, now: Date): CalendarBackfillResult {
+/**
+ * `now`: when the run started, so a From in the future is refused rather than silently doing nothing.
+ *
+ * `mode`: the connection's consent mode. A backfill is TAGGED ONLY, like `StandingIgnoresSensitivity`:
+ * KnownContact's stages never read the Private mark, so a backfill there would bring in every Private
+ * meeting with a known attendee back to `From` in one run. Every backfilled meeting on a Tagged connection
+ * passes the consent cascade, which does read it. Relaxing this later breaks no configuration.
+ */
+export function CalendarBackfillFromSettings(settings: string | null | undefined, now: Date, mode: ConsentMode): CalendarBackfillResult {
     const text = (settings ?? '').trim();
     if (!text) return { Backfill: null };
     let bag: unknown;
@@ -201,6 +209,9 @@ export function CalendarBackfillFromSettings(settings: string | null | undefined
     if (block === undefined) return { Backfill: null };
     if (block === null || typeof block !== 'object' || Array.isArray(block)) {
         return { Error: `Settings.${CALENDAR_BACKFILL_SETTING} must be an object like {"From":"2022-01-01"}.` };
+    }
+    if (mode !== 'Tagged') {
+        return { Error: `Settings.${CALENDAR_BACKFILL_SETTING} needs "Consent":{"Mode":"Tagged"}: on a ${mode} connection it would capture years of Private meetings.` };
     }
     const fields = block as Record<string, unknown>;
     const from = typeof fields['From'] === 'string' ? strictIsoDate(fields['From'].trim()) : null;

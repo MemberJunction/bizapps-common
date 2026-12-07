@@ -271,6 +271,10 @@ describe('Activity Sync Connection: only an administrator changes routing (#392)
         expect(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged","Tag":"AIDP"},"CalendarBackfill":{"From":"2015-01-01"}}')).not.toBe(SettingsWithoutWatermark(stored));
         expect(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged","Tag":"ANY"},"CalendarBackfill":{"From":"2022-01-01"}}')).not.toBe(SettingsWithoutWatermark(stored));
         expect(SettingsWithoutWatermark('{"Consent":{"Mode":"KnownContact","SweptThrough":"x"}}')).not.toBe(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged","SweptThrough":"x"}}'));
+        // The two privacy keys of #518 stay an administrator's (rkihm-BC's PR #519 review).
+        expect(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged","StandingIgnoresSensitivity":true}}')).not.toBe(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged"}}'));
+        expect(SettingsWithoutWatermark('{"Visibility":"Internal"}')).not.toBe(SettingsWithoutWatermark('{"Visibility":"Private"}'));
+        expect(SettingsWithoutWatermark('{"Visibility":"Internal"}')).not.toBeNull();
     });
 
     it('uses the same watermark key the sync engine writes', () => {
