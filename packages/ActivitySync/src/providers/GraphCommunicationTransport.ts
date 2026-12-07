@@ -345,6 +345,10 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
      *
      * Costs three requests per drained window or lookup page, and only on such a build; `MaxRequests`
      * counts reads, so a pass makes at most four times that.
+     *
+     * WHEN STANDING CONSENT IGNORES THE MARK (`query.StandingIgnoresSensitivity`), only step 2 runs and
+     * only {@link PROBED_ORDINARY} is written: there is no sensitivity answer, so nothing for the control
+     * to vouch for. One request instead of three; the same doubts leave the mail unmarked.
      */
     private async readPrivateMarks(
         provider: GraphMessageReader,
@@ -362,6 +366,16 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
                 'Their extended properties did not come back (an MJ Graph provider that does not forward ContextData.Expand), ' +
                 'so standing consent could not decide them; they are left for the next run. Tagged items are unaffected.',
         });
+
+        if (query.StandingIgnoresSensitivity === true) {
+            // Only the class is wanted (see "WHEN STANDING CONSENT IGNORES THE MARK" above): no
+            // sensitivity answer to trust, so no control either. ORDINARY is read by presence and
+            // fails closed by itself.
+            const ordinaryOnly = await this.scopedIds(provider, credential, query, scope, ORDINARY_MAIL_FILTER);
+            if ('Failure' in ordinaryOnly) return refused(`the ordinary-email query ${ordinaryOnly.Failure}.`);
+            if (ordinaryOnly.Full) return refused(`the ordinary-email query returned a full page of ${query.Limit}, so the answer may be incomplete.`);
+            return { Payloads: markUnread(payloads, (id) => ({ [PROBED_ORDINARY]: ordinaryOnly.Ids.has(id) ? 'Ordinary' : 'Other' })), Issue: null };
+        }
 
         const sensitive = await this.scopedIds(provider, credential, query, scope, SENSITIVE_MAIL_FILTER);
         if ('Failure' in sensitive) return refused(`the sensitivity query ${sensitive.Failure}.`);
@@ -383,12 +397,10 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
         }
 
         return {
-            Payloads: payloads.map((p) => {
-                if (Array.isArray(p['singleValueExtendedProperties'])) return p;
-                const id = p['id'] as string;
+            Payloads: markUnread(payloads, (id) => {
                 const mark: ProbedSensitivity = sensitive.Ids.has(id) ? 'Sensitive' : 'Normal';
                 const kind: ProbedOrdinary = ordinary.Ids.has(id) ? 'Ordinary' : 'Other';
-                return { ...p, [PROBED_SENSITIVITY]: mark, [PROBED_ORDINARY]: kind };
+                return { [PROBED_SENSITIVITY]: mark, [PROBED_ORDINARY]: kind };
             }),
             Issue: null,
         };
@@ -460,6 +472,14 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
         );
         return { Payloads: drain.FirstPage, Issues: issues, Capped: true };
     }
+}
+
+/**
+ * Each payload that came back WITHOUT extended properties, with the probe's answers for its Graph id. A
+ * payload that has them was read in full and is returned untouched: probed answers on it would be noise.
+ */
+function markUnread(payloads: readonly Record<string, unknown>[], answers: (id: string) => Record<string, string>): Record<string, unknown>[] {
+    return payloads.map((p) => (Array.isArray(p['singleValueExtendedProperties']) ? p : { ...p, ...answers(p['id'] as string) }));
 }
 
 /** Where a drain stopped, and what it had when it did. */

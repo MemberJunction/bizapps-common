@@ -206,6 +206,9 @@ export class DatabaseConsentStore implements ConsentStore {
             activity.Title = WITHDRAWN_TITLE;
             activity.Description = null;
             activity.Details = null;
+            // A meeting's address or online-meeting link: arranged by the owner, so content like the rest.
+            activity.Location = null;
+            // Private whatever the connection's Settings.Visibility: nobody else needs to see a withdrawn row.
             activity.Visibility = 'Private';
             if (!(await activity.Save())) throw new Error(activity.LatestResult?.CompleteMessage ?? 'save failed');
             await scope.Commit();

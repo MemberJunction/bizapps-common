@@ -836,8 +836,8 @@ const PRODUCT = [
         id: 'M-PM4',
         file: CONSENT,
         expect: ['StandingRefusal accepts a probed mark as a readable Private mark'],
-        from: '        if (probedSensitivity(raw) === null || probedOrdinary(raw) === null) {',
-        to: '        if (probedSensitivity(raw) === null) {',
+        from: '        if (!ignoresSensitivity && (probedSensitivity(raw) === null || probedOrdinary(raw) === null)) {',
+        to: '        if (!ignoresSensitivity && probedSensitivity(raw) === null) {',
     },
     /** With the class expanded, every REPORT.* class is blocked whoever consented. */
     {
@@ -860,8 +860,51 @@ const PRODUCT = [
         id: 'M-PM7',
         file: INTAKE,
         expect: ['a tag removed from an owned-account item whose Private mark could not be read is kept, and counted unknown'],
-        from: "        if (MarkUnreadable(item.Raw, kind) !== null) return 'Unknown';",
-        to: "        if (MarkUnreadable(item.Raw, kind) !== null && false) return 'Unknown';",
+        from: "        if (MarkUnreadable(item.Raw, kind, ignoresSensitivity) !== null) return 'Unknown';",
+        to: "        if (MarkUnreadable(item.Raw, kind, ignoresSensitivity) !== null && false) return 'Unknown';",
+    },
+    /**
+     * #518 item 1, StandingIgnoresSensitivity. The opt-in drops the sensitivity answer, never the class:
+     * on MJ 6.2 the ORDINARY answer is the only bounce/receipt guard, so mail without it stays undecided.
+     */
+    {
+        id: 'M-SI1',
+        file: CONSENT,
+        expect: ['MJ 6.2: mail whose ORDINARY answer is missing stays undecided (the watermark holds)'],
+        from: '        if (ignoresSensitivity && probedOrdinary(raw) === null) {',
+        to: '        if (ignoresSensitivity && probedOrdinary(raw) === undefined) {',
+    },
+    /** The opt-in is what lets a Private mark through; without it the old rule must still apply. */
+    {
+        id: 'M-SI2',
+        file: CONSENT,
+        expect: ["does not capture a mail marked Private; only the owner's tag overrides that"],
+        from: '    if (ignoresSensitivity) return null;',
+        to: '    return null;',
+    },
+    /** With the opt-in the transport asks only for the class: one request, not three. */
+    {
+        id: 'M-SI3',
+        file: TRANSPORT,
+        expect: ['sends only the read and the ORDINARY query, and writes only the ordinary answer'],
+        from: '        if (query.StandingIgnoresSensitivity === true) {',
+        to: '        if (query.StandingIgnoresSensitivity === false) {',
+    },
+    /** #518 item 3: a withdrawn meeting keeps no address or meeting link. */
+    {
+        id: 'M-WD1',
+        file: 'src/consent-store.ts',
+        expect: ['clears Location with the other content, and keeps the row Private'],
+        from: '            activity.Location = null;',
+        to: '            activity.Location = activity.Location;',
+    },
+    /** #518 item 4: a Visibility nobody can read is refused, never defaulted. */
+    {
+        id: 'M-VIS1',
+        file: WRITER,
+        expect: ['refuses a value the column does not allow, naming the setting'],
+        from: "    if (value === 'Private' || value === 'Internal') return { Visibility: value };",
+        to: "    if (value === 'Private' || value === 'Internal' || true) return { Visibility: 'Private' };",
     },
 ];
 

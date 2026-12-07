@@ -36,6 +36,7 @@ import type { UserInfo } from '@memberjunction/core';
 
 import {
     EXTENDED_PROPERTY_CONTROL_FILTER,
+    MarkUnreadable,
     ORDINARY_MAIL_FILTER,
     PROBED_ORDINARY,
     PROBED_SENSITIVITY,
@@ -1124,8 +1125,8 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 50 });
         const byId = new Map(batch.Payloads.map((p) => [p.id as string, p]));
 
-        expect(StandingRefusal(byId.get('plain')!, 'Message')).toBeNull();
-        expect(StandingRefusal(byId.get('private')!, 'Message')).toBe('it is marked Personal/Private/Confidential');
+        expect(StandingRefusal(byId.get('plain')!, 'Message', false)).toBeNull();
+        expect(StandingRefusal(byId.get('private')!, 'Message', false)).toBe('it is marked Personal/Private/Confidential');
     });
 
     it('does not probe when the extended properties came back (an MJ that forwards $expand)', async () => {
@@ -1154,7 +1155,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         expect(batch.Payloads.map((p) => p.id).sort()).toEqual(['plain', 'private']);
         expect(marks(batch.Payloads)).toEqual({ plain: undefined, private: undefined });
         expect(kinds(batch.Payloads)).toEqual({ plain: undefined, private: undefined });
-        for (const p of batch.Payloads) expect(StandingRefusal(p, 'Message')).toMatch(/could not be read/);
+        for (const p of batch.Payloads) expect(StandingRefusal(p, 'Message', false)).toMatch(/could not be read/);
         expect(batch.Issues.join(' ')).toMatch(/Private mark/);
         expect(batch.Issues.join(' ')).toMatch(cause);
         expect(batch.Issues.join(' ')).toContain('rep@example.com');
@@ -1175,7 +1176,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 50 });
 
         expect(marks(batch.Payloads)).toEqual({ plain: undefined, private: undefined });
-        for (const p of batch.Payloads) expect(StandingRefusal(p, 'Message')).toMatch(/could not be read/);
+        for (const p of batch.Payloads) expect(StandingRefusal(p, 'Message', false)).toMatch(/could not be read/);
         expect(batch.Issues.join(' ')).toMatch(/control/);
     });
 
@@ -1194,7 +1195,7 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         const batch = await transport(reader).Fetch({ ...MARKS, Since: SINCE, Limit: 50 });
 
         expect(marks(batch.Payloads)).toEqual({ private: undefined });
-        expect(StandingRefusal(batch.Payloads[0], 'Message')).toMatch(/could not be read/);
+        expect(StandingRefusal(batch.Payloads[0], 'Message', false)).toMatch(/could not be read/);
         expect(batch.Issues.join(' ')).toMatch(/control/);
     });
 
@@ -1297,9 +1298,9 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         const byId = new Map(batch.Payloads.map((p) => [p.id as string, p]));
 
         expect(kinds(batch.Payloads)).toEqual({ plain: 'Ordinary', 'bounce-of-private': 'Other', 'read-receipt': 'Other', 'out-of-office': 'Other', unforeseen: 'Other' });
-        expect(StandingRefusal(byId.get('plain')!, 'Message')).toBeNull();
+        expect(StandingRefusal(byId.get('plain')!, 'Message', false)).toBeNull();
         for (const id of ['bounce-of-private', 'read-receipt', 'out-of-office', 'unforeseen']) {
-            expect(StandingRefusal(byId.get(id)!, 'Message')).toMatch(/not an ordinary email/);
+            expect(StandingRefusal(byId.get(id)!, 'Message', false)).toMatch(/not an ordinary email/);
         }
         expect(batch.Issues).toEqual([]);
     });
@@ -1320,8 +1321,48 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
         expect(batch.Payloads.map((p) => p.id).sort()).toEqual(['bounce', 'plain']);
         expect(marks(batch.Payloads)).toEqual({ plain: undefined, bounce: undefined });
         expect(kinds(batch.Payloads)).toEqual({ plain: undefined, bounce: undefined });
-        for (const p of batch.Payloads) expect(StandingRefusal(p, 'Message')).toMatch(/could not be read/);
+        for (const p of batch.Payloads) expect(StandingRefusal(p, 'Message', false)).toMatch(/could not be read/);
         expect(batch.Issues.join(' ')).toMatch(/ordinary-email query/);
         expect(batch.Issues.join(' ')).toMatch(cause);
+    });
+
+    /**
+     * #518: `Settings.Consent.StandingIgnoresSensitivity`. Standing consent no longer reads the Private
+     * mark, so the SENSITIVITY query has nothing to answer, and the CONTROL exists only to make that
+     * absence-read answer trustworthy. The ORDINARY query stays: on MJ 6.2 it is the only thing that
+     * tells a bounce or an automatic reply from a person's mail, and it fails closed by itself.
+     */
+    describe('when standing consent ignores the Private mark', () => {
+        const ORDINARY_ONLY: ActivitySourceQuery = { ...MARKS, StandingIgnoresSensitivity: true };
+
+        it('sends only the read and the ORDINARY query, and writes only the ordinary answer', async () => {
+            const { reader, calls } = mj62Mailbox([msg('plain', 3), msg('private', 4, 2), msg('bounce', 5, 0, 'REPORT.IPM.Note.NDR')]);
+            const batch = await transport(reader).Fetch({ ...ORDINARY_ONLY, Since: SINCE, Limit: 50 });
+
+            expect(calls.map((c) => c.Filter)).toEqual([undefined, ORDINARY_MAIL_FILTER]);
+            expect(kinds(batch.Payloads)).toEqual({ plain: 'Ordinary', private: 'Ordinary', bounce: 'Other' });
+            expect(marks(batch.Payloads)).toEqual({ plain: undefined, private: undefined, bounce: undefined });
+            expect(batch.Issues).toEqual([]);
+        });
+
+        it('Private mail is captured, a bounce is still refused', async () => {
+            const { reader } = mj62Mailbox([msg('private', 4, 2), msg('bounce', 5, 0, 'REPORT.IPM.Note.NDR')]);
+            const batch = await transport(reader).Fetch({ ...ORDINARY_ONLY, Since: SINCE, Limit: 50 });
+            const byId = new Map(batch.Payloads.map((p) => [p.id as string, p]));
+
+            expect(StandingRefusal(byId.get('private')!, 'Message', true)).toBeNull();
+            expect(StandingRefusal(byId.get('bounce')!, 'Message', true)).toMatch(/not an ordinary email/);
+            // The same payload judged WITHOUT the opt-in is unreadable: no sensitivity answer was asked for.
+            expect(MarkUnreadable(byId.get('private')!, 'Message', false)).toMatch(/could not be read/);
+        });
+
+        it('when the ORDINARY query fails, nothing is marked and the mail stays undecided', async () => {
+            const { reader } = mj62Mailbox([msg('private', 4, 2)], { ordinary: 'fails' });
+            const batch = await transport(reader).Fetch({ ...ORDINARY_ONLY, Since: SINCE, Limit: 50 });
+
+            expect(kinds(batch.Payloads)).toEqual({ private: undefined });
+            expect(MarkUnreadable(batch.Payloads[0], 'Message', true)).toMatch(/could not be read/);
+            expect(batch.Issues.join(' ')).toMatch(/TooManyRequests/);
+        });
     });
 });

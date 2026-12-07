@@ -158,6 +158,14 @@ export interface ActivitySourceQuery {
      * message as undecided, never as consented.
      */
     ReadPrivateMarks?: boolean;
+    /**
+     * With `ReadPrivateMarks`: standing consent ignores the Personal/Private/Confidential mark
+     * (`Settings.Consent.StandingIgnoresSensitivity`), so the caller needs only each message's CLASS,
+     * to tell a bounce, a receipt or an automatic reply from a person's mail. A transport that learns
+     * the mark and the class with separate requests skips the ones that serve only the mark. Absent
+     * means false: both are learned.
+     */
+    StandingIgnoresSensitivity?: boolean;
 }
 
 export type ActivityLookup =
