@@ -81,9 +81,10 @@ export function SyncVisibilityFromSettings(settings: string | null | undefined):
         if (!(e instanceof SyntaxError)) throw e;
         return { Error: `ActivitySyncConnection.Settings is not JSON (${e.message}), so its ${SYNC_VISIBILITY_SETTING} cannot be read.` };
     }
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed) || !(SYNC_VISIBILITY_SETTING in parsed)) {
-        return { Visibility: 'Private' };
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { Error: `ActivitySyncConnection.Settings must be a JSON object, so its ${SYNC_VISIBILITY_SETTING} cannot be read.` };
     }
+    if (!(SYNC_VISIBILITY_SETTING in parsed)) return { Visibility: 'Private' };
     const value = (parsed as Record<string, unknown>)[SYNC_VISIBILITY_SETTING];
     if (value === 'Private' || value === 'Internal') return { Visibility: value };
     return { Error: `Settings.${SYNC_VISIBILITY_SETTING} is ${JSON.stringify(value)}; use "Private" or "Internal".` };

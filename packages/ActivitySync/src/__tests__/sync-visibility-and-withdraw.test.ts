@@ -86,6 +86,11 @@ const MEETING: NormalizedItem = {
 };
 
 describe('SyncVisibilityFromSettings', () => {
+    it('refuses Settings that are JSON but not an object (PR #519 review #7)', () => {
+        expect(SyncVisibilityFromSettings('[]').Error).toMatch(/object/);
+        expect(SyncVisibilityFromSettings('42').Error).toMatch(/object/);
+    });
+
     it('defaults to Private, which is what every synced row was before the setting existed', () => {
         expect(SyncVisibilityFromSettings(null)).toEqual({ Visibility: 'Private' });
         expect(SyncVisibilityFromSettings('')).toEqual({ Visibility: 'Private' });

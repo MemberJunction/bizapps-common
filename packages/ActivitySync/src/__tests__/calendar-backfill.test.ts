@@ -40,24 +40,53 @@ import type { ActivityWriter } from '../writer.js';
 
 const FROM = '2022-01-01T00:00:00.000Z';
 
+const NOW = new Date('2026-12-07T12:00:00Z');
+
+describe('CalendarBackfillFromSettings: strict reading (PR #519 review #7)', () => {
+    const NOW_AT = new Date('2026-12-07T12:00:00Z');
+    it.each([
+        ['a day that does not exist', '2022-02-31'],
+        ['a bare number', '1'],
+        ['a local time with no zone', '2022-01-01T09:00:00'],
+        ['prose', 'January 2022'],
+    ])('refuses %s as From', (_why, from) => {
+        const read = CalendarBackfillFromSettings(JSON.stringify({ CalendarBackfill: { From: from } }), NOW_AT);
+        expect(read.Error).toMatch(/From/);
+    });
+
+    it('accepts a date and a zoned timestamp', () => {
+        expect(CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2022-01-01"}}', NOW_AT).Backfill?.From).toEqual(new Date('2022-01-01T00:00:00Z'));
+        expect(CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2022-01-01T05:00:00-05:00"}}', NOW_AT).Backfill?.From).toEqual(new Date('2022-01-01T10:00:00Z'));
+    });
+
+    it('refuses a From in the future: a typo would otherwise do nothing, silently', () => {
+        expect(CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2027-01-01"}}', NOW_AT).Error).toMatch(/future/);
+    });
+
+    it('refuses Settings that are JSON but not an object', () => {
+        expect(CalendarBackfillFromSettings('[]', NOW_AT).Error).toMatch(/object/);
+        expect(CalendarBackfillFromSettings('"x"', NOW_AT).Error).toMatch(/object/);
+    });
+});
+
 describe('CalendarBackfillFromSettings', () => {
     it('no setting, no backfill', () => {
-        expect(CalendarBackfillFromSettings(null)).toEqual({ Backfill: null });
-        expect(CalendarBackfillFromSettings('{"StoreBody":"Full"}')).toEqual({ Backfill: null });
+        expect(CalendarBackfillFromSettings(null, NOW)).toEqual({ Backfill: null });
+        expect(CalendarBackfillFromSettings('{"StoreBody":"Full"}', NOW)).toEqual({ Backfill: null });
     });
 
     it('reads the start; a date alone means midnight UTC', () => {
-        expect(CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2022-01-01"}}')).toEqual({ Backfill: { From: new Date(FROM), Through: null } });
+        expect(CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2022-01-01"}}', NOW)).toEqual({ Backfill: { From: new Date(FROM), Through: null } });
     });
 
     it('reads progress recorded for the same start', () => {
         const settings = JSON.stringify({ CalendarBackfill: { From: '2022-01-01', Progress: { From: FROM, Through: '2023-05-01T00:00:00.000Z' } } });
-        expect(CalendarBackfillFromSettings(settings).Backfill?.Through).toEqual(new Date('2023-05-01T00:00:00.000Z'));
+        expect(CalendarBackfillFromSettings(settings, NOW).Backfill?.Through).toEqual(new Date('2023-05-01T00:00:00.000Z'));
     });
 
     it('ignores progress recorded for another start: moving the start earlier must not skip the years between', () => {
         const settings = JSON.stringify({ CalendarBackfill: { From: '2020-01-01', Progress: { From: FROM, Through: '2023-05-01T00:00:00.000Z' } } });
-        expect(CalendarBackfillFromSettings(settings).Backfill).toEqual({ From: new Date('2020-01-01T00:00:00.000Z'), Through: null });
+        expect(CalendarBackfillFromSettings(settings, NOW).Backfill).toEqual({ From: new Date('2020-01-01T00:00:00.000Z'), Through: null });
     });
 
     it.each([
@@ -68,7 +97,7 @@ describe('CalendarBackfillFromSettings', () => {
         ['progress that is not readable', '{"CalendarBackfill":{"From":"2022-01-01","Progress":{"From":"2022-01-01T00:00:00.000Z","Through":"soon"}}}'],
         ['Settings that are not JSON', '{"CalendarBackfill":'],
     ])('refuses %s, naming the setting', (_label, settings) => {
-        const read = CalendarBackfillFromSettings(settings);
+        const read = CalendarBackfillFromSettings(settings, NOW);
         expect(read.Backfill).toBeUndefined();
         expect(read.Error).toMatch(/CalendarBackfill/);
     });
@@ -89,24 +118,24 @@ describe('MergeCalendarBackfillProgress', () => {
     it('writes nothing when the backfill was removed while the run was reading', () => {
         const removed = JSON.stringify({ StoreBody: 'Full' });
         const merged = MergeCalendarBackfillProgress(removed, new Date(FROM), new Date('2023-05-01T00:00:00Z'));
-        expect(JSON.parse(merged)).toEqual({ StoreBody: 'Full' });
-        expect(CalendarBackfillFromSettings(merged)).toEqual({ Backfill: null });
+        expect(JSON.parse(merged!)).toEqual({ StoreBody: 'Full' });
+        expect(CalendarBackfillFromSettings(merged, NOW)).toEqual({ Backfill: null });
     });
 
     it('records progress under the start it belongs to, keeping every other key', () => {
-        const merged = JSON.parse(MergeCalendarBackfillProgress(base, new Date(FROM), new Date('2023-05-01T00:00:00Z')));
+        const merged = JSON.parse(MergeCalendarBackfillProgress(base, new Date(FROM), new Date('2023-05-01T00:00:00Z'))!);
         expect(merged).toEqual({ StoreBody: 'Full', CalendarBackfill: { From: '2022-01-01', Progress: { From: FROM, Through: '2023-05-01T00:00:00.000Z' } } });
     });
 
     it('never moves progress backwards: two overlapping runs can finish out of order', () => {
         const ahead = MergeCalendarBackfillProgress(base, new Date(FROM), new Date('2024-01-01T00:00:00Z'));
-        const behind = JSON.parse(MergeCalendarBackfillProgress(ahead, new Date(FROM), new Date('2023-01-01T00:00:00Z')));
+        const behind = JSON.parse(MergeCalendarBackfillProgress(ahead, new Date(FROM), new Date('2023-01-01T00:00:00Z'))!);
         expect(behind.CalendarBackfill.Progress.Through).toBe('2024-01-01T00:00:00.000Z');
     });
 
     it('progress for a new start replaces progress for an old one', () => {
         const old = MergeCalendarBackfillProgress(base, new Date(FROM), new Date('2024-01-01T00:00:00Z'));
-        const restarted = JSON.parse(MergeCalendarBackfillProgress(old, new Date('2020-01-01T00:00:00Z'), new Date('2021-01-01T00:00:00Z')));
+        const restarted = JSON.parse(MergeCalendarBackfillProgress(old, new Date('2020-01-01T00:00:00Z'), new Date('2021-01-01T00:00:00Z'))!);
         expect(restarted.CalendarBackfill.Progress).toEqual({ From: '2020-01-01T00:00:00.000Z', Through: '2021-01-01T00:00:00.000Z' });
     });
 });
@@ -183,9 +212,9 @@ async function run(settings: Record<string, unknown>, plugin: FixtureActivitySyn
     const engine = new ActivitySyncEngine(resolver, writer, undefined, null, null, intake);
     const result = await engine.Run(CONN, { DryRun: dryRun, TriggerType: 'Manual', Limit: 10 }, provider, { ID: 'user-1' } as UserInfo, plugin);
     const progress = saved
-        .map((r) => (typeof r['Settings'] === 'string' ? JSON.parse(r['Settings'] as string).CalendarBackfill?.Progress : undefined))
+        .map((r) => (typeof r['Settings'] === 'string' && r['Settings'].startsWith('{') && r['Settings'].endsWith('}') ? JSON.parse(r['Settings']).CalendarBackfill?.Progress : undefined))
         .filter(Boolean);
-    return { result, progress };
+    return { result, progress, saved };
 }
 
 describe('ActivitySyncEngine: calendar backfill', () => {
@@ -197,6 +226,23 @@ describe('ActivitySyncEngine: calendar backfill', () => {
         expect(result.Success, result.Issues.join(' | ')).toBe(true);
         expect(plugin.Calls[0].CalendarBackfillFrom).toEqual(new Date(FROM));
         expect(progress).toEqual([{ From: FROM, Through: THROUGH.toISOString() }]);
+    });
+
+    // PR #519 review #3: Settings re-read for the stamp were parsed leniently, so a typo saved during the
+    // run became `{}` and the save replaced the whole column, consent block included.
+    it('leaves Settings an operator broke during the run exactly as they are', async () => {
+        const BROKEN = '{"Consent":{"Mode":"Tagged","Tag":"AIDP"},"CalendarBackfill":{"From":"2022-01-01"';
+        class BrokenMidRun extends BackfillingFixture {
+            protected override async FetchRaw(query: ActivitySourceQuery): Promise<RawBatch> {
+                const raw = await super.FetchRaw(query);
+                connectionRow['Settings'] = BROKEN;
+                return raw;
+            }
+        }
+        const { result, saved } = await run({ CalendarBackfill: { From: '2022-01-01' } }, new BrokenMidRun([meeting('ical-1')], THROUGH));
+        expect(saved.length, 'something was saved').toBeGreaterThan(0);
+        expect(saved.map((r) => r['Settings'])).toEqual(saved.map(() => BROKEN));
+        expect(result.Issues.join(' ')).toContain('Failed to persist the calendar backfill position');
     });
 
     it('resumes from the recorded progress', async () => {

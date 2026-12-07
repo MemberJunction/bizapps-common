@@ -109,7 +109,7 @@ describe('ConsentPolicyFromSettings', () => {
     });
 
     it('MergeConsentSweptThrough keeps every other key', () => {
-        const merged = JSON.parse(MergeConsentSweptThrough('{"StoreBody":"Full","Consent":{"Mode":"Tagged"}}', new Date('2026-11-10T00:00:00Z')));
+        const merged = JSON.parse(MergeConsentSweptThrough('{"StoreBody":"Full","Consent":{"Mode":"Tagged"}}', new Date('2026-11-10T00:00:00Z'))!);
         expect(merged).toEqual({ StoreBody: 'Full', Consent: { Mode: 'Tagged', SweptThrough: '2026-11-10T00:00:00.000Z' } });
     });
 });

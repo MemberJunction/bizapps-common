@@ -39,7 +39,7 @@
 import { DomainOf } from './participants.js';
 import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from './limits.config.js';
 import type { ActivitySourceKind, NormalizedItem } from './types.js';
-import { ParseConnectionSettings } from './watermark.js';
+import { ConnectionSettingsForWrite, ParseConnectionSettings } from './watermark.js';
 
 export type ConsentMode = 'KnownContact' | 'Tagged';
 
@@ -67,9 +67,10 @@ export interface ConsentPolicy {
      * its own Private mark, because the owner's decision was about their accounts' domains, not about
      * every message that answers one.
      *
-     * CONSEQUENCE FOR WITHDRAWAL: marking an item Private after capture no longer withdraws it, and a
-     * Private item whose tag is removed stays captured while a standing source still covers it. The
-     * skip tag is how the owner takes a single item back.
+     * CONSEQUENCE FOR WITHDRAWAL: only when a tag is removed. A Private item whose tag is removed stays
+     * captured while a standing source still covers it (without the opt-in it is withdrawn). Marking a
+     * captured item Private never withdrew it, with or without the opt-in. The skip tag is how the owner
+     * takes a single item back.
      */
     StandingIgnoresSensitivity: boolean;
 }
@@ -193,8 +194,9 @@ function standingFromBlock(block: Record<string, unknown>, mode: ConsentMode, ta
 }
 
 /** Record how far the late-tag sweep read, keeping every other Settings key. */
-export function MergeConsentSweptThrough(settings: string | null | undefined, at: Date): string {
-    const bag = ParseConnectionSettings(settings);
+export function MergeConsentSweptThrough(settings: string | null | undefined, at: Date): string | null {
+    const bag = ConnectionSettingsForWrite(settings);
+    if (bag === null) return null;
     const block = bag[CONSENT_SETTING];
     const consent: Record<string, unknown> = block !== null && typeof block === 'object' && !Array.isArray(block) ? { ...(block as Record<string, unknown>) } : {};
     // NEVER BACKWARDS. Two overlapping runs can finish out of order; the later save must not undo the

@@ -129,6 +129,6 @@ describe('SurfaceWatermark', () => {
 
     it('merges the calendar watermark without dropping other Settings keys', () => {
         const merged = MergeCalendarWatermark('{"StoreBody":"Full"}', at);
-        expect(JSON.parse(merged)).toEqual({ StoreBody: 'Full', CalendarLastSyncAt: at.toISOString() });
+        expect(JSON.parse(merged!)).toEqual({ StoreBody: 'Full', CalendarLastSyncAt: at.toISOString() });
     });
 });

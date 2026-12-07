@@ -500,7 +500,7 @@ export class ActivitySyncEngine {
         const since = SurfaceWatermark(plugin.Kind, connection.LastSyncAt, connection.Settings);
         // A CALENDAR setting, so only the calendar surface reads it, and refuses on it before the calendar
         // is read: running without a backfill someone asked for would look like a calendar with no past.
-        const backfillRead = plugin.Kind === 'Calendar' ? CalendarBackfillFromSettings(connection.Settings) : { Backfill: null };
+        const backfillRead = plugin.Kind === 'Calendar' ? CalendarBackfillFromSettings(connection.Settings, now) : { Backfill: null };
         if (backfillRead.Error !== undefined) {
             result.Issues.push(backfillRead.Error);
             return result;
@@ -522,7 +522,7 @@ export class ActivitySyncEngine {
         }
         result.Issues.push(...standingAsked.Issues);
         // Only standing consent reads the Private mark; on MJ 6.2 learning it costs three requests a window,
-        // or one when standing consent ignores the mark and only the message class is wanted. The same
+        // or two when standing consent ignores the mark and only the message class is wanted. The same
         // query goes to every lookup below, so all of them read the mail the same way.
         const fetchQuery: ActivitySourceQuery = {
             Mailbox: connection.Mailbox ?? '',
@@ -1392,8 +1392,7 @@ export class ActivitySyncEngine {
             user,
         );
         if (!(await row.Load(connectionID))) return false;
-        row.Settings = MergeConsentSweptThrough(row.Settings, at);
-        return row.Save();
+        return this.saveMergedSettings(row, MergeConsentSweptThrough(row.Settings, at), 'the late-tag sweep position');
     }
 
     /** Record how far the calendar backfill for `from` has read, so the next run resumes there. */
@@ -1409,7 +1408,21 @@ export class ActivitySyncEngine {
             user,
         );
         if (!(await row.Load(connectionID))) return false;
-        row.Settings = MergeCalendarBackfillProgress(row.Settings, from, through);
+        return this.saveMergedSettings(row, MergeCalendarBackfillProgress(row.Settings, from, through), 'the calendar backfill position');
+    }
+
+    /**
+     * Save a position merged into Settings, or nothing at all. A merge returns null when the stored
+     * Settings are not a JSON object (an operator saved a typo while the run read): writing then would
+     * replace the whole column, consent block included, so the row is left as it is and the position
+     * is recorded by a later run.
+     */
+    private async saveMergedSettings(row: mjBizAppsCommonActivitySyncConnectionEntity, merged: string | null, what: string): Promise<boolean> {
+        if (merged === null) {
+            LogError(`ActivitySync: connection ${row.ID} Settings are not a JSON object, so ${what} was not saved; the Settings were left as they are.`);
+            return false;
+        }
+        row.Settings = merged;
         return row.Save();
     }
 
@@ -1425,11 +1438,8 @@ export class ActivitySyncEngine {
             user,
         );
         if (!(await row.Load(connectionID))) return false;
-        if (kind === 'Calendar') {
-            row.Settings = MergeCalendarWatermark(row.Settings, at);
-        } else {
-            row.LastSyncAt = at;
-        }
+        if (kind === 'Calendar') return this.saveMergedSettings(row, MergeCalendarWatermark(row.Settings, at), 'the calendar watermark');
+        row.LastSyncAt = at;
         return row.Save();
     }
 

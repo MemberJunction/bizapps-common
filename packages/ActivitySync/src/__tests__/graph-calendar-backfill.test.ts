@@ -102,7 +102,9 @@ describe('GraphCalendarTransport: backfill of past meetings', () => {
         expect(calls(withBackfill)[0]).toEqual(calls(without)[0]);
         const backfillCalls = calls(withBackfill).slice(calls(without).length);
         expect(backfillCalls[0].StartDateTime).toEqual(FROM);
-        expect(backfillCalls.every((c) => c.EndDateTime.getTime() === ROLLING_START.getTime())).toBe(true);
+        // Read in slices: no backfill request reaches past where the rolling window begins, and the last one ends there.
+        expect(backfillCalls.every((c) => c.EndDateTime.getTime() <= ROLLING_START.getTime())).toBe(true);
+        expect(backfillCalls[backfillCalls.length - 1].EndDateTime).toEqual(ROLLING_START);
     });
 
     it('a meeting both reads see is returned once', async () => {
@@ -128,7 +130,9 @@ describe('GraphCalendarTransport: backfill of past meetings', () => {
         const batch = await transport(reader).Fetch({ ...QUERY, CalendarBackfillFrom: ROLLING_START });
 
         expect(calls(reader)).toHaveLength(calls(without).length);
-        expect(batch.BackfillThrough).toEqual(ROLLING_START);
+        // Nothing was read for this start, so no progress is recorded for it (PR #519 review #7: it used to
+        // record a `Through` earlier than its own `From`).
+        expect(batch.BackfillThrough).toBeUndefined();
     });
 
     // #518 review: a backfill that cannot page past one instant stays there every run. Saying "the next
@@ -141,6 +145,40 @@ describe('GraphCalendarTransport: backfill of past meetings', () => {
         expect(said).toMatch(/backfill.*will not move past .*until the limit is raised/i);
         expect(said).not.toMatch(/next run continues/i);
         expect(batch.BackfillThrough!.getTime()).toBeLessThan(ROLLING_START.getTime());
+    });
+
+    // PR #519 review #2: one /calendarView request across years makes Graph expand every recurring
+    // series over the whole span, on every page.
+    it('never asks Graph for more than 180 days at once, and still reads the whole range', async () => {
+        const reader = calendarReader(CALENDAR);
+        const batch = await transport(reader).Fetch({ ...QUERY, CalendarBackfillFrom: FROM });
+
+        for (const c of calls(reader)) {
+            if (c.EndDateTime.getTime() <= ROLLING_START.getTime()) {
+                expect(c.EndDateTime.getTime() - c.StartDateTime.getTime()).toBeLessThanOrEqual(180 * 86_400_000);
+            }
+        }
+        for (const e of PAST) expect(batch.Payloads.map((p) => p.id), e.id).toContain(e.id);
+        expect(batch.BackfillThrough).toEqual(ROLLING_START);
+    });
+
+    it('a failed backfill request keeps the rolling window, reports it, and records progress only up to it', async () => {
+        const inner = calendarReader(CALENDAR);
+        let refused = false;
+        const GetEvents = vi.fn(async (params: { NumEvents: number; StartDateTime?: Date; EndDateTime?: Date }, cred: unknown) => {
+            // The first 180-day slice answers; the second is refused, as a throttled Graph would.
+            if (params.StartDateTime!.getTime() >= FROM.getTime() + 180 * 86_400_000 && params.EndDateTime!.getTime() <= ROLLING_START.getTime()) {
+                refused = true;
+                return { Success: false, ErrorMessage: '503 Service Unavailable' };
+            }
+            return (inner.GetEvents as (p: typeof params, c: unknown) => Promise<unknown>)(params, cred);
+        });
+        const batch = await transport({ GetEvents } as unknown as GraphEventReader).Fetch({ ...QUERY, CalendarBackfillFrom: FROM });
+
+        expect(refused).toBe(true);
+        expect(batch.Payloads.map((p) => p.id)).toEqual(expect.arrayContaining(['recent', '2022-kickoff', '2022-review']));
+        expect(batch.Issues.join(' ')).toMatch(/backfill.*503 Service Unavailable/);
+        expect(batch.BackfillThrough).toEqual(new Date(FROM.getTime() + 180 * 86_400_000));
     });
 
     describe('when the page budget runs out', () => {
@@ -158,12 +196,18 @@ describe('GraphCalendarTransport: backfill of past meetings', () => {
         });
 
         it('everything before the progress mark was returned, so resuming there skips nothing', async () => {
-            const first = await transport(calendarReader(CALENDAR), 2).Fetch({ ...QUERY, CalendarBackfillFrom: FROM });
-            const second = await transport(calendarReader(CALENDAR), 2).Fetch({ ...QUERY, CalendarBackfillFrom: first.BackfillThrough });
-            const read = new Set([...first.Payloads, ...second.Payloads].map((p) => p.id));
+            const read = new Set<unknown>();
+            let from: Date | undefined = FROM;
+            const MAX_RUNS = 20; // a pass reads two pages here; nearly five years in half-year slices needs about ten
+            for (let run = 0; run < MAX_RUNS && from && from.getTime() < ROLLING_START.getTime(); run++) {
+                const batch = await transport(calendarReader(CALENDAR), 2).Fetch({ ...QUERY, CalendarBackfillFrom: from });
+                batch.Payloads.forEach((p) => read.add(p.id));
+                expect(batch.BackfillThrough!.getTime(), 'every pass moves on').toBeGreaterThan(from.getTime());
+                from = batch.BackfillThrough;
+            }
 
             for (const e of PAST) expect(read.has(e.id), e.id).toBe(true);
-            expect(second.BackfillThrough).toEqual(ROLLING_START);
+            expect(from).toEqual(ROLLING_START);
         });
     });
 });
