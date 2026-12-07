@@ -170,25 +170,116 @@ export class GraphCalendarTransport implements ActivityMessageTransport {
             // On later runs the same bound applies and saying so every time would be noise.
             issues.push(
                 `First calendar run for ${query.Mailbox}: the window starts ${this.LookbackDays} days ` +
-                    `back (${start.toISOString()}). Anything older was not read.`,
+                    `back (${start.toISOString()}). ` +
+                    (query.CalendarBackfillFrom
+                        ? `Older meetings are read by the backfill from ${query.CalendarBackfillFrom.toISOString()}.`
+                        : 'Anything older was not read.'),
             );
         }
 
         const provider = await this.Deps.ResolveProvider();
-        const read = await this.readWindow(provider, credential, query, start, end, issues);
-        return { Payloads: read.Payloads, Issues: issues, Capped: read.Capped };
+        const seen = new Set<string>();
+        const rolling = await this.readWindow(provider, credential, query, start, end, seen, issues, this.MaxPages);
+        const capped = rolling.Stop !== 'Done';
+        if (rolling.Stop === 'Budget') {
+            issues.push(
+                `The calendar read hit its limit of ${this.MaxPages} page(s) of ${query.Limit} events for ` +
+                    `${query.Mailbox}; the window holds more than this pass returned.`,
+            );
+        }
+        if (!query.CalendarBackfillFrom) return { Payloads: rolling.Payloads, Issues: issues, Capped: capped };
+
+        const backfill = await this.readBackfill(provider, credential, query, query.CalendarBackfillFrom, start, seen, issues);
+        return { Payloads: [...rolling.Payloads, ...backfill.Payloads], Issues: issues, Capped: capped, BackfillThrough: backfill.Through };
     }
 
     /**
-     * Every event in `[start, end]`, one page at a time.
+     * Past meetings in `[from, rollingStart]`, the slice of a backfill this pass can afford.
+     *
+     * ENDS WHERE THE ROLLING WINDOW BEGINS, so the two reads leave no gap and need no handover: once
+     * the backfill has caught up, each later pass reads only the sliver the rolling window let go of
+     * since the last one. Shares `seen` with the rolling read, so a meeting both see is returned once.
+     *
+     * READ IN SLICES OF {@link BACKFILL_SLICE_DAYS}: `/calendarView` expands every recurring series over
+     * the whole span of each request, so one request across years is slow on a busy calendar and can
+     * be refused outright. Progress moves one finished slice at a time.
+     *
+     * ITS OWN PAGE BUDGET (`MaxPages`, the same number as the rolling read's but spent separately), so a
+     * deep backfill can never starve the rolling window. When the budget runs out the pass says so and
+     * returns the cursor as `Through`: every meeting starting before it has been returned, so the next
+     * pass resumes there and skips nothing. Never `Capped`: that would withhold the calendar watermark
+     * for a reason that has nothing to do with the rolling window.
+     *
+     * A REFUSED REQUEST STOPS ONLY THE BACKFILL. The rolling window was already read and is current
+     * meetings; losing it to a throttled request for 2022 would stop today's sync. The refusal is
+     * reported, the meetings read so far are kept, and `Through` stays at the last finished slice.
+     * `Through` is absent when nothing was finished, so no progress is recorded.
+     */
+    private async readBackfill(
+        provider: GraphEventReader,
+        credential: GraphServicePrincipal,
+        query: ActivitySourceQuery,
+        from: Date,
+        rollingStart: Date,
+        seen: Set<string>,
+        issues: string[],
+    ): Promise<{ Payloads: Record<string, unknown>[]; Through?: Date }> {
+        if (from.getTime() >= rollingStart.getTime()) return { Payloads: [] };
+        const payloads: Record<string, unknown>[] = [];
+        let through: Date | undefined;
+        let sliceStart = from;
+        let pagesLeft = this.MaxPages;
+        try {
+            while (sliceStart.getTime() < rollingStart.getTime()) {
+                if (pagesLeft === 0) {
+                    issues.push(this.backfillStopped(query, from, sliceStart, rollingStart, 'Budget'));
+                    return { Payloads: payloads, Through: through };
+                }
+                const sliceEnd = new Date(Math.min(sliceStart.getTime() + BACKFILL_SLICE_DAYS * 86_400_000, rollingStart.getTime()));
+                const read = await this.readWindow(provider, credential, query, sliceStart, sliceEnd, seen, issues, pagesLeft);
+                payloads.push(...read.Payloads);
+                pagesLeft -= read.Pages;
+                if (read.Stop !== 'Done') {
+                    issues.push(this.backfillStopped(query, from, read.Cursor, rollingStart, read.Stop));
+                    return { Payloads: payloads, Through: read.Cursor };
+                }
+                through = sliceEnd;
+                sliceStart = sliceEnd;
+            }
+            return { Payloads: payloads, Through: through };
+        } catch (err) {
+            if (!(err instanceof Error)) throw err;
+            issues.push(
+                `The calendar backfill for ${query.Mailbox} failed reading from ${sliceStart.toISOString()}: ${err.message}. ` +
+                    `The rolling window was read and kept; the backfill resumes from ${(through ?? from).toISOString()} on the next run.`,
+            );
+            return { Payloads: payloads, Through: through };
+        }
+    }
+
+    /** Why a backfill pass stopped short. A stuck read starts at the same instant next run and sticks again. */
+    private backfillStopped(query: ActivitySourceQuery, from: Date, cursor: Date, rollingStart: Date, stop: 'Budget' | 'Stuck'): string {
+        const said = `The calendar backfill for ${query.Mailbox} read meetings from ${from.toISOString()} through ${cursor.toISOString()}`;
+        return stop === 'Budget'
+            ? `${said} and stopped at its limit of ${this.MaxPages} page(s) of ${query.Limit} events; the next run ` +
+                  `continues from there (it reaches ${rollingStart.toISOString()}, where the rolling window begins).`
+            : `${said} and will not move past ${cursor.toISOString()} until the limit is raised.`;
+    }
+
+    /**
+     * Every event in `[start, end]`, one page at a time, at most `maxPages` pages, and where it stopped.
      *
      * `/calendarView` is ordered by start, so the next page starts where the last one ended: at the
      * latest start it returned, less a millisecond. The window selects OVERLAP, so that page also
      * brings back events already read (anything still running at that instant, and ties at it);
-     * they are dropped by Graph `id` here rather than handed to the writer twice in one batch.
+     * they are dropped by Graph `id` here (`seen`) rather than handed to the writer twice in one batch.
+     * `seen` is shared with the other read of the pass: a backfill page holding only meetings the
+     * rolling read returned holds only meetings that run into the rolling window, so they all overlap
+     * the next cursor too, and the page is a real `Stuck`, not one the shared set invented.
      *
-     * CAPPED ONLY WHEN SOMETHING WAS LEFT UNREAD: the page budget ran out, or a full page could not
-     * move the cursor because more than `Limit` events overlap one instant.
+     * `Stop` says whether something was left unread: `Budget` when the page budget ran out, `Stuck` when
+     * a full page could not move the cursor because more than `Limit` events overlap one instant (said
+     * here, since only this loop knows the instant). Every event starting before `Cursor` was returned.
      */
     private async readWindow(
         provider: GraphEventReader,
@@ -196,22 +287,21 @@ export class GraphCalendarTransport implements ActivityMessageTransport {
         query: ActivitySourceQuery,
         start: Date,
         end: Date,
+        seen: Set<string>,
         issues: string[],
-    ): Promise<{ Payloads: Record<string, unknown>[]; Capped: boolean }> {
-        const seen = new Set<string>();
+        maxPages: number,
+    ): Promise<{ Payloads: Record<string, unknown>[]; Stop: 'Done' | 'Budget' | 'Stuck'; Cursor: Date; Pages: number }> {
         const payloads: Record<string, unknown>[] = [];
         let cursor = start;
-        let collapsedReported = false;
-        for (let page = 0; page < this.MaxPages; page++) {
+        for (let page = 0; page < maxPages; page++) {
             const read = await this.readPage(provider, credential, query, cursor, end);
-            if (read.RecurrenceExpanded === false && !collapsedReported) {
+            if (read.RecurrenceExpanded === false && !issues.includes(RECURRENCE_NOT_EXPANDED)) {
                 issues.push(RECURRENCE_NOT_EXPANDED);
-                collapsedReported = true;
             }
             const fresh = read.Events.filter((e) => firstSighting(e, seen));
             payloads.push(...fresh);
             if (read.Events.length < query.Limit) {
-                return { Payloads: payloads, Capped: false };
+                return { Payloads: payloads, Stop: 'Done', Cursor: end, Pages: page + 1 };
             }
             const next = latestStart(read.Events);
             if (fresh.length === 0 || next === null || next.getTime() - 1 <= cursor.getTime()) {
@@ -219,15 +309,11 @@ export class GraphCalendarTransport implements ActivityMessageTransport {
                     `The calendar read for ${query.Mailbox} could not page past ${cursor.toISOString()}: ` +
                         `more than ${query.Limit} events overlap that instant. Raise the limit to read the rest of the window.`,
                 );
-                return { Payloads: payloads, Capped: true };
+                return { Payloads: payloads, Stop: 'Stuck', Cursor: cursor, Pages: page + 1 };
             }
             cursor = new Date(next.getTime() - 1);
         }
-        issues.push(
-            `The calendar read hit its limit of ${this.MaxPages} page(s) of ${query.Limit} events for ` +
-                `${query.Mailbox}; the window holds more than this pass returned.`,
-        );
-        return { Payloads: payloads, Capped: true };
+        return { Payloads: payloads, Stop: 'Budget', Cursor: cursor, Pages: maxPages };
     }
 
     /** One `/calendarView` request from `from` to `end`. Throws on a refusal, never returns empty for one. */
@@ -274,6 +360,15 @@ export class GraphCalendarTransport implements ActivityMessageTransport {
  * began. That is wrong in a way no downstream check would catch, because a master and an occurrence
  * look alike.
  */
+/**
+ * The longest span one backfill request asks Graph for. `/calendarView` expands recurring series over
+ * the whole span of every request, so the cost of a page grows with the span, not with the page; half a
+ * year keeps each request near the rolling window's size while a backfill from years back still fits
+ * the default page budget in one pass on a sparse calendar.
+ */
+// ResourceGuard: bounds the span of each backfill /calendarView request.
+export const BACKFILL_SLICE_DAYS = 180;
+
 const RECURRENCE_NOT_EXPANDED =
     'Graph did not expand recurring series despite a bounded window, so repeating meetings ' +
     'are represented by their series master rather than by occurrences. Times for those ' +

@@ -73,8 +73,10 @@ connection for the mailbox. Pinned by `consent.test.ts` ("one email, two keys").
   An item that is missing is kept and reported. The proven replies in that thread are withdrawn with it,
   unless another tagged item in the thread remains.
 - **What withdrawal does.** The Activity row is kept for deal links, notes and holds. Its title becomes
-  "(withdrawn by the mailbox owner)". Its description and details are cleared, it becomes Private, its
-  participant links are deleted, and its ExternalID becomes `withdrawn:<activity id>`, so a later re-tag
+  "(withdrawn by the mailbox owner)". Its description, details and location (a meeting's address or
+  online-meeting link, cleared since #518) are cleared, it becomes Private whatever the connection's
+  `Settings.Visibility`, its participant links are deleted (consumer links such as `Regarding`, which an
+  extension or a user may add, are kept), and its ExternalID becomes `withdrawn:<activity id>`, so a later re-tag
   files the item afresh. The re-check is capped at 500 items per run, and the run reports when the cap binds.
 
 ## Consent is per connection (after review)
@@ -190,6 +192,22 @@ only when the engine asks (`ReadPrivateMarks`, set when standing consent is conf
 late-tag sweep (a tag does not depend on the mark), and an open window is closed at the newest message
 read, so mail arriving between requests cannot fill a probe page.
 
+**Opt-in: standing consent may ignore the mark (added 2026-12-07, #518).** A deployment whose leadership
+decided "log all of an account director's email with their owned accounts" sets
+`"StandingIgnoresSensitivity": true` in the Tagged block (default false; refused on KnownContact). A
+standing grant is then not refused for a Personal/Private/Confidential mark, and a missing sensitivity
+(mail or meeting) is not "unreadable". Unchanged: `BlockReason`, the skip tag, exclusions, Exclude rules
+and tag grants. Reply and ancestor continuation still yields to a Private mark: the decision was about
+the accounts' domains, not about every message that answers one. On MJ 6.2 the probe keeps the ORDINARY
+query (the only bounce/receipt guard there, still required: mail without that answer stays undecided)
+and the control, and skips only the sensitivity query, so two requests per window instead of three.
+#518 asked for ORDINARY alone; the PR #519 review showed that ORDINARY is read by presence, so without
+the control a message that moved folder after the read is marked `Other` and excluded for good. With
+the opt-in, a Private item whose tag is removed stays captured while a source still covers it (marking
+a captured item Private never withdrew it, opt-in or not); the skip tag is how the owner takes one back.
+`StandingRefusal` and `MarkUnreadable` take the rule as a required argument, so no caller applies the
+sensitivity rule without choosing which one.
+
 **The skip tag.** `SkipTag` is the owner's "never log this". It blocks an item in the `ConsentBlock`
 stage whatever else would capture it, so a skip-tagged item can neither be captured nor prove a reply.
 Withdrawal treats it as positive evidence: a captured item later found with the skip tag is withdrawn.
@@ -203,7 +221,8 @@ It is per message.
 | A source throws | That connection's run fails, nothing is decided, the watermark stays |
 | The connection has no `OwnerUserID` | Nothing is granted, an issue says so, tags still work |
 | The source returns an empty list | Nothing is granted, tags still work |
-| `SkipTag` or `Sources` on a KnownContact connection | The settings are refused |
+| `SkipTag`, `Sources` or `StandingIgnoresSensitivity` on a KnownContact connection | The settings are refused |
+| `StandingIgnoresSensitivity` is not `true` or `false` | The settings are refused |
 
 A source that failed must throw, never return an empty list: the two would otherwise look the same,
 and only one of them is true.

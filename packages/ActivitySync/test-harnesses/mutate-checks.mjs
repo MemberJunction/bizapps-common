@@ -443,8 +443,8 @@ const PRODUCT = [
         id: 'M-CAL5',
         file: CALENDAR,
         expect: ['warns when recurrence was not expanded despite a bounded window'],
-        from: '            if (read.RecurrenceExpanded === false && !collapsedReported) {',
-        to: '        if (false) {',
+        from: '            if (read.RecurrenceExpanded === false && !issues.includes(RECURRENCE_NOT_EXPANDED)) {',
+        to: '            if (false) {',
     },
     {
         id: 'M-CAL6',
@@ -457,15 +457,15 @@ const PRODUCT = [
         id: 'M-CAL7',
         file: CALENDAR,
         expect: ['flags a read that cannot page past an instant, which may have left events behind'],
-        from: '                return { Payloads: payloads, Capped: true };',
-        to: '                return { Payloads: payloads, Capped: false };',
+        from: "                return { Payloads: payloads, Stop: 'Stuck', Cursor: cursor, Pages: page + 1 };",
+        to: "                return { Payloads: payloads, Stop: 'Done', Cursor: cursor, Pages: page + 1 };",
     },
     {
         id: 'M-CAL9',
         file: CALENDAR,
         expect: ['stops at the page budget and says the window holds more'],
-        from: ['        );', '        return { Payloads: payloads, Capped: true };'].join('\n'),
-        to: ['        );', '        return { Payloads: payloads, Capped: false };'].join('\n'),
+        from: "        const capped = rolling.Stop !== 'Done';",
+        to: "        const capped = rolling.Stop === 'Stuck';",
     },
     /** A replayed calendar run that claims to be live writes rows indistinguishable from real ones. */
     {
@@ -820,8 +820,8 @@ const PRODUCT = [
         id: 'M-PM2',
         file: TRANSPORT,
         expect: ['a full sensitivity page is not a complete answer, even when every other answer is whole'],
-        from: '        if (sensitive.Full) return refused(',
-        to: '        if (false) return refused(',
+        from: '            if (answer.Full) return refused(',
+        to: '            if (false) return refused(',
     },
     /** The bounce leak found live: standing consent must refuse mail Graph did not name ordinary. */
     {
@@ -836,8 +836,8 @@ const PRODUCT = [
         id: 'M-PM4',
         file: CONSENT,
         expect: ['StandingRefusal accepts a probed mark as a readable Private mark'],
-        from: '        if (probedSensitivity(raw) === null || probedOrdinary(raw) === null) {',
-        to: '        if (probedSensitivity(raw) === null) {',
+        from: '        if (!ignoresSensitivity && (probedSensitivity(raw) === null || probedOrdinary(raw) === null)) {',
+        to: '        if (!ignoresSensitivity && probedSensitivity(raw) === null) {',
     },
     /** With the class expanded, every REPORT.* class is blocked whoever consented. */
     {
@@ -860,8 +860,180 @@ const PRODUCT = [
         id: 'M-PM7',
         file: INTAKE,
         expect: ['a tag removed from an owned-account item whose Private mark could not be read is kept, and counted unknown'],
-        from: "        if (MarkUnreadable(item.Raw, kind) !== null) return 'Unknown';",
-        to: "        if (MarkUnreadable(item.Raw, kind) !== null && false) return 'Unknown';",
+        from: "        if (MarkUnreadable(item.Raw, kind, ignoresSensitivity) !== null) return 'Unknown';",
+        to: "        if (MarkUnreadable(item.Raw, kind, ignoresSensitivity) !== null && false) return 'Unknown';",
+    },
+    /**
+     * #518 item 1, StandingIgnoresSensitivity. The opt-in drops the sensitivity answer, never the class:
+     * on MJ 6.2 the ORDINARY answer is the only bounce/receipt guard, so mail without it stays undecided.
+     */
+    {
+        id: 'M-SI1',
+        file: CONSENT,
+        expect: ['MJ 6.2: mail whose ORDINARY answer is missing stays undecided (the watermark holds)'],
+        from: '        if (ignoresSensitivity && probedOrdinary(raw) === null) {',
+        to: '        if (ignoresSensitivity && probedOrdinary(raw) === undefined) {',
+    },
+    /** The opt-in is what lets a Private mark through; without it the old rule must still apply. */
+    {
+        id: 'M-SI2',
+        file: CONSENT,
+        expect: ["does not capture a mail marked Private; only the owner's tag overrides that"],
+        from: '    if (ignoresSensitivity) return null;',
+        to: '    return null;',
+    },
+    /** With the opt-in the transport asks only for the class: one request, not three. */
+    {
+        id: 'M-SI3',
+        file: TRANSPORT,
+        expect: ['sends the read, the ORDINARY query and the control, and writes only the ordinary answer'],
+        from: '        const classOnly = query.StandingIgnoresSensitivity === true;',
+        to: '        const classOnly = query.StandingIgnoresSensitivity === false;',
+    },
+    /** #518 item 3: a withdrawn meeting keeps no address or meeting link. */
+    {
+        id: 'M-WD1',
+        file: 'src/consent-store.ts',
+        expect: ['clears Location with the other content, and keeps the row Private'],
+        from: '            activity.Location = null;',
+        to: '            activity.Location = activity.Location;',
+    },
+    /** #518 item 4: a Visibility nobody can read is refused, never defaulted. */
+    {
+        id: 'M-VIS1',
+        file: WRITER,
+        expect: ['refuses a value the column does not allow, naming the setting'],
+        from: "    if (value === 'Private' || value === 'Internal') return { Visibility: value };",
+        to: "    if (value === 'Private' || value === 'Internal' || true) return { Visibility: 'Private' };",
+    },
+    /**
+     * #518 item 2, the calendar backfill. Progress moves only after the slice was written in full, it
+     * never moves backwards, it belongs to the start it was recorded for, and the backfill ends where
+     * the rolling window begins.
+     */
+    {
+        id: 'M-BF1',
+        file: ENGINE,
+        expect: ['does not record progress when an item of the slice failed to write: the next run reads it again'],
+        from: '        if (!options.DryRun && backfill && batch.BackfillThrough && result.Failed === 0) {',
+        to: '        if (!options.DryRun && backfill && batch.BackfillThrough) {',
+    },
+    {
+        id: 'M-BF2',
+        file: WATER,
+        expect: ['never moves progress backwards: two overlapping runs can finish out of order'],
+        from: '    if (stored && stored !== \'Unreadable\' && stored.From.getTime() === from.getTime() && stored.Through.getTime() >= through.getTime()) {',
+        to: '    if (false) {',
+    },
+    {
+        id: 'M-BF3',
+        file: WATER,
+        expect: ['ignores progress recorded for another start: moving the start earlier must not skip the years between'],
+        from: '    const through = progress && progress.From.getTime() === from.getTime() ? progress.Through : null;',
+        to: '    const through = progress ? progress.Through : null;',
+    },
+    {
+        id: 'M-BF4',
+        file: CALENDAR,
+        expect: ['stops, reports it, and names how far it read so the next run resumes there'],
+        from: '                    return { Payloads: payloads, Through: read.Cursor };',
+        to: '                    return { Payloads: payloads, Through: rollingStart };',
+    },
+    {
+        id: 'M-BF5',
+        file: ENGINE,
+        expect: ['resumes from the recorded progress'],
+        from: '            CalendarBackfillFrom: backfill ? CalendarBackfillStart(backfill) : undefined,',
+        to: '            CalendarBackfillFrom: backfill ? backfill.From : undefined,',
+    },
+    {
+        id: 'M-BF6',
+        file: INTAKE,
+        expect: ['the calendar checks only the meetings this run read, so a backfill cannot crowd them out'],
+        from: '            ExternalIDs: readOnly ? [...new Set(present.map((i) => StableExternalId(i, plugin.Kind)))] : undefined,',
+        to: '            ExternalIDs: undefined,',
+    },
+    {
+        id: 'M-BF7',
+        file: WATER,
+        expect: ['writes nothing when the backfill was removed while the run was reading'],
+        from: "    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return JSON.stringify(bag);",
+        to: '',
+    },
+    {
+        id: 'M-BF8',
+        file: CALENDAR,
+        expect: ['when it cannot page past one instant, says the backfill will not move until the limit is raised'],
+        from: "        return stop === 'Budget'",
+        to: '        return true',
+    },
+    /** PR #519 review #2: backfill requests are bounded slices, and a failed one keeps the rolling window. */
+    {
+        id: 'M-BF9',
+        file: CALENDAR,
+        expect: ['never asks Graph for more than 180 days at once, and still reads the whole range'],
+        from: '                const sliceEnd = new Date(Math.min(sliceStart.getTime() + BACKFILL_SLICE_DAYS * 86_400_000, rollingStart.getTime()));',
+        to: '                const sliceEnd = rollingStart;',
+    },
+    {
+        id: 'M-BF10',
+        file: CALENDAR,
+        expect: ['a failed backfill request keeps the rolling window, reports it, and records progress only up to it'],
+        from: '            if (!(err instanceof Error)) throw err;',
+        to: '            throw err;',
+    },
+    /** PR #519 review #3: a merge never replaces Settings it cannot read as an object. */
+    {
+        id: 'M-SM1',
+        file: WATER,
+        expect: ['writes nothing over Settings that are not a JSON object'],
+        from: "    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;",
+        to: '    return (parsed ?? {}) as Record<string, unknown>;',
+    },
+    {
+        id: 'M-SM2',
+        file: ENGINE,
+        expect: ['leaves Settings an operator broke during the run exactly as they are'],
+        from: '        if (merged === null) {\n            LogError(',
+        to: '        if (merged === null && false) {\n            LogError(',
+    },
+    /** PR #519 review #6: the control guards the ORDINARY answer with the opt-in too. */
+    {
+        id: 'M-SI4',
+        file: TRANSPORT,
+        expect: ['a message that moved folder after the read stays undecided, not excluded as automatic mail'],
+        from: '        if (missed > 0) {',
+        to: '        if (missed > 0 && !classOnly) {',
+    },
+    /** PR #519 review #7: a backfill start is read strictly. */
+    {
+        id: 'M-BF11',
+        file: WATER,
+        expect: ['refuses a local time with no zone as From'],
+        from: '(?::(\\d{2})(?:\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2}))?$/',
+        to: '(?::(\\d{2})(?:\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})?)?$/',
+    },
+    {
+        id: 'M-BF12',
+        file: WATER,
+        expect: ['refuses a From in the future: a typo would otherwise do nothing, silently'],
+        from: '    if (from.getTime() > now.getTime()) {',
+        to: '    if (false) {',
+    },
+    /** PR #519 review (rkihm-BC): no backfill on a connection that never reads the Private mark. */
+    {
+        id: 'M-BF13',
+        file: WATER,
+        expect: ['a KnownContact connection is refused a backfill before the calendar is read', 'refuses a backfill on a connection that is not Tagged'],
+        from: "    if (mode !== 'Tagged') {",
+        to: '    if (false) {',
+    },
+    {
+        id: 'M-SV1',
+        file: WRITER,
+        expect: ['refuses Settings that are JSON but not an object (PR #519 review #7)'],
+        from: "    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {\n        return { Error: `ActivitySyncConnection.Settings must be a JSON object, so its",
+        to: "    if (false) {\n        return { Error: `ActivitySyncConnection.Settings must be a JSON object, so its",
     },
 ];
 

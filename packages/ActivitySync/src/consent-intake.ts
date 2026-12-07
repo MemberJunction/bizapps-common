@@ -34,6 +34,7 @@ import {
     MAX_WITHDRAW_CHECKS,
     PreferTaggedCopy,
     ReplyReferences,
+    StableExternalId,
     StableItem,
     StandingMatch,
     MarkUnreadable,
@@ -120,7 +121,7 @@ export class ConsentIntake {
         const add = (batch: readonly NormalizedItem[]): void => {
             for (const item of batch) {
                 const stable = StableItem(item, plugin.Kind);
-                items.set(stable.ExternalID, PreferTaggedCopy(items.get(stable.ExternalID), stable, policy.Tag, policy.SkipTag)); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+                items.set(stable.ExternalID, PreferTaggedCopy(items.get(stable.ExternalID), stable, policy.Tag, policy.SkipTag, policy.StandingIgnoresSensitivity)); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
             }
         };
         add(windowItems);
@@ -239,10 +240,18 @@ export class ConsentIntake {
         const maxWithdrawChecks = limits.ResourceGuards.MaxWithdrawChecks;
         const result: WithdrawResult = { Withdrawn: 0, Unknown: 0, Issues: [], Revoked: [] };
         const since = new Date(this.Now().getTime() - policy.WithdrawWindowDays * 86_400_000);
+        // THE CALENDAR IS NOT RE-READ PER CANDIDATE: this run's read is all it has, so a meeting it did
+        // not read (one a calendar backfill passed, or one that left the rolling window) cannot be judged.
+        // Only the meetings it read are asked for, by their stable ids: loading the rest filled the cap
+        // ahead of meetings that could be judged, loaded every backfilled consent each run for a month,
+        // and reported each unread tagged one as missing. Mail re-reads every candidate it loads.
+        const readOnly = plugin.Kind !== 'Message';
+        if (readOnly && present.length === 0) return result;
         const loaded = await store.ConsentedActivities({
             ConnectionID: connectionID,
             TypeCode: SURFACE_TYPE_CODE[plugin.Kind],
             ConsentedSince: since,
+            ExternalIDs: readOnly ? [...new Set(present.map((i) => StableExternalId(i, plugin.Kind)))] : undefined,
             MaxRows: maxWithdrawChecks + 1,
         });
         if (loaded.Failed) {
@@ -261,7 +270,12 @@ export class ConsentIntake {
             return result;
         }
         result.Issues.push(...seen.Issues);
-        const chosen = ChooseWithdrawals(candidates, seen.Items, policy.Tag, { SkipTag: policy.SkipTag, Standing: standing, Kind: plugin.Kind });
+        const chosen = ChooseWithdrawals(candidates, seen.Items, policy.Tag, {
+            SkipTag: policy.SkipTag,
+            Standing: standing,
+            Kind: plugin.Kind,
+            StandingIgnoresSensitivity: policy.StandingIgnoresSensitivity,
+        });
         result.Unknown = chosen.Unknown;
         const elsewhere = await store.ConsentedElsewhere(chosen.Rows.map((r) => r.ExternalID), connectionID);
         if (elsewhere.Failed) {
@@ -286,7 +300,7 @@ export class ConsentIntake {
         if (result.Unknown > 0) {
             result.Issues.push(
                 `${result.Unknown} tagged item(s) could not be found in the mailbox, or now rest on standing consent whose ` +
-                    'Private mark could not be read, and were kept, not withdrawn.',
+                    `${policy.StandingIgnoresSensitivity ? 'message class' : 'Private mark'} could not be read, and were kept, not withdrawn.`,
             );
         }
         return result;
@@ -303,7 +317,7 @@ export class ConsentIntake {
         const seen = new Map<string, NormalizedItem>();
         const keep = (item: NormalizedItem): void => {
             const stable = StableItem(item, plugin.Kind);
-            seen.set(stable.ExternalID, PreferTaggedCopy(seen.get(stable.ExternalID), stable, policy.Tag, policy.SkipTag)); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+            seen.set(stable.ExternalID, PreferTaggedCopy(seen.get(stable.ExternalID), stable, policy.Tag, policy.SkipTag, policy.StandingIgnoresSensitivity)); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
         };
         present.forEach(keep);
         if (plugin.Kind !== 'Message') return { Items: seen, Issues: [] };
@@ -328,6 +342,11 @@ export interface WithdrawalRules {
     /** This run's standing domains. An item they cover keeps its consent when its tag is removed. */
     Standing?: StandingDomains;
     Kind?: ActivitySourceKind;
+    /**
+     * `ConsentPolicy.StandingIgnoresSensitivity`: standing consent still holds for an item now marked
+     * Private, so removing its tag does not withdraw it. Absent: false, the stricter rule.
+     */
+    StandingIgnoresSensitivity?: boolean;
 }
 
 /**
@@ -356,8 +375,9 @@ export function ChooseWithdrawals(
         if (item === undefined) return false;
         if (HasTag(item.Raw, tag)) return true;
         if (!rules.Standing || StandingMatch(item, rules.Standing) === null) return false;
-        if (MarkUnreadable(item.Raw, kind) !== null) return 'Unknown';
-        return StandingRefusal(item.Raw, kind) === null;
+        const ignoresSensitivity = rules.StandingIgnoresSensitivity === true;
+        if (MarkUnreadable(item.Raw, kind, ignoresSensitivity) !== null) return 'Unknown';
+        return StandingRefusal(item.Raw, kind, ignoresSensitivity) === null;
     };
     let unknown = 0;
     const gone = new Set<string>();

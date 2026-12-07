@@ -2,8 +2,8 @@
  * One Activity plus N ActivityLink rows, atomically.
  *
  * ONE writer, TWO entry points (plans/mj-entity-action-workflow-adoption.md §3.2):
- * - `Write` — the sync engine's path. Synced rows set Visibility = 'Private' explicitly and dispatch
- *   registered extensions inside the write transaction.
+ * - `Write` — the sync engine's path. Synced rows take the connection's `Settings.Visibility`
+ *   (default 'Private', see `SyncVisibilityFromSettings`) and dispatch registered extensions inside the write transaction.
  * - `WriteManual` — the manual / declarative path (`Common.LogActivity`, UI logging). Visibility
  *   defaults to the column's own 'Internal', no connection is stamped, and sync extensions do NOT
  *   run — those fire on ingest, not on a record being logged (see §8 of the same plan).
@@ -57,6 +57,39 @@ export type ActivityStatusValue = 'Logged' | 'Scheduled' | 'Completed' | 'Cancel
 /** Mirrors `CK_Activity_Visibility`. */
 export type ActivityVisibilityValue = 'Internal' | 'Private';
 
+/** The key under `ActivitySyncConnection.Settings` that chooses who may see synced activities. */
+export const SYNC_VISIBILITY_SETTING = 'Visibility';
+
+export type SyncVisibilityResult = { Visibility: ActivityVisibilityValue; Error?: undefined } | { Visibility?: undefined; Error: string };
+
+/**
+ * Who may see the activities a connection syncs (`Settings.Visibility`). Absent: `Private`, which is
+ * what every synced row was before the setting existed.
+ *
+ * FAILS CLOSED, unlike `StoreBody`: a value that is present and not exactly `Private` or `Internal`
+ * is an error, never a quiet default. A mistyped "internal" falling back to Private would hide a whole
+ * team's mail from the people it was meant for, and a fallback the other way would publish it. The
+ * engine refuses the run on the error, before the mailbox is read, so no row is written either way.
+ */
+export function SyncVisibilityFromSettings(settings: string | null | undefined): SyncVisibilityResult {
+    const text = (settings ?? '').trim();
+    if (!text) return { Visibility: 'Private' };
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(text);
+    } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e;
+        return { Error: `ActivitySyncConnection.Settings is not JSON (${e.message}), so its ${SYNC_VISIBILITY_SETTING} cannot be read.` };
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { Error: `ActivitySyncConnection.Settings must be a JSON object, so its ${SYNC_VISIBILITY_SETTING} cannot be read.` };
+    }
+    if (!(SYNC_VISIBILITY_SETTING in parsed)) return { Visibility: 'Private' };
+    const value = (parsed as Record<string, unknown>)[SYNC_VISIBILITY_SETTING];
+    if (value === 'Private' || value === 'Internal') return { Visibility: value };
+    return { Error: `Settings.${SYNC_VISIBILITY_SETTING} is ${JSON.stringify(value)}; use "Private" or "Internal".` };
+}
+
 /** How much of an included body to persist. Default Snippet — Full is a per-connection opt-in. */
 export type StoreBodyPolicy = 'None' | 'Snippet' | 'Full';
 
@@ -107,6 +140,11 @@ export interface WriteActivityInput {
     SourceSystem: string;
     /** Integration for a live provider; System for a fixture — never Integration from a non-live source. */
     Source: ActivitySourceValue;
+    /**
+     * Who may see the row, from {@link SyncVisibilityFromSettings}. Required, so the writer never
+     * decides it: a caller that forgot would otherwise get a default nobody chose for that connection.
+     */
+    Visibility: ActivityVisibilityValue;
     Resolved: ResolvedParty[];
     Unresolved: UnresolvedParty[];
     /** Default Snippet. Independent of SkippedContentPolicy. */
@@ -117,7 +155,7 @@ export interface WriteActivityInput {
  * A manually or declaratively logged activity — no sync connection, no ingest item.
  *
  * Defaults follow the column defaults for a manual log: Visibility 'Internal' (the sync path's
- * 'Private' is for mail nobody chose to share), Status 'Logged', Direction 'Internal',
+ * default 'Private' is for mail nobody chose to share), Status 'Logged', Direction 'Internal',
  * Source 'Manual'. 'Integration' is deliberately not accepted here — that word belongs to the
  * sync engine's entry point.
  */
@@ -191,7 +229,7 @@ export function ValidateManualActivityInput(input: WriteManualActivityInput): st
 }
 
 export class ActivityWriter {
-    /** The sync engine's entry point: connection-stamped, Visibility 'Private', extensions dispatched. */
+    /** The sync engine's entry point: connection-stamped, the connection's Visibility, extensions dispatched. */
     public async Write(
         input: WriteActivityInput,
         provider: IMetadataProvider,
@@ -395,7 +433,7 @@ export class ActivityWriter {
         activity.Description = BodyForStorage(input.Item.Body, input.StoreBody ?? 'Snippet');
         activity.Direction = input.Item.Direction;
         activity.Status = input.Item.Cancelled ? 'Cancelled' : 'Logged';
-        activity.Visibility = 'Private';
+        activity.Visibility = input.Visibility;
         activity.Source = input.Source;
         activity.Location = input.Item.Location;
         activity.Details = JSON.stringify(input.Item.Raw);
