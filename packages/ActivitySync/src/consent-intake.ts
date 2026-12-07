@@ -232,20 +232,26 @@ export class ConsentIntake {
     ): Promise<WithdrawResult> {
         const result: WithdrawResult = { Withdrawn: 0, Unknown: 0, Issues: [], Revoked: [] };
         const since = new Date(this.Now().getTime() - policy.WithdrawWindowDays * 86_400_000);
+        // THE CALENDAR IS NOT RE-READ PER CANDIDATE: this run's read is all it has, so a meeting it did
+        // not read (one a calendar backfill passed, or one that left the rolling window) cannot be judged
+        // whatever its rank. Those must not fill the cap ahead of meetings that can, so the calendar loads
+        // the window and ranks what it read first. Mail re-reads every candidate, so the cap stays a read.
+        const ranksByRead = plugin.Kind !== 'Message';
         const loaded = await store.ConsentedActivities({
             ConnectionID: connectionID,
             TypeCode: SURFACE_TYPE_CODE[plugin.Kind],
             ConsentedSince: since,
-            MaxRows: MAX_WITHDRAW_CHECKS + 1,
+            MaxRows: ranksByRead ? undefined : MAX_WITHDRAW_CHECKS + 1,
         });
         if (loaded.Failed) {
             result.Issues.push(`Withdrawal skipped: ${loaded.Issue}`);
             return result;
         }
         if (loaded.Value.length > MAX_WITHDRAW_CHECKS) {
-            result.Issues.push(`More than ${MAX_WITHDRAW_CHECKS} consented items in the window; only the newest were checked for a removed tag.`);
+            const which = ranksByRead ? 'the ones this run read came first' : 'only the newest were checked';
+            result.Issues.push(`More than ${MAX_WITHDRAW_CHECKS} consented items in the window; ${which} for a removed tag.`);
         }
-        const candidates = loaded.Value.slice(0, MAX_WITHDRAW_CHECKS);
+        const candidates = (ranksByRead ? readFirst(loaded.Value, present) : loaded.Value).slice(0, MAX_WITHDRAW_CHECKS);
         if (candidates.length === 0) return result;
 
         const seen = await this.currentState(plugin, query, present, candidates, policy);
@@ -380,6 +386,12 @@ export function ChooseWithdrawals(
         next.forEach((r) => gone.add(r.ExternalID));
     }
     return { Rows: candidates.filter((c) => gone.has(c.ExternalID)), Unknown: unknown }; // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+}
+
+/** `records` with the ones `present` holds first, each group keeping its order (newest consent first). */
+function readFirst(records: readonly ConsentRecord[], present: readonly NormalizedItem[]): ConsentRecord[] {
+    const read = new Set(present.map((i) => i.ExternalID)); // uuid-compare-ok: an iCalUId, not a UUID
+    return [...records.filter((r) => read.has(r.ExternalID)), ...records.filter((r) => !read.has(r.ExternalID))]; // uuid-compare-ok: an iCalUId, not a UUID
 }
 
 /** The Message-ID a proven capture was proven by: the last `<...>` in its reason. */

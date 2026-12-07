@@ -291,6 +291,11 @@ is genuinely provider-specific.
     stops ingesting, permanently and with no error. Calendar sources advance on ingest time.
     Meetings older than the rolling window are read by an opt-in backfill (`Settings.CalendarBackfill`,
     #518) with its own progress mark; it never reads the calendar watermark as an event time.
+    The backfill is one pass, like a meeting that has aged out of the rolling window: a meeting it
+    passed is not read again, so a tag added or removed on it later is not seen, and a meeting it
+    refused stays refused. Changing `From` restarts it (meetings already written count as duplicates).
+    Withdrawal checks the meetings the run read before any it did not, so a large backfill cannot push
+    current meetings out of `MaxWithdrawChecks`.
   - **Never advance past a failure.** A *discarded* item has been seen to a conclusion and the
     watermark may pass it; a *failed* one has not, and because most sources have no date filter,
     anything the watermark passes can never be re-fetched. Losing it is permanent.

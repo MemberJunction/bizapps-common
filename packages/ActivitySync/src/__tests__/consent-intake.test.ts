@@ -11,6 +11,7 @@ import { BaseActivitySyncProvider } from '../BaseActivitySyncProvider.js';
 import { MergeConsentSweptThrough, PROP_IN_REPLY_TO, type ConsentPolicy } from '../consent.js';
 import { ChooseWithdrawals, ConsentIntake, MAX_SWEEP_REQUESTS, ParticipantsFromDetails, SWEEP_OVERLAP_MS, SWEEP_WIDE_PAGE, ViaOf } from '../consent-intake.js';
 import type { ConsentQuery, ConsentRecord, ConsentStore, StoreResult } from '../consent-store.js';
+import { RegisterActivitySyncLimits, ResetActivitySyncLimits } from '../limits.config.js';
 import { RecordedMessageTransport } from '../providers/RecordedMessageTransport.js';
 import type { ActivitySourceKind, ActivitySourceQuery, NormalizedItem, RawBatch } from '../types.js';
 
@@ -163,6 +164,26 @@ describe('Withdraw', () => {
         await intake.Withdraw(mail, query, [], policy, CONN1, true, store);
         const asked = mail.Calls.flatMap((c) => (c.Lookup?.Kind === 'MessageIds' ? c.Lookup.MessageIds : []));
         expect(asked).toEqual(['<m1@x>']);
+    });
+
+    // #518 review: a calendar backfill consents many old meetings in one run, newer (by record) than the
+    // rolling window's captures. The calendar is not re-read per candidate, so a meeting this run did not
+    // read cannot be judged anyway; letting those fill the cap left a current, untagged meeting unchecked.
+    it('the calendar checks the meetings this run read before any it did not, inside the cap', async () => {
+        RegisterActivitySyncLimits({ ResourceGuards: { MaxWithdrawChecks: 2 } });
+        try {
+            const store = new MemoryStore([
+                consent('ical-current', TAGGED, { type: 'Meeting', at: daysAgo(3) }),
+                consent('ical-2022-a', TAGGED, { type: 'Meeting', at: daysAgo(1) }),
+                consent('ical-2022-b', TAGGED, { type: 'Meeting', at: daysAgo(1) }),
+            ]);
+            const present = [toItem({ id: 'ical-current', iCalUId: 'ical-current', categories: [] })];
+            const res = await intake.Withdraw(new Mailbox('Calendar', []), query, present, policy, CONN1, true, store);
+            expect(res.Withdrawn).toBe(1);
+            expect(res.Issues.join(' ')).toContain('More than 2 consented items');
+        } finally {
+            ResetActivitySyncLimits();
+        }
     });
 
     it('F4: an item consented recently is re-checked whatever the date of the message itself', async () => {

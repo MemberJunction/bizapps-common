@@ -946,6 +946,27 @@ const PRODUCT = [
         from: '            CalendarBackfillFrom: backfill ? CalendarBackfillStart(backfill) : undefined,',
         to: '            CalendarBackfillFrom: backfill ? backfill.From : undefined,',
     },
+    {
+        id: 'M-BF6',
+        file: INTAKE,
+        expect: ['the calendar checks the meetings this run read before any it did not, inside the cap'],
+        from: '        const candidates = (ranksByRead ? readFirst(loaded.Value, present) : loaded.Value).slice(0, maxWithdrawChecks);',
+        to: '        const candidates = loaded.Value.slice(0, maxWithdrawChecks);',
+    },
+    {
+        id: 'M-BF7',
+        file: WATER,
+        expect: ['writes nothing when the backfill was removed while the run was reading'],
+        from: "    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return JSON.stringify(bag);",
+        to: '',
+    },
+    {
+        id: 'M-BF8',
+        file: CALENDAR,
+        expect: ['when it cannot page past one instant, says the backfill will not move until the limit is raised'],
+        from: "            read.Stop === 'Budget'",
+        to: '            true',
+    },
 ];
 
 // Suite running, signal-safe restore and argument validation live in the shared module, which the

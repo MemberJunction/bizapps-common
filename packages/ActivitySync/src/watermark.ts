@@ -193,11 +193,15 @@ export function CalendarBackfillStart(backfill: CalendarBackfill): Date {
  * Record how far the backfill for `from` has read, keeping every other Settings key and the configured
  * block as the operator wrote it. NEVER BACKWARDS for the same start: two overlapping runs can finish
  * out of order, and the later save must not undo the further point the other one recorded.
+ *
+ * NOTHING IS WRITTEN WHEN THE BLOCK IS GONE (an operator removed it while the run read): a block holding
+ * only `Progress` has no `From`, and every later calendar run would refuse it as a bad setting.
  */
 export function MergeCalendarBackfillProgress(settings: string | null | undefined, from: Date, through: Date): string {
     const bag = ParseConnectionSettings(settings);
     const raw = bag[CALENDAR_BACKFILL_SETTING];
-    const block: Record<string, unknown> = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return JSON.stringify(bag);
+    const block: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
     const stored = backfillProgress(block['Progress']);
     if (stored && stored !== 'Unreadable' && stored.From.getTime() === from.getTime() && stored.Through.getTime() >= through.getTime()) {
         return JSON.stringify(bag);

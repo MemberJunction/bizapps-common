@@ -84,6 +84,15 @@ describe('CalendarBackfillStart', () => {
 describe('MergeCalendarBackfillProgress', () => {
     const base = JSON.stringify({ StoreBody: 'Full', CalendarBackfill: { From: '2022-01-01' } });
 
+    // #518 review: a run that ends after the operator removed the backfill must not write a block with
+    // no From back, which every later calendar run would refuse as a bad setting.
+    it('writes nothing when the backfill was removed while the run was reading', () => {
+        const removed = JSON.stringify({ StoreBody: 'Full' });
+        const merged = MergeCalendarBackfillProgress(removed, new Date(FROM), new Date('2023-05-01T00:00:00Z'));
+        expect(JSON.parse(merged)).toEqual({ StoreBody: 'Full' });
+        expect(CalendarBackfillFromSettings(merged)).toEqual({ Backfill: null });
+    });
+
     it('records progress under the start it belongs to, keeping every other key', () => {
         const merged = JSON.parse(MergeCalendarBackfillProgress(base, new Date(FROM), new Date('2023-05-01T00:00:00Z')));
         expect(merged).toEqual({ StoreBody: 'Full', CalendarBackfill: { From: '2022-01-01', Progress: { From: FROM, Through: '2023-05-01T00:00:00.000Z' } } });
