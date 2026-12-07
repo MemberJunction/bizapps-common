@@ -10,7 +10,7 @@
  * the sync wrote. `Location` is a meeting's address or online-meeting link, so it is content too. This is
  * the ROW only: Activities track record changes, so the Record Changes history still holds the original
  * values, and `SentimentScore` (derived from the content by the tagging pipeline, not by the writer) is
- * kept. Both predate #518; see the follow-up issue linked from PR #519.
+ * kept. Both predate #518; tracked in #521.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IMetadataProvider, UserInfo } from '@memberjunction/core';
