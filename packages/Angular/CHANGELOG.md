@@ -1,5 +1,11 @@
 # @mj-biz-apps/common-ng
 
+## 5.71.0
+
+### Patch Changes
+
+- @mj-biz-apps/common-entities@5.71.0
+
 ## 5.70.0
 
 ### Patch Changes
