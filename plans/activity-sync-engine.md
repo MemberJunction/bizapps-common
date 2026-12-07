@@ -289,6 +289,8 @@ is genuinely provider-specific.
   - A **calendar** source must never advance on `max(StartedAt)` — a meeting's start is routinely
     in the future, so one December event pins the watermark to December and the calendar silently
     stops ingesting, permanently and with no error. Calendar sources advance on ingest time.
+    Meetings older than the rolling window are read by an opt-in backfill (`Settings.CalendarBackfill`,
+    #518) with its own progress mark; it never reads the calendar watermark as an event time.
   - **Never advance past a failure.** A *discarded* item has been seen to a conclusion and the
     watermark may pass it; a *failed* one has not, and because most sources have no date filter,
     anything the watermark passes can never be re-fetched. Losing it is permanent.
@@ -501,8 +503,10 @@ allowed, and the fixture provider is how the engine is exercised until the polic
 1. **Body storage for INCLUDED activities.** `ActivitySyncConnectionSettings.StoreBody`:
    `'None' | 'Snippet' | 'Full'`, default `'Snippet'`. The writer persists `Activity.Description`
    through `BodyForStorage`; `Full` is a per-connection opt-in. Independent of `SkippedContentPolicy`.
-2. **`Activity.Visibility` for synced mail.** The writer sets `Visibility = 'Private'` explicitly.
-   Column default `Internal` stays for manually logged rows.
+2. **`Activity.Visibility` for synced mail.** The writer sets the connection's `Settings.Visibility`
+   (`'Private' | 'Internal'`, default `'Private'`; any other value stops the run before the mailbox is
+   read; added for #518). Withdrawn rows are always `Private`. Column default `Internal` stays for
+   manually logged rows.
 3. **Composes with #46 / #47 — CLOSED for this design (Amith, 2026-08-30). Not a gate.**
    #47 records that `MJ_BizApps_Common: People` grants the `UI` role `CanRead = 1` — CodeGen's
    default, not a choice made for People — so on a host whose middleware grants `UI` to every

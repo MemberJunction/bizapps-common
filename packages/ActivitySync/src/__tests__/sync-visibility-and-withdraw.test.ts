@@ -136,6 +136,40 @@ describe('DatabaseConsentStore.Withdraw', () => {
         H.links = [];
     });
 
+    /**
+     * THE CHECK THAT WOULD HAVE CAUGHT #518 ITEM 3. Every field the sync writer sets is either replaced by
+     * withdrawal or named here with the reason it may stay. A content field added to the writer later
+     * fails this test until someone decides what withdrawal does with it.
+     */
+    it('replaces every field the sync writer sets, except the ones that hold no content', async () => {
+        const KEPT: Record<string, string> = {
+            ActivityTypeID: 'what kind of activity, not what it said',
+            StartedAt: 'that and when it happened; kept so deal timelines stay whole',
+            EndedAt: 'as StartedAt',
+            Direction: 'inbound or outbound, no content',
+            Status: 'Logged or Cancelled, no content',
+            Source: 'how the row was made',
+            SourceSystem: 'which provider',
+            ActivitySyncConnectionID: 'which connection, needed to find it again',
+            LoggedByUserID: 'the run user, an audit field',
+        };
+        const written = fakeProvider();
+        const item: NormalizedItem = { ...MEETING, ExternalThreadID: 'conv-1', Raw: { subject: 'Quarterly review' } };
+        await new ActivityWriter().Write(
+            { Item: item, ConnectionID: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', SourceSystem: 'Microsoft365', Source: 'Integration', Resolved: [], Unresolved: [], Visibility: 'Internal', StoreBody: 'Full' },
+            written.provider,
+            USER,
+        );
+        const asWritten = Object.fromEntries(Object.entries(written.saved[0]).filter(([k, v]) => typeof v !== 'function' && k !== 'ID'));
+
+        const withdrawn = fakeProvider(asWritten);
+        expect(await new DatabaseConsentStore(withdrawn.provider, USER).Withdraw(ACTIVITY_ID)).toBeNull();
+        const after = withdrawn.saved[0];
+
+        const survived = Object.keys(asWritten).filter((field) => !(field in KEPT) && after[field] === asWritten[field] && asWritten[field] !== null);
+        expect(survived, 'fields the writer set that withdrawal left as they were').toEqual([]);
+    });
+
     it('clears Location with the other content, and keeps the row Private', async () => {
         const { provider, saved } = fakeProvider({ Location: 'https://teams.example/meet/123', Visibility: 'Internal', Title: 'Quarterly review' });
         expect(await new DatabaseConsentStore(provider, USER).Withdraw(ACTIVITY_ID)).toBeNull();
