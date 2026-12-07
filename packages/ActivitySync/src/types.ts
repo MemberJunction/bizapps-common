@@ -166,6 +166,12 @@ export interface ActivitySourceQuery {
      * means false: both are learned.
      */
     StandingIgnoresSensitivity?: boolean;
+    /**
+     * CALENDAR ONLY: also read past meetings from this instant up to where the rolling window begins,
+     * a bounded slice per pass (`Settings.CalendarBackfill`, see `CalendarBackfillFromSettings`). The
+     * engine passes the recorded progress, or the configured start before any. Absent: no backfill.
+     */
+    CalendarBackfillFrom?: Date;
 }
 
 export type ActivityLookup =
@@ -201,6 +207,13 @@ export interface RawBatch {
      * sent-time filter of a delayed message. Ignored when `Capped`.
      */
     ReadThrough?: Date;
+    /**
+     * How far a calendar BACKFILL read (`ActivitySourceQuery.CalendarBackfillFrom`): every meeting
+     * starting before this instant and after the start it was given has been returned. Equal to the
+     * rolling window's start when the backfill caught up. Independent of `Capped` and `ReadThrough`,
+     * which describe the rolling read.
+     */
+    BackfillThrough?: Date;
 }
 
 /** One provider pass. */
@@ -219,6 +232,8 @@ export interface ActivitySourceBatch {
      * capped answer as complete (a missing copy is not a removed tag; an unread window is not swept).
      */
     Capped?: boolean;
+    /** `RawBatch.BackfillThrough`, passed through: how far a calendar backfill read. */
+    BackfillThrough?: Date;
     /**
      * True when the provider did not complete a look — a throw from FetchRaw / transport / auth —
      * not an empty mailbox and not a deliberate live-fetch refusal. The engine must not treat

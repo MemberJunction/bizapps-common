@@ -121,6 +121,91 @@ export function MergeCalendarWatermark(settings: string | null | undefined, at: 
     return JSON.stringify(bag);
 }
 
+/** The key under `ActivitySyncConnection.Settings` that asks for a backfill of past meetings. */
+export const CALENDAR_BACKFILL_SETTING = 'CalendarBackfill';
+
+/** Where a calendar backfill starts, and how far the last run that recorded progress got. */
+export interface CalendarBackfill {
+    From: Date;
+    /** Every meeting starting before this has been read. Null before the first slice lands. */
+    Through: Date | null;
+}
+
+export type CalendarBackfillResult = { Backfill: CalendarBackfill | null; Error?: undefined } | { Backfill?: undefined; Error: string };
+
+/**
+ * `Settings.CalendarBackfill`: `{"From":"2022-01-01"}`, plus the `Progress` the engine records.
+ *
+ * AN EXPLICIT START, NEVER `LastSyncAt` OR THE CALENDAR WATERMARK. Both record when we last looked;
+ * read as an event time they lose meetings (the bug `GraphCalendarTransport.Fetch` documents).
+ *
+ * PROGRESS BELONGS TO A START. It is kept as `{ From, Through }` and used only while `From` matches the
+ * configured start, so an operator who moves the start earlier gets the earlier years read rather than
+ * skipped past a mark recorded for a later start. Re-reading what was already filed costs only the
+ * dedupe lookup.
+ *
+ * FAILS CLOSED, like the consent block: a block that is present and unreadable is an error, and the
+ * engine refuses the calendar run on it rather than running without the backfill someone asked for.
+ */
+export function CalendarBackfillFromSettings(settings: string | null | undefined): CalendarBackfillResult {
+    const text = (settings ?? '').trim();
+    if (!text) return { Backfill: null };
+    let bag: unknown;
+    try {
+        bag = JSON.parse(text);
+    } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e;
+        return { Error: `ActivitySyncConnection.Settings is not JSON (${e.message}), so ${CALENDAR_BACKFILL_SETTING} cannot be read.` };
+    }
+    const block = bag !== null && typeof bag === 'object' && !Array.isArray(bag) ? (bag as Record<string, unknown>)[CALENDAR_BACKFILL_SETTING] : undefined;
+    if (block === undefined) return { Backfill: null };
+    if (block === null || typeof block !== 'object' || Array.isArray(block)) {
+        return { Error: `Settings.${CALENDAR_BACKFILL_SETTING} must be an object like {"From":"2022-01-01"}.` };
+    }
+    const fields = block as Record<string, unknown>;
+    const from = typeof fields['From'] === 'string' ? asDate(fields['From']) : null;
+    if (!from) {
+        return { Error: `Settings.${CALENDAR_BACKFILL_SETTING}.From is ${JSON.stringify(fields['From'])}; it must be a date such as "2022-01-01".` };
+    }
+    const progress = backfillProgress(fields['Progress']);
+    if (progress === 'Unreadable') {
+        return { Error: `Settings.${CALENDAR_BACKFILL_SETTING}.Progress cannot be read; remove it to restart the backfill from ${fields['From']}.` };
+    }
+    const through = progress && progress.From.getTime() === from.getTime() ? progress.Through : null;
+    return { Backfill: { From: from, Through: through } };
+}
+
+function backfillProgress(raw: unknown): { From: Date; Through: Date } | null | 'Unreadable' {
+    if (raw === undefined) return null;
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return 'Unreadable';
+    const p = raw as Record<string, unknown>;
+    const from = typeof p['From'] === 'string' ? asDate(p['From']) : null;
+    const through = typeof p['Through'] === 'string' ? asDate(p['Through']) : null;
+    return from && through ? { From: from, Through: through } : 'Unreadable';
+}
+
+/** Where this run's backfill starts: the progress mark once there is one, else the configured start. */
+export function CalendarBackfillStart(backfill: CalendarBackfill): Date {
+    return backfill.Through ?? backfill.From;
+}
+
+/**
+ * Record how far the backfill for `from` has read, keeping every other Settings key and the configured
+ * block as the operator wrote it. NEVER BACKWARDS for the same start: two overlapping runs can finish
+ * out of order, and the later save must not undo the further point the other one recorded.
+ */
+export function MergeCalendarBackfillProgress(settings: string | null | undefined, from: Date, through: Date): string {
+    const bag = ParseConnectionSettings(settings);
+    const raw = bag[CALENDAR_BACKFILL_SETTING];
+    const block: Record<string, unknown> = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
+    const stored = backfillProgress(block['Progress']);
+    if (stored && stored !== 'Unreadable' && stored.From.getTime() === from.getTime() && stored.Through.getTime() >= through.getTime()) {
+        return JSON.stringify(bag);
+    }
+    bag[CALENDAR_BACKFILL_SETTING] = { ...block, Progress: { From: from.toISOString(), Through: through.toISOString() } };
+    return JSON.stringify(bag);
+}
+
 export function NextWatermark(current: Date | null, candidate: Date | null, outcome: RunOutcome): Date | null {
     if (!CanAdvanceWatermark(outcome) || candidate === null) {
         return current;
