@@ -131,6 +131,18 @@ describe('GraphCalendarTransport: backfill of past meetings', () => {
         expect(batch.BackfillThrough).toEqual(ROLLING_START);
     });
 
+    // #518 review: a backfill that cannot page past one instant stays there every run. Saying "the next
+    // run continues" would promise progress that will not come.
+    it('when it cannot page past one instant, says the backfill will not move until the limit is raised', async () => {
+        const crowded = ['a', 'b', 'c', 'd'].map((id) => event(`crowd-${id}`, '2023-03-15T10:00:00Z'));
+        const batch = await transport(calendarReader([...crowded, RECENT])).Fetch({ ...QUERY, CalendarBackfillFrom: FROM });
+        const said = batch.Issues.join(' ');
+
+        expect(said).toMatch(/backfill.*will not move past .*until the limit is raised/i);
+        expect(said).not.toMatch(/next run continues/i);
+        expect(batch.BackfillThrough!.getTime()).toBeLessThan(ROLLING_START.getTime());
+    });
+
     describe('when the page budget runs out', () => {
         it('stops, reports it, and names how far it read so the next run resumes there', async () => {
             const reader = calendarReader(CALENDAR);

@@ -93,8 +93,11 @@ export class ConsentStage implements IQualificationStage {
             // NOT A DECISION, FOR MAIL. An exclusion lets the mail watermark pass the item, and the next run
             // never reads it again, so a probe that failed once would lose owned-account mail for good.
             // Throwing makes the engine record it Failed: the watermark holds and the next run decides it.
-            // The calendar re-reads its whole window every run, so an excluded meeting is judged again
-            // anyway; it keeps the plain refusal below.
+            // The calendar re-reads its rolling window every run, so an excluded meeting there is judged
+            // again anyway; it keeps the plain refusal below. A meeting a calendar backfill (#518) read is
+            // not read again once its progress passes it, so there the refusal is final: it fails closed
+            // (nothing captured), Graph sends `sensitivity` on every event, and changing the backfill's
+            // From re-reads the range.
             const ignoresSensitivity = ctx.StandingIgnoresSensitivity === true;
             const unreadable = ctx.Kind === 'Message' ? MarkUnreadable(item.Raw, ctx.Kind, ignoresSensitivity) : null;
             if (unreadable) throw new MarkUnreadableError(`Standing consent covers ${where}, but ${unreadable}; left for the next run.`);

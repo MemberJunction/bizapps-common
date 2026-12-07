@@ -218,10 +218,13 @@ export class GraphCalendarTransport implements ActivityMessageTransport {
         if (from.getTime() >= rollingStart.getTime()) return { Payloads: [], Through: rollingStart };
         const read = await this.readWindow(provider, credential, query, from, rollingStart, seen, issues);
         if (read.Stop === 'Done') return { Payloads: read.Payloads, Through: rollingStart };
+        const said = `The calendar backfill for ${query.Mailbox} read meetings from ${from.toISOString()} through ${read.Cursor.toISOString()}`;
+        // A stuck read starts at the same instant next run and sticks again, so only a budget stop resumes.
         issues.push(
-            `The calendar backfill for ${query.Mailbox} read meetings from ${from.toISOString()} through ` +
-                `${read.Cursor.toISOString()} and stopped ${read.Stop === 'Budget' ? `at its limit of ${this.MaxPages} page(s) of ${query.Limit} events` : 'where it could not page further'}; ` +
-                `the next run continues from there (it reaches ${rollingStart.toISOString()}, where the rolling window begins).`,
+            read.Stop === 'Budget'
+                ? `${said} and stopped at its limit of ${this.MaxPages} page(s) of ${query.Limit} events; the next run ` +
+                      `continues from there (it reaches ${rollingStart.toISOString()}, where the rolling window begins).`
+                : `${said} and will not move past ${read.Cursor.toISOString()} until the limit is raised.`,
         );
         return { Payloads: read.Payloads, Through: read.Cursor };
     }
