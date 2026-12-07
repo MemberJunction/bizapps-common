@@ -120,7 +120,7 @@ export class ConsentIntake {
         const add = (batch: readonly NormalizedItem[]): void => {
             for (const item of batch) {
                 const stable = StableItem(item, plugin.Kind);
-                items.set(stable.ExternalID, PreferTaggedCopy(items.get(stable.ExternalID), stable, policy.Tag, policy.SkipTag)); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+                items.set(stable.ExternalID, PreferTaggedCopy(items.get(stable.ExternalID), stable, policy.Tag, policy.SkipTag, policy.StandingIgnoresSensitivity)); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
             }
         };
         add(windowItems);
@@ -261,7 +261,12 @@ export class ConsentIntake {
             return result;
         }
         result.Issues.push(...seen.Issues);
-        const chosen = ChooseWithdrawals(candidates, seen.Items, policy.Tag, { SkipTag: policy.SkipTag, Standing: standing, Kind: plugin.Kind });
+        const chosen = ChooseWithdrawals(candidates, seen.Items, policy.Tag, {
+            SkipTag: policy.SkipTag,
+            Standing: standing,
+            Kind: plugin.Kind,
+            StandingIgnoresSensitivity: policy.StandingIgnoresSensitivity,
+        });
         result.Unknown = chosen.Unknown;
         const elsewhere = await store.ConsentedElsewhere(chosen.Rows.map((r) => r.ExternalID), connectionID);
         if (elsewhere.Failed) {
@@ -303,7 +308,7 @@ export class ConsentIntake {
         const seen = new Map<string, NormalizedItem>();
         const keep = (item: NormalizedItem): void => {
             const stable = StableItem(item, plugin.Kind);
-            seen.set(stable.ExternalID, PreferTaggedCopy(seen.get(stable.ExternalID), stable, policy.Tag, policy.SkipTag)); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+            seen.set(stable.ExternalID, PreferTaggedCopy(seen.get(stable.ExternalID), stable, policy.Tag, policy.SkipTag, policy.StandingIgnoresSensitivity)); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
         };
         present.forEach(keep);
         if (plugin.Kind !== 'Message') return { Items: seen, Issues: [] };
@@ -328,6 +333,11 @@ export interface WithdrawalRules {
     /** This run's standing domains. An item they cover keeps its consent when its tag is removed. */
     Standing?: StandingDomains;
     Kind?: ActivitySourceKind;
+    /**
+     * `ConsentPolicy.StandingIgnoresSensitivity`: standing consent still holds for an item now marked
+     * Private, so removing its tag does not withdraw it. Absent: false, the stricter rule.
+     */
+    StandingIgnoresSensitivity?: boolean;
 }
 
 /**
@@ -356,8 +366,9 @@ export function ChooseWithdrawals(
         if (item === undefined) return false;
         if (HasTag(item.Raw, tag)) return true;
         if (!rules.Standing || StandingMatch(item, rules.Standing) === null) return false;
-        if (MarkUnreadable(item.Raw, kind) !== null) return 'Unknown';
-        return StandingRefusal(item.Raw, kind) === null;
+        const ignoresSensitivity = rules.StandingIgnoresSensitivity === true;
+        if (MarkUnreadable(item.Raw, kind, ignoresSensitivity) !== null) return 'Unknown';
+        return StandingRefusal(item.Raw, kind, ignoresSensitivity) === null;
     };
     let unknown = 0;
     const gone = new Set<string>();

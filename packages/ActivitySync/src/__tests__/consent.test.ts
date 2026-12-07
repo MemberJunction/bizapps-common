@@ -164,9 +164,9 @@ describe('Graph signals', () => {
     // takes only those; a tag still captures anything, because the owner chose it.
     it('StandingRefusal refuses mail the probe did not name ordinary email (a bounce, a receipt, an automatic reply)', () => {
         const other = { [PROBED_SENSITIVITY]: 'Normal', [PROBED_ORDINARY]: 'Other' };
-        expect(StandingRefusal(other, 'Message')).toBe('it is not an ordinary email (it may be a bounce, a receipt or an automatic reply)');
+        expect(StandingRefusal(other, 'Message', false)).toBe('it is not an ordinary email (it may be a bounce, a receipt or an automatic reply)');
         expect(BlockReason(other, 'Message')).toBeNull();
-        expect(StandingRefusal({ [PROBED_SENSITIVITY]: 'Normal', [PROBED_ORDINARY]: 'Ordinary' }, 'Message')).toBeNull();
+        expect(StandingRefusal({ [PROBED_SENSITIVITY]: 'Normal', [PROBED_ORDINARY]: 'Ordinary' }, 'Message', false)).toBeNull();
     });
 
     it('BlockReason passes ordinary mail and never blocks a calendar item', () => {
@@ -190,15 +190,15 @@ describe('Graph signals', () => {
 
     it('StandingRefusal accepts a probed mark as a readable Private mark, and still refuses when there is neither', () => {
         const read = { [PROBED_ORDINARY]: 'Ordinary' };
-        expect(StandingRefusal({ ...read, [PROBED_SENSITIVITY]: 'Normal' }, 'Message')).toBeNull();
-        expect(StandingRefusal({ ...read, [PROBED_SENSITIVITY]: 'Sensitive' }, 'Message')).toBe('it is marked Personal/Private/Confidential');
-        expect(StandingRefusal({}, 'Message')).toMatch(/could not be read/);
+        expect(StandingRefusal({ ...read, [PROBED_SENSITIVITY]: 'Normal' }, 'Message', false)).toBeNull();
+        expect(StandingRefusal({ ...read, [PROBED_SENSITIVITY]: 'Sensitive' }, 'Message', false)).toBe('it is marked Personal/Private/Confidential');
+        expect(StandingRefusal({}, 'Message', false)).toMatch(/could not be read/);
         // A value the transport never writes is not a reading.
-        expect(StandingRefusal({ ...read, [PROBED_SENSITIVITY]: 'maybe' }, 'Message')).toMatch(/could not be read/);
+        expect(StandingRefusal({ ...read, [PROBED_SENSITIVITY]: 'maybe' }, 'Message', false)).toMatch(/could not be read/);
         // The transport writes both answers or neither. One without the other means the payload was
         // altered, so standing consent refuses it.
-        expect(StandingRefusal({ [PROBED_SENSITIVITY]: 'Normal' }, 'Message')).toMatch(/could not be read/);
-        expect(StandingRefusal({ [PROBED_SENSITIVITY]: 'Normal', [PROBED_ORDINARY]: 'maybe' }, 'Message')).toMatch(/could not be read/);
+        expect(StandingRefusal({ [PROBED_SENSITIVITY]: 'Normal' }, 'Message', false)).toMatch(/could not be read/);
+        expect(StandingRefusal({ [PROBED_SENSITIVITY]: 'Normal', [PROBED_ORDINARY]: 'maybe' }, 'Message', false)).toMatch(/could not be read/);
     });
 
     it('StableExternalId prefers Message-ID / iCalUId over the per-mailbox Graph id', () => {

@@ -51,6 +51,7 @@ describe('ActivityWriter', () => {
                 ConnectionID: '3f2504e0-4f89-41d3-9a0c-0305e82c3301',
                 SourceSystem: 'Microsoft365',
                 Source: 'Integration',
+                Visibility: 'Private',
                 Resolved: [],
                 Unresolved: [],
             },

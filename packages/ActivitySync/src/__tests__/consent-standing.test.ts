@@ -22,7 +22,7 @@ import {
     type StandingDomains,
 } from '../consent.js';
 import { ChooseWithdrawals } from '../consent-intake.js';
-import { ConsentEligible, ConsentStages, type ConsentQualificationContext } from '../consent-stages.js';
+import { ConsentEligible, ConsentStages, MarkUnreadableError, type ConsentQualificationContext } from '../consent-stages.js';
 import type { ConsentRecord } from '../consent-store.js';
 import { RunQualificationCascade } from '../qualification.js';
 import type { RuleRow } from '../stages.js';
@@ -83,8 +83,9 @@ function meeting(id: string, attendee: string, extra: Record<string, unknown> = 
     };
 }
 
-function ctx(grants: ReadonlyMap<string, ConsentGrant>, kind: ActivitySourceKind = 'Message', rules: RuleRow[] = []): ConsentQualificationContext {
+function ctx(grants: ReadonlyMap<string, ConsentGrant>, kind: ActivitySourceKind = 'Message', rules: RuleRow[] = [], ignoresSensitivity = false): ConsentQualificationContext {
     return {
+        StandingIgnoresSensitivity: ignoresSensitivity,
         ConnectionID: 'c',
         ProviderTypeCode: 'Microsoft365',
         Exclusions: [],
@@ -102,6 +103,13 @@ async function decide(items: NormalizedItem[], target: NormalizedItem, kind: Act
     const eligible = await ConsentEligible(items, ctx(new Map(), kind));
     const grants = ResolveConsent(items, new Map(), TAG, kind, eligible, standing);
     return RunQualificationCascade(ConsentStages(), target, ctx(grants, kind), 'Exclude');
+}
+
+/** `decide`, on a connection with `Settings.Consent.StandingIgnoresSensitivity: true`. */
+async function decideIgnoringMark(items: NormalizedItem[], target: NormalizedItem, kind: ActivitySourceKind = 'Message') {
+    const eligible = await ConsentEligible(items, ctx(new Map(), kind, [], true));
+    const grants = ResolveConsent(items, new Map(), TAG, kind, eligible, OWNED, true);
+    return RunQualificationCascade(ConsentStages(), target, ctx(grants, kind, [], true), 'Exclude');
 }
 
 describe('Settings.Consent.Sources and SkipTag', () => {
@@ -383,5 +391,102 @@ describe('ChooseWithdrawals with standing captures and a skip tag', () => {
     it('with no options it decides exactly as before', () => {
         const seen = seenOf(mail({ id: 'm1', from: BUYER, to: [BOX] }));
         expect(ids(ChooseWithdrawals([record('m1', `Tagged "${TAG}" by the mailbox owner`)], seen, TAG).Rows)).toEqual(['<m1@x>']);
+    });
+
+    it('with StandingIgnoresSensitivity, a tag removed from a Private owned-account item does not withdraw it', () => {
+        const unread = mail({ id: 'm1', from: BUYER, to: [BOX], props: null });
+        const seen = seenOf({ ...unread, Raw: { ...unread.Raw, [PROBED_ORDINARY]: 'Ordinary' } });
+        const rules = { SkipTag: SKIP, Standing: OWNED, StandingIgnoresSensitivity: true };
+        expect(ChooseWithdrawals([record('m1', `Tagged "${TAG}" by the mailbox owner`)], seen, TAG, rules)).toEqual({ Rows: [], Unknown: 0 });
+    });
+});
+
+/**
+ * #518 item 1: `Settings.Consent.StandingIgnoresSensitivity`. A sales leadership that decided "log all
+ * account-director email with their owned accounts" has decided that a Private mark does not stop
+ * standing consent. Everything else that keeps an item out still does: BlockReason (drafts, invitations,
+ * bounces, receipts, automatic replies), the skip tag, exclusions and Exclude rules. A tag is unchanged.
+ */
+describe('Settings.Consent.StandingIgnoresSensitivity', () => {
+    const PRIVATE = [{ id: PROP_SENSITIVITY, value: '2' }];
+    /** Mail read on MJ 6.2 with the opt-in on: the probe asked only whether it is ordinary email. */
+    const probedOnly = (spec: MailSpec, ordinary: 'Ordinary' | 'Other' | null): NormalizedItem => {
+        const m = mail({ ...spec, props: null });
+        return ordinary === null ? m : { ...m, Raw: { ...m.Raw, [PROBED_ORDINARY]: ordinary } };
+    };
+
+    describe('reading the setting', () => {
+        it('reads true, and defaults to false', () => {
+            expect(ConsentPolicyFromSettings('{"Consent":{"Mode":"Tagged","Sources":["S"],"StandingIgnoresSensitivity":true}}').Policy?.StandingIgnoresSensitivity).toBe(true);
+            expect(ConsentPolicyFromSettings('{"Consent":{"Mode":"Tagged","Sources":["S"]}}').Policy?.StandingIgnoresSensitivity).toBe(false);
+            expect(ConsentPolicyFromSettings(null).Policy?.StandingIgnoresSensitivity).toBe(false);
+        });
+
+        it.each([
+            ['a value that is not true or false', '{"Consent":{"Mode":"Tagged","StandingIgnoresSensitivity":"yes"}}'],
+            ['null', '{"Consent":{"Mode":"Tagged","StandingIgnoresSensitivity":null}}'],
+            ['the key on a KnownContact connection', '{"Consent":{"Mode":"KnownContact","StandingIgnoresSensitivity":true}}'],
+            ['the key set false on a KnownContact connection', '{"Consent":{"Mode":"KnownContact","StandingIgnoresSensitivity":false}}'],
+        ])('fails closed on %s', (_label, settings) => {
+            const read = ConsentPolicyFromSettings(settings);
+            expect(read.Policy).toBeUndefined();
+            expect(read.Error).toMatch(/StandingIgnoresSensitivity/);
+        });
+    });
+
+    describe('the Consent stage', () => {
+        it('captures mail marked Private', async () => {
+            const priv = mail({ id: 'm1', from: BUYER, to: [BOX], props: PRIVATE });
+            expect(await decideIgnoringMark([priv], priv)).toMatchObject({ Decision: 'Include', Reason: 'Standing consent: acme.test (Acme Corp)' });
+        });
+
+        it('captures a Private meeting, and a meeting whose sensitivity was not returned', async () => {
+            const priv = meeting('e1', BUYER, { sensitivity: 'private' });
+            expect((await decideIgnoringMark([priv], priv, 'Calendar')).Decision).toBe('Include');
+            const trimmed = meeting('e2', BUYER, { sensitivity: undefined });
+            expect((await decideIgnoringMark([trimmed], trimmed, 'Calendar')).Decision).toBe('Include');
+        });
+
+        it('MJ 6.2: captures mail the probe named ordinary, with no sensitivity answer at all', async () => {
+            const m = probedOnly({ id: 'm1', from: BUYER, to: [BOX] }, 'Ordinary');
+            expect((await decideIgnoringMark([m], m)).Decision).toBe('Include');
+            // Without the opt-in the same payload is undecided: its sensitivity was never asked.
+            await expect(decide([m], m)).rejects.toThrow(MarkUnreadableError);
+        });
+
+        it('MJ 6.2: a bounce the probe named not ordinary is still refused', async () => {
+            const bounce = probedOnly({ id: 'm1', from: BUYER, to: [BOX] }, 'Other');
+            const verdict = await decideIgnoringMark([bounce], bounce);
+            expect(verdict.Decision).toBe('Exclude');
+            expect(verdict.Reason).toMatch(/not an ordinary email/);
+        });
+
+        it('MJ 6.2: mail whose ORDINARY answer is missing stays undecided (the watermark holds)', async () => {
+            const m = probedOnly({ id: 'm1', from: BUYER, to: [BOX] }, null);
+            await expect(decideIgnoringMark([m], m)).rejects.toThrow(MarkUnreadableError);
+        });
+
+        it('an expanded bounce or automatic reply is still blocked', async () => {
+            const oof = mail({ id: 'm1', from: BUYER, to: [BOX], props: [{ id: PROP_MESSAGE_CLASS, value: 'IPM.Note.Rules.OofTemplate.Microsoft' }, ...PRIVATE] });
+            expect(await decideIgnoringMark([oof], oof)).toMatchObject({ Decision: 'Exclude', StageName: 'ConsentBlock' });
+        });
+
+        it('the skip tag still wins', async () => {
+            const m = mail({ id: 'm1', from: BUYER, to: [BOX], tags: [SKIP], props: PRIVATE });
+            expect(await decideIgnoringMark([m], m)).toMatchObject({ Decision: 'Exclude', StageName: 'ConsentBlock' });
+        });
+
+        it('covers the standing grant only: a Private reply that continues a standing capture is still excluded', async () => {
+            const first = mail({ id: 'm1', from: BOX, to: [BUYER], props: PRIVATE });
+            const reply = mail({ id: 'm2', from: 'buyer.phone@elsewhere.test', to: [BOX], replyTo: '<m1@x>', at: '2026-11-10T10:00:00Z', props: PRIVATE });
+            expect((await decideIgnoringMark([first, reply], first)).Decision).toBe('Include');
+            expect(await decideIgnoringMark([first, reply], reply)).toMatchObject({ Decision: 'Exclude', Reason: expect.stringMatching(/Private/) });
+        });
+    });
+
+    it('a Private standing capture proves a reply once the mark is ignored', () => {
+        const first = mail({ id: 'm1', from: BOX, to: [BUYER], props: PRIVATE });
+        const reply = mail({ id: 'm2', from: 'buyer.phone@elsewhere.test', to: [BOX], replyTo: '<m1@x>', at: '2026-11-10T10:00:00Z' });
+        expect(ResolveConsent([first, reply], new Map(), TAG, 'Message', undefined, OWNED, true).get(reply.ExternalID)).toEqual({ Kind: 'Reply', Via: '<m1@x>' });
     });
 });

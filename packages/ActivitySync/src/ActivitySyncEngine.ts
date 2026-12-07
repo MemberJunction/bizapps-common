@@ -3,7 +3,7 @@
  *
  * No model call inside a transaction. No model call before the deterministic filter.
  * Dry run never advances the watermark (CK_ActivitySyncRun_DryRunNoWatermark).
- * Synced activities are Visibility=Private. Unmatched addresses stay unresolved links.
+ * Synced activities take the connection's Settings.Visibility (default Private). Unmatched addresses stay unresolved links.
  */
 import {
     LogError,
@@ -74,7 +74,7 @@ import {
     type ActivityContentCipher,
 } from './content-capture.js';
 import { RequireUUID, UuidInList } from './sql.js';
-import type { ActivitySourceKind, NormalizedItem } from './types.js';
+import type { ActivitySourceKind, ActivitySourceQuery, NormalizedItem } from './types.js';
 import {
     CanAdvanceWatermark,
     MergeCalendarWatermark,
@@ -84,7 +84,7 @@ import {
 } from './watermark.js';
 import { ExclusionsExtraFilter, FromRunView, RulesExtraFilter, type ViewLoad } from './load.js';
 import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from './limits.config.js';
-import { ActivityWriter, StoreBodyFromSettings } from './writer.js';
+import { ActivityWriter, StoreBodyFromSettings, SyncVisibilityFromSettings } from './writer.js';
 
 export interface SyncEngineResult {
     Success: boolean;
@@ -392,6 +392,14 @@ export class ActivitySyncEngine {
             return result;
         }
         const consent: ConsentPolicy = consentRead.Policy;
+        // Same rule for who may see the rows: a Visibility that cannot be read stops the run before the
+        // mailbox is, so no row is written under a visibility nobody chose.
+        const visibilityRead = SyncVisibilityFromSettings(connection.Settings);
+        if (visibilityRead.Error !== undefined) {
+            result.Issues.push(visibilityRead.Error);
+            return result;
+        }
+        const visibility = visibilityRead.Visibility;
         const tagged = consent.Mode === 'Tagged' && consent.Tag ? { ...consent, Tag: consent.Tag } : null;
         // A SOURCE KEY NOBODY REGISTERED IS A BAD SETTING, and is treated as one: the run stops here,
         // before the mailbox is read. Carrying on tag-only would look like automatic capture that
@@ -502,14 +510,17 @@ export class ActivitySyncEngine {
             return this.failClosed(connection, options, result, since, provider, contextUser, err instanceof Error ? err.message : String(err), stampHealth);
         }
         result.Issues.push(...standingAsked.Issues);
-        // Only standing consent reads the Private mark; on MJ 6.2 learning it costs three requests a window.
-        const readPrivateMarks = standingAsked.Domains.length > 0;
-        const batch = await plugin.Fetch({
+        // Only standing consent reads the Private mark; on MJ 6.2 learning it costs three requests a window,
+        // or one when standing consent ignores the mark and only the message class is wanted. The same
+        // query goes to every lookup below, so all of them read the mail the same way.
+        const fetchQuery: ActivitySourceQuery = {
             Mailbox: connection.Mailbox ?? '',
             Since: since,
             Limit: options.Limit,
-            ReadPrivateMarks: readPrivateMarks,
-        });
+            ReadPrivateMarks: standingAsked.Domains.length > 0,
+            StandingIgnoresSensitivity: tagged?.StandingIgnoresSensitivity === true,
+        };
+        const batch = await plugin.Fetch(fetchQuery);
         result.Fetched = batch.Items.length;
         result.Issues.push(...batch.Issues);
         if (batch.Failed) {
@@ -525,7 +536,6 @@ export class ActivitySyncEngine {
             );
         }
 
-        const fetchQuery = { Mailbox: connection.Mailbox ?? '', Since: since, Limit: options.Limit, ReadPrivateMarks: readPrivateMarks };
         const consentStore = new DatabaseConsentStore(provider, contextUser);
         const gathered = tagged
             ? await this.consentIntake.Gather(plugin, fetchQuery, batch.Items, tagged, connection.ID, consentStore)
@@ -627,12 +637,15 @@ export class ActivitySyncEngine {
                       plugin.Kind,
                       await ConsentEligible(batch.Items, { ...base, Consent: new Map(), Kind: plugin.Kind, Tag: tagged.Tag, SkipTag: tagged.SkipTag }),
                       standing,
+                      tagged.StandingIgnoresSensitivity,
                   )
                 : null;
         const stages = tagged ? ConsentStages() : this.stages;
         for (const item of batch.Items) {
             const ctx: EngineQualificationContext | ConsentQualificationContext =
-                tagged && grants ? { ...base, Consent: grants, Kind: plugin.Kind, Tag: tagged.Tag, SkipTag: tagged.SkipTag } : base;
+                tagged && grants
+                    ? { ...base, Consent: grants, Kind: plugin.Kind, Tag: tagged.Tag, SkipTag: tagged.SkipTag, StandingIgnoresSensitivity: tagged.StandingIgnoresSensitivity }
+                    : base;
             let verdict;
             try {
                 verdict = await RunQualificationCascade(
@@ -742,6 +755,7 @@ export class ActivitySyncEngine {
                     Resolved: itemIdentities.Resolved,
                     Unresolved: itemIdentities.Unresolved,
                     StoreBody: StoreBodyFromSettings(connection.Settings),
+                    Visibility: visibility,
                 },
                 provider,
                 contextUser,

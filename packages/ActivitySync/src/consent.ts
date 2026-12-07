@@ -55,6 +55,23 @@ export interface ConsentPolicy {
     SkipTag: string | null;
     /** `BaseActivityConsentSource` keys that grant standing consent. Empty: the tag is the only consent. */
     Sources: string[];
+    /**
+     * Standing consent captures an item even when it is marked Personal/Private/Confidential, and does
+     * not need that mark to be readable. Tagged mode only; default false.
+     *
+     * WHAT STILL KEEPS AN ITEM OUT: `BlockReason` (drafts, meeting messages, bounces, receipts,
+     * automatic replies; on MJ 6.2 the probe's ORDINARY answer, which is still asked and still required),
+     * the skip tag, exclusions and Exclude rules. A tag grant is unchanged.
+     *
+     * WHAT IT DOES NOT COVER: continuation. A reply or ancestor granted by a proven chain still yields to
+     * its own Private mark, because the owner's decision was about their accounts' domains, not about
+     * every message that answers one.
+     *
+     * CONSEQUENCE FOR WITHDRAWAL: marking an item Private after capture no longer withdraws it, and a
+     * Private item whose tag is removed stays captured while a standing source still covers it. The
+     * skip tag is how the owner takes a single item back.
+     */
+    StandingIgnoresSensitivity: boolean;
 }
 
 /** The key under `ActivitySyncConnection.Settings`. */
@@ -96,7 +113,9 @@ export function ConsentPolicyFromSettings(settings: string | null | undefined): 
     const block = bag[CONSENT_SETTING];
     if (block === undefined) {
         const defaultWindowDays = ResolveActivitySyncLimits().Tuning.WithdrawWindowDays;
-        return { Policy: { Mode: 'KnownContact', Tag: null, SweptThrough: null, WithdrawWindowDays: defaultWindowDays, SkipTag: null, Sources: [] } };
+        return {
+            Policy: { Mode: 'KnownContact', Tag: null, SweptThrough: null, WithdrawWindowDays: defaultWindowDays, SkipTag: null, Sources: [], StandingIgnoresSensitivity: false },
+        };
     }
     if (block === null || typeof block !== 'object' || Array.isArray(block)) {
         return { Error: `Settings.${CONSENT_SETTING} must be an object like {"Mode":"Tagged","Tag":"AIDP"}.` };
@@ -130,26 +149,29 @@ function policyFromBlock(block: Record<string, unknown>): ConsentPolicyResult {
             WithdrawWindowDays: window,
             SkipTag: extras.SkipTag,
             Sources: extras.Sources,
+            StandingIgnoresSensitivity: extras.StandingIgnoresSensitivity,
         },
     };
 }
 
+type StandingSettings = { SkipTag: string | null; Sources: string[]; StandingIgnoresSensitivity: boolean };
+
 /**
- * `SkipTag` and `Sources`. Both belong to Tagged mode only, and a block that sets either on a
- * KnownContact connection is refused: it reads as "automatic capture, with an opt-out" while the
- * connection would go on capturing every known contact and honouring no skip tag.
+ * `SkipTag`, `Sources` and `StandingIgnoresSensitivity`. All belong to Tagged mode only, and a block that
+ * sets any of them on a KnownContact connection is refused: it reads as "automatic capture, with an
+ * opt-out" while the connection would go on capturing every known contact and honouring none of them.
  */
-function standingFromBlock(
-    block: Record<string, unknown>,
-    mode: ConsentMode,
-    tag: string,
-): { SkipTag: string | null; Sources: string[]; Error?: undefined } | { Error: string } {
+function standingFromBlock(block: Record<string, unknown>, mode: ConsentMode, tag: string): (StandingSettings & { Error?: undefined }) | { Error: string } {
     const rawSkip = block['SkipTag'];
     const rawSources = block['Sources'];
+    const rawIgnores = block['StandingIgnoresSensitivity'];
     if (mode !== 'Tagged') {
-        return rawSkip === undefined && rawSources === undefined
-            ? { SkipTag: null, Sources: [] }
-            : { Error: `Settings.${CONSENT_SETTING}.SkipTag and .Sources need "Mode":"Tagged".` };
+        return rawSkip === undefined && rawSources === undefined && rawIgnores === undefined
+            ? { SkipTag: null, Sources: [], StandingIgnoresSensitivity: false }
+            : { Error: `Settings.${CONSENT_SETTING}.SkipTag, .Sources and .StandingIgnoresSensitivity need "Mode":"Tagged".` };
+    }
+    if (rawIgnores !== undefined && typeof rawIgnores !== 'boolean') {
+        return { Error: `Settings.${CONSENT_SETTING}.StandingIgnoresSensitivity is ${JSON.stringify(rawIgnores)}; use true or false.` };
     }
     const skip = typeof rawSkip === 'string' ? rawSkip.trim() : '';
     if (rawSkip !== undefined && !skip) {
@@ -167,7 +189,7 @@ function standingFromBlock(
         if (!key) return { Error: `Settings.${CONSENT_SETTING}.Sources holds ${JSON.stringify(entry)}; every entry must be a source key.` };
         if (!sources.includes(key)) sources.push(key);
     }
-    return { SkipTag: skip || null, Sources: sources };
+    return { SkipTag: skip || null, Sources: sources, StandingIgnoresSensitivity: rawIgnores === true };
 }
 
 /** Record how far the late-tag sweep read, keeping every other Settings key. */
@@ -252,7 +274,9 @@ export const EXTENDED_PROPERTY_CONTROL_FILTER =
  * queries) is `Other`, and {@link StandingRefusal} refuses it. A tag still captures it: the owner chose.
  *
  * THE TRANSPORT WRITES BOTH ANSWERS OR NEITHER, so {@link StandingRefusal} accepts a probed reading only
- * when both are present: one without the other means the payload was altered.
+ * when both are present: one without the other means the payload was altered. The one exception is a
+ * connection whose standing consent ignores the Private mark (`ConsentPolicy.StandingIgnoresSensitivity`):
+ * the transport is not asked for the sensitivity, writes this answer alone, and only this one is required.
  */
 export const PROBED_ORDINARY = '@mj.probedOrdinaryMail';
 
@@ -322,7 +346,13 @@ export function HasTag(raw: Record<string, unknown>, tag: string): boolean {
  * Outlook categories SEPARATELY (seen live: one copy tagged, the other not). Whichever copy is read first
  * must not decide; the item counts as tagged when ANY copy carries the tag.
  */
-export function PreferTaggedCopy(current: NormalizedItem | undefined, incoming: NormalizedItem, tag: string, skipTag?: string | null): NormalizedItem {
+export function PreferTaggedCopy(
+    current: NormalizedItem | undefined,
+    incoming: NormalizedItem,
+    tag: string,
+    skipTag?: string | null,
+    standingIgnoresSensitivity = false,
+): NormalizedItem {
     if (!current) return incoming;
     // The skip tag is "never log this" and wins over the tag, so the copy carrying it is the one kept.
     if (skipTag && HasTag(current.Raw, skipTag)) return current;
@@ -330,7 +360,8 @@ export function PreferTaggedCopy(current: NormalizedItem | undefined, incoming: 
     if (HasTag(current.Raw, tag) !== HasTag(incoming.Raw, tag)) return HasTag(incoming.Raw, tag) ? incoming : current;
     // Tied on tags: the copy whose Private mark can be read is the one that can be judged. Keeping an
     // unread copy (a probe that failed for one read) would turn a passing failure into a decision.
-    return MarkUnreadable(current.Raw, 'Message') !== null && MarkUnreadable(incoming.Raw, 'Message') === null ? incoming : current;
+    const unreadable = (i: NormalizedItem) => MarkUnreadable(i.Raw, 'Message', standingIgnoresSensitivity) !== null;
+    return unreadable(current) && !unreadable(incoming) ? incoming : current;
 }
 
 /** How many Message-IDs of a tagged message's `References` are followed back. A real chain is short. */
@@ -459,13 +490,18 @@ export function StandingMatch(item: NormalizedItem, standing: StandingDomains): 
  *
  * The same holds for an event with no `sensitivity`. Graph sends it on every event, so its absence
  * means the payload was trimmed somewhere, and `IsSensitive` reads an absent value as "normal".
+ *
+ * `ignoresSensitivity` is the connection's `ConsentPolicy.StandingIgnoresSensitivity`. Required, so no
+ * caller can apply the rule without deciding which one: with it, the mark is neither read nor needed,
+ * and only whether mail is ordinary email still decides.
  */
-export function StandingRefusal(raw: Record<string, unknown>, kind: ActivitySourceKind): string | null {
-    const unreadable = MarkUnreadable(raw, kind);
+export function StandingRefusal(raw: Record<string, unknown>, kind: ActivitySourceKind, ignoresSensitivity: boolean): string | null {
+    const unreadable = MarkUnreadable(raw, kind, ignoresSensitivity);
     if (unreadable) return unreadable;
     if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties']) && probedOrdinary(raw) === 'Other') {
         return 'it is not an ordinary email (it may be a bounce, a receipt or an automatic reply)';
     }
+    if (ignoresSensitivity) return null;
     return IsSensitive(raw, kind) ? 'it is marked Personal/Private/Confidential' : null;
 }
 
@@ -476,14 +512,20 @@ export function StandingRefusal(raw: Record<string, unknown>, kind: ActivitySour
  * final; a refusal because the mark could not be read only says "not yet". Callers that would act on
  * the difference (the Consent stage, which must not let the watermark pass the item; withdrawal, which
  * must not purge it) test this first. Every other caller keeps failing closed through StandingRefusal.
+ *
+ * With `ignoresSensitivity` the sensitivity answer is not needed, but mail read without its extended
+ * properties still needs the probe's ORDINARY answer: on MJ 6.2 it is the only bounce/receipt guard.
  */
-export function MarkUnreadable(raw: Record<string, unknown>, kind: ActivitySourceKind): string | null {
+export function MarkUnreadable(raw: Record<string, unknown>, kind: ActivitySourceKind, ignoresSensitivity: boolean): string | null {
     if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties'])) {
-        if (probedSensitivity(raw) === null || probedOrdinary(raw) === null) {
+        if (!ignoresSensitivity && (probedSensitivity(raw) === null || probedOrdinary(raw) === null)) {
             return 'its Private mark could not be read (the mail provider returned no extended properties)';
         }
+        if (ignoresSensitivity && probedOrdinary(raw) === null) {
+            return 'its message class could not be read (the mail provider returned no extended properties)';
+        }
     }
-    if (kind === 'Calendar' && typeof raw['sensitivity'] !== 'string') {
+    if (kind === 'Calendar' && !ignoresSensitivity && typeof raw['sensitivity'] !== 'string') {
         return 'its Private mark could not be read (the calendar provider returned no sensitivity)';
     }
     return null;
@@ -507,6 +549,8 @@ export function ResolveConsent(
     kind: ActivitySourceKind,
     eligible?: ReadonlySet<string>,
     standing?: StandingDomains,
+    /** `ConsentPolicy.StandingIgnoresSensitivity`. Absent: false, the stricter rule. */
+    standingIgnoresSensitivity = false,
 ): Map<string, ConsentGrant> {
     // ONLY ITEMS THE CASCADE WILL NOT BLOCK OR EXCLUDE TAKE PART. A tagged draft, a tagged thread with
     // a never-log address on it, an internal-only tagged message: none of them is captured, so none of
@@ -527,7 +571,7 @@ export function ResolveConsent(
     // A standing grant the Consent stage will refuse (Private, or unreadable) captures nothing, so it proves nothing.
     const captured = (i: NormalizedItem): boolean => {
         const grant = grants.get(i.ExternalID); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
-        return grant?.Kind === 'Tag' || (grant?.Kind === 'Standing' && StandingRefusal(i.Raw, kind) === null);
+        return grant?.Kind === 'Tag' || (grant?.Kind === 'Standing' && StandingRefusal(i.Raw, kind, standingIgnoresSensitivity) === null);
     };
     for (const item of items.filter(captured)) consented.set(messageIdOf(item), consentedFrom(item));
 
