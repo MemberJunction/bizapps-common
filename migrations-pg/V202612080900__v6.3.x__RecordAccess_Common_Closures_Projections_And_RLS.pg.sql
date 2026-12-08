@@ -552,10 +552,16 @@ BEGIN
             TRUE,
             CASE WHEN r."EndDate" IS NOT NULL THEN ((r."EndDate" + INTERVAL '1 day') AT TIME ZONE 'UTC') ELSE NULL::timestamptz END
         FROM __mj_bizappscommon."Relationship" AS r
+        INNER JOIN __mj_bizappscommon."RelationshipType" AS rt
+            ON rt."ID" = r."RelationshipTypeID"
+           AND rt."IsActive" = TRUE
+           AND rt."Category" = 'PersonToOrganization'
+           AND rt."Name" IN ('Employee', 'Board Member', 'Member')
         INNER JOIN __mj_bizappscommon."Person" AS p
             ON p."ID" = COALESCE(r."FromPersonID", r."ToPersonID")
         WHERE r."ID" = ANY(v_affected_rels)
           AND r."Status" = 'Active'
+          AND (r."StartDate" IS NULL OR r."StartDate" <= v_today_utc)
           AND (r."EndDate" IS NULL OR r."EndDate" >= v_today_utc)
           AND (
               (r."FromPersonID" IS NOT NULL AND r."ToOrganizationID" IS NOT NULL)
@@ -623,7 +629,9 @@ BEGIN
                OR n."ToPersonID" IS DISTINCT FROM o."ToPersonID"
                OR n."FromOrganizationID" IS DISTINCT FROM o."FromOrganizationID"
                OR n."ToOrganizationID" IS DISTINCT FROM o."ToOrganizationID"
+               OR n."RelationshipTypeID" IS DISTINCT FROM o."RelationshipTypeID"
                OR n."Status" IS DISTINCT FROM o."Status"
+               OR n."StartDate" IS DISTINCT FROM o."StartDate"
                OR n."EndDate" IS DISTINCT FROM o."EndDate"
         ) THEN
             RETURN NULL;
@@ -660,9 +668,15 @@ BEGIN
         TRUE,
         CASE WHEN i."EndDate" IS NOT NULL THEN ((i."EndDate" + INTERVAL '1 day') AT TIME ZONE 'UTC') ELSE NULL::timestamptz END
     FROM new_tbl AS i
+    INNER JOIN __mj_bizappscommon."RelationshipType" AS rt
+        ON rt."ID" = i."RelationshipTypeID"
+       AND rt."IsActive" = TRUE
+       AND rt."Category" = 'PersonToOrganization'
+       AND rt."Name" IN ('Employee', 'Board Member', 'Member')
     INNER JOIN __mj_bizappscommon."Person" AS p
         ON p."ID" = COALESCE(i."FromPersonID", i."ToPersonID")
     WHERE i."Status" = 'Active'
+      AND (i."StartDate" IS NULL OR i."StartDate" <= v_today_utc)
       AND (i."EndDate" IS NULL OR i."EndDate" >= v_today_utc)
       AND (
           (i."FromPersonID" IS NOT NULL AND i."ToOrganizationID" IS NOT NULL)
@@ -799,6 +813,216 @@ FOR EACH STATEMENT
 EXECUTE FUNCTION __mj_bizappscommon."trgOrganization_ProjectPrincipalGroupMember_func"();
 
 -- -----------------------------------------------------------------------------
+-- 4d. PrincipalGroupMember live sync on __mj."Employee" ("CompanyID", "Active")
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION __mj_bizappscommon."trgCommon_Employee_ProjectOrgPrincipalGroupMember_func"()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, __mj, __mj_bizappscommon, pg_temp
+AS $fn$
+DECLARE
+    v_affected_companies UUID[];
+    v_affected_orgs UUID[];
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF NOT EXISTS (
+            SELECT 1
+            FROM new_tbl AS n
+            INNER JOIN old_tbl AS o ON o."ID" = n."ID"
+            WHERE n."CompanyID" IS DISTINCT FROM o."CompanyID"
+               OR n."Active" IS DISTINCT FROM o."Active"
+        ) THEN
+            RETURN NULL;
+        END IF;
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        SELECT COALESCE(array_agg(DISTINCT o."CompanyID"), ARRAY[]::uuid[]) INTO v_affected_companies FROM old_tbl AS o WHERE o."CompanyID" IS NOT NULL;
+    ELSIF TG_OP = 'INSERT' THEN
+        SELECT COALESCE(array_agg(DISTINCT n."CompanyID"), ARRAY[]::uuid[]) INTO v_affected_companies FROM new_tbl AS n WHERE n."CompanyID" IS NOT NULL;
+    ELSE
+        SELECT COALESCE(array_agg(DISTINCT src."CompanyID"), ARRAY[]::uuid[]) INTO v_affected_companies
+        FROM (
+            SELECT "CompanyID" FROM old_tbl WHERE "CompanyID" IS NOT NULL
+            UNION
+            SELECT "CompanyID" FROM new_tbl WHERE "CompanyID" IS NOT NULL
+        ) AS src;
+    END IF;
+
+    IF COALESCE(array_length(v_affected_companies, 1), 0) = 0 THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT COALESCE(array_agg(DISTINCT o."ID"), ARRAY[]::uuid[])
+    INTO v_affected_orgs
+    FROM __mj_bizappscommon."Organization" AS o
+    WHERE o."LinkedCompanyID" = ANY(v_affected_companies);
+
+    IF COALESCE(array_length(v_affected_orgs, 1), 0) = 0 THEN
+        RETURN NULL;
+    END IF;
+
+    DELETE FROM __mj."PrincipalGroupMember" AS pgm
+    WHERE pgm."SourceEntityID" = 'C70448F9-9792-41D7-A82C-784B66429D54'::uuid
+      AND pgm."PrincipalType" = 'Organization'
+      AND pgm."PrincipalID" = ANY(v_affected_orgs);
+
+    INSERT INTO __mj."PrincipalGroupMember"
+        ("PrincipalType", "PrincipalID", "PrincipalHierarchyEntityID", "PrincipalHierarchyScope",
+         "MemberType", "MemberID", "TierLevel", "SourceEntityID", "SourceRecordKey", "IsActive", "ExpiresAt")
+    SELECT DISTINCT
+        'Organization',
+        o."ID",
+        'C70448F9-9792-41D7-A82C-784B66429D54'::uuid,
+        'Membership',
+        'User',
+        u."ID",
+        1,
+        'C70448F9-9792-41D7-A82C-784B66429D54'::uuid,
+        lower(o."ID"::text) || '|u|' || lower(u."ID"::text),
+        TRUE,
+        NULL::timestamptz
+    FROM __mj_bizappscommon."Organization" AS o
+    INNER JOIN __mj."Employee" AS e
+        ON e."CompanyID" = o."LinkedCompanyID"
+       AND e."Active" = TRUE
+    INNER JOIN __mj."User" AS u
+        ON u."EmployeeID" = e."ID"
+       AND u."IsActive" = TRUE
+    WHERE o."ID" = ANY(v_affected_orgs)
+      AND o."Status" = 'Active'
+      AND o."LinkedCompanyID" IS NOT NULL
+      AND u."ID" <> '273910DF-28F1-45C1-A8F8-6E9AD8E5F008'::uuid;
+
+    RETURN NULL;
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION __mj_bizappscommon."trgCommon_Employee_ProjectOrgPrincipalGroupMember_func"() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS "trgCommon_Employee_ProjectOrgPrincipalGroupMember_ins" ON __mj."Employee";
+DROP TRIGGER IF EXISTS "trgCommon_Employee_ProjectOrgPrincipalGroupMember_upd" ON __mj."Employee";
+DROP TRIGGER IF EXISTS "trgCommon_Employee_ProjectOrgPrincipalGroupMember_del" ON __mj."Employee";
+
+CREATE TRIGGER "trgCommon_Employee_ProjectOrgPrincipalGroupMember_ins"
+AFTER INSERT ON __mj."Employee"
+REFERENCING NEW TABLE AS new_tbl
+FOR EACH STATEMENT
+EXECUTE FUNCTION __mj_bizappscommon."trgCommon_Employee_ProjectOrgPrincipalGroupMember_func"();
+
+CREATE TRIGGER "trgCommon_Employee_ProjectOrgPrincipalGroupMember_upd"
+AFTER UPDATE ON __mj."Employee"
+REFERENCING OLD TABLE AS old_tbl NEW TABLE AS new_tbl
+FOR EACH STATEMENT
+EXECUTE FUNCTION __mj_bizappscommon."trgCommon_Employee_ProjectOrgPrincipalGroupMember_func"();
+
+CREATE TRIGGER "trgCommon_Employee_ProjectOrgPrincipalGroupMember_del"
+AFTER DELETE ON __mj."Employee"
+REFERENCING OLD TABLE AS old_tbl
+FOR EACH STATEMENT
+EXECUTE FUNCTION __mj_bizappscommon."trgCommon_Employee_ProjectOrgPrincipalGroupMember_func"();
+
+-- -----------------------------------------------------------------------------
+-- 4e. PrincipalGroupMember live sync on __mj."User" ("EmployeeID", "IsActive")
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION __mj_bizappscommon."trgCommon_User_ProjectOrgPrincipalGroupMember_func"()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, __mj, __mj_bizappscommon, pg_temp
+AS $fn$
+DECLARE
+    v_affected_users UUID[];
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF NOT EXISTS (
+            SELECT 1
+            FROM new_tbl AS n
+            INNER JOIN old_tbl AS o ON o."ID" = n."ID"
+            WHERE n."EmployeeID" IS DISTINCT FROM o."EmployeeID"
+               OR n."IsActive" IS DISTINCT FROM o."IsActive"
+        ) THEN
+            RETURN NULL;
+        END IF;
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        SELECT COALESCE(array_agg(DISTINCT o."ID"), ARRAY[]::uuid[]) INTO v_affected_users FROM old_tbl AS o;
+    ELSIF TG_OP = 'INSERT' THEN
+        SELECT COALESCE(array_agg(DISTINCT n."ID"), ARRAY[]::uuid[]) INTO v_affected_users FROM new_tbl AS n;
+    ELSE
+        SELECT COALESCE(array_agg(DISTINCT src."ID"), ARRAY[]::uuid[]) INTO v_affected_users
+        FROM (SELECT "ID" FROM old_tbl UNION SELECT "ID" FROM new_tbl) AS src;
+    END IF;
+
+    IF COALESCE(array_length(v_affected_users, 1), 0) = 0 THEN
+        RETURN NULL;
+    END IF;
+
+    DELETE FROM __mj."PrincipalGroupMember" AS pgm
+    WHERE pgm."SourceEntityID" = 'C70448F9-9792-41D7-A82C-784B66429D54'::uuid
+      AND pgm."PrincipalType" = 'Organization'
+      AND pgm."MemberType" = 'User'
+      AND pgm."MemberID" = ANY(v_affected_users);
+
+    IF TG_OP IN ('INSERT', 'UPDATE') THEN
+        INSERT INTO __mj."PrincipalGroupMember"
+            ("PrincipalType", "PrincipalID", "PrincipalHierarchyEntityID", "PrincipalHierarchyScope",
+             "MemberType", "MemberID", "TierLevel", "SourceEntityID", "SourceRecordKey", "IsActive", "ExpiresAt")
+        SELECT DISTINCT
+            'Organization',
+            o."ID",
+            'C70448F9-9792-41D7-A82C-784B66429D54'::uuid,
+            'Membership',
+            'User',
+            u."ID",
+            1,
+            'C70448F9-9792-41D7-A82C-784B66429D54'::uuid,
+            lower(o."ID"::text) || '|u|' || lower(u."ID"::text),
+            TRUE,
+            NULL::timestamptz
+        FROM new_tbl AS u
+        INNER JOIN __mj."Employee" AS e
+            ON e."ID" = u."EmployeeID"
+           AND e."Active" = TRUE
+        INNER JOIN __mj_bizappscommon."Organization" AS o
+            ON o."LinkedCompanyID" = e."CompanyID"
+           AND o."Status" = 'Active'
+        WHERE u."IsActive" = TRUE
+          AND u."EmployeeID" IS NOT NULL
+          AND u."ID" <> '273910DF-28F1-45C1-A8F8-6E9AD8E5F008'::uuid;
+    END IF;
+
+    RETURN NULL;
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION __mj_bizappscommon."trgCommon_User_ProjectOrgPrincipalGroupMember_func"() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS "trgCommon_User_ProjectOrgPrincipalGroupMember_ins" ON __mj."User";
+DROP TRIGGER IF EXISTS "trgCommon_User_ProjectOrgPrincipalGroupMember_upd" ON __mj."User";
+DROP TRIGGER IF EXISTS "trgCommon_User_ProjectOrgPrincipalGroupMember_del" ON __mj."User";
+
+CREATE TRIGGER "trgCommon_User_ProjectOrgPrincipalGroupMember_ins"
+AFTER INSERT ON __mj."User"
+REFERENCING NEW TABLE AS new_tbl
+FOR EACH STATEMENT
+EXECUTE FUNCTION __mj_bizappscommon."trgCommon_User_ProjectOrgPrincipalGroupMember_func"();
+
+CREATE TRIGGER "trgCommon_User_ProjectOrgPrincipalGroupMember_upd"
+AFTER UPDATE ON __mj."User"
+REFERENCING OLD TABLE AS old_tbl NEW TABLE AS new_tbl
+FOR EACH STATEMENT
+EXECUTE FUNCTION __mj_bizappscommon."trgCommon_User_ProjectOrgPrincipalGroupMember_func"();
+
+CREATE TRIGGER "trgCommon_User_ProjectOrgPrincipalGroupMember_del"
+AFTER DELETE ON __mj."User"
+REFERENCING OLD TABLE AS old_tbl
+FOR EACH STATEMENT
+EXECUTE FUNCTION __mj_bizappscommon."trgCommon_User_ProjectOrgPrincipalGroupMember_func"();
+
+-- -----------------------------------------------------------------------------
 -- 5. Tier-1 EntityAccessPolicy trigger: Activity.LoggedByUserID -> RecordAccessGrant
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION __mj_bizappscommon."trgActivity_ProjectEntityAccessPolicy_func"()
@@ -911,6 +1135,8 @@ BEGIN
         ALTER FUNCTION __mj_bizappscommon."trgPerson_ProjectPrincipalGroupMember_func"() OWNER TO mj_rls_bypass;
         ALTER FUNCTION __mj_bizappscommon."trgRelationship_ProjectPrincipalGroupMember_func"() OWNER TO mj_rls_bypass;
         ALTER FUNCTION __mj_bizappscommon."trgOrganization_ProjectPrincipalGroupMember_func"() OWNER TO mj_rls_bypass;
+        ALTER FUNCTION __mj_bizappscommon."trgCommon_Employee_ProjectOrgPrincipalGroupMember_func"() OWNER TO mj_rls_bypass;
+        ALTER FUNCTION __mj_bizappscommon."trgCommon_User_ProjectOrgPrincipalGroupMember_func"() OWNER TO mj_rls_bypass;
         ALTER FUNCTION __mj_bizappscommon."trgActivity_ProjectEntityAccessPolicy_func"() OWNER TO mj_rls_bypass;
     END IF;
 END $$;
@@ -1110,9 +1336,15 @@ BEGIN
         TRUE,
         CASE WHEN r."EndDate" IS NOT NULL THEN ((r."EndDate" + INTERVAL '1 day') AT TIME ZONE 'UTC') ELSE NULL::timestamptz END
     FROM __mj_bizappscommon."Relationship" AS r
+    INNER JOIN __mj_bizappscommon."RelationshipType" AS rt
+        ON rt."ID" = r."RelationshipTypeID"
+       AND rt."IsActive" = TRUE
+       AND rt."Category" = 'PersonToOrganization'
+       AND rt."Name" IN ('Employee', 'Board Member', 'Member')
     INNER JOIN __mj_bizappscommon."Person" AS p
         ON p."ID" = COALESCE(r."FromPersonID", r."ToPersonID")
     WHERE r."Status" = 'Active'
+      AND (r."StartDate" IS NULL OR r."StartDate" <= v_today_utc)
       AND (r."EndDate" IS NULL OR r."EndDate" >= v_today_utc)
       AND (
           (r."FromPersonID" IS NOT NULL AND r."ToOrganizationID" IS NOT NULL)

@@ -174,16 +174,20 @@ describe('Record Access Slice 5A — bizapps-common', () => {
         expect(actVariants._meta?.templateHash).toMatch(/^[a-f0-9]{64}$/);
         expect(actVariants._meta?.templateMarker).toContain('@mj-rls-template-hash:');
         expect(actVariants.FilterText?.postgresql).toContain('vwUserEffectivePrincipals');
+        expect(actVariants.FilterText?.postgresql).toContain('"__mj_bizappscommon"."ActivityLink"');
+        expect(actVariants.FilterText?.postgresql).not.toContain('"__mj_BizAppsCommon"');
         expect(actVariants.FilterText?.postgresql).not.toContain('vwPersonReportingChain');
 
         const linkFilter = filters.find((f) => f.fields.Name === 'Common: Accessible Activity Links');
         expect(linkFilter).toBeDefined();
         expect(linkFilter?.fields.FilterText).toContain('[ActivityLink].[RecordUUID]');
+        expect(linkFilter?.fields.FilterText).toContain("N'sha256:'");
         expect(linkFilter?.fields.FilterText).not.toContain('vwPersonReportingChain');
         const linkVariants = JSON.parse(linkFilter?.fields.PlatformVariants ?? '{}') as {
             FilterText?: { postgresql?: string };
         };
         expect(linkVariants.FilterText?.postgresql).toContain('"ActivityLink"."RecordUUID"');
+        expect(linkVariants.FilterText?.postgresql).toContain("'sha256:'");
         expect(linkVariants.FilterText?.postgresql).not.toContain('vwPersonReportingChain');
 
         // Verify UI role permission bindings and sync ordering
@@ -210,15 +214,16 @@ describe('Record Access Slice 5A — bizapps-common', () => {
         const tsql = fs.readFileSync(TSQL_MIGRATION, 'utf8');
         const pg = fs.readFileSync(PG_MIGRATION, 'utf8');
 
-        // Computed RecordUUID + filtered/partial index
+        // Computed RecordUUID (with strict LEN=39 / LEN=36 guards) + filtered/partial index
         expect(tsql).toContain('TRY_CONVERT(');
+        expect(tsql).toContain('LEN(LTRIM(RTRIM([RecordID]))) = 39');
         expect(tsql).toContain('PERSISTED');
         expect(tsql).toContain('IDX_ActivityLink_EntityID_RecordUUID');
         expect(pg).toContain('GENERATED ALWAYS AS');
         expect(pg).toContain('STORED');
         expect(pg).toContain('IDX_ActivityLink_EntityID_RecordUUID');
 
-        // All 3 closure triggers + 3 PrincipalGroupMember triggers + Activity EntityAccessPolicy trigger
+        // All 3 closure triggers + 5 PrincipalGroupMember triggers (incl. Employee/User live sync) + Activity EntityAccessPolicy trigger
         for (const trig of [
             'trgPerson_SupervisorPersonID_HierarchyClosure',
             'trgOrganization_ParentID_HierarchyClosure',
@@ -226,11 +231,19 @@ describe('Record Access Slice 5A — bizapps-common', () => {
             'trgPerson_ProjectPrincipalGroupMember',
             'trgRelationship_ProjectPrincipalGroupMember',
             'trgOrganization_ProjectPrincipalGroupMember',
+            'trgCommon_Employee_ProjectOrgPrincipalGroupMember',
+            'trgCommon_User_ProjectOrgPrincipalGroupMember',
             'trgActivity_ProjectEntityAccessPolicy',
         ]) {
             expect(tsql).toContain(trig);
             expect(pg).toContain(trig);
         }
+
+        // StartDate <= today and membership RelationshipType tightening
+        expect(tsql).toContain('r.[StartDate] <= @TodayUtc');
+        expect(tsql).toContain("rt.[Name] IN (N'Employee', N'Board Member', N'Member')");
+        expect(pg).toContain('r."StartDate" <= v_today_utc');
+        expect(pg).toContain("rt.\"Name\" IN ('Employee', 'Board Member', 'Member')");
 
         // Security context, anonymous exclusion, and lock/cycle protections
         expect(tsql).toContain("WITH EXECUTE AS N'mj_rls_trigger_exec'");

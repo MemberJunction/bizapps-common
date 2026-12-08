@@ -56,8 +56,12 @@ BEGIN
         ADD [RecordUUID] AS TRY_CONVERT(
             UNIQUEIDENTIFIER,
             CASE
-                WHEN [RecordID] LIKE N'ID|%' THEN SUBSTRING([RecordID], 4, 36)
-                ELSE [RecordID]
+                WHEN LEN(LTRIM(RTRIM([RecordID]))) = 39
+                 AND UPPER(LEFT(LTRIM(RTRIM([RecordID])), 3)) = N'ID|'
+                    THEN SUBSTRING(LTRIM(RTRIM([RecordID])), 4, 36)
+                WHEN LEN(LTRIM(RTRIM([RecordID]))) = 36
+                    THEN LTRIM(RTRIM([RecordID]))
+                ELSE NULL
             END
         ) PERSISTED;
 END;
@@ -887,9 +891,15 @@ BEGIN
             CASE WHEN r.[EndDate] IS NOT NULL THEN DATEADD(DAY, 1, CAST(r.[EndDate] AS DATETIMEOFFSET(7))) ELSE NULL END
         FROM @AffectedRel AS ar
         INNER JOIN [${flyway:defaultSchema}].[Relationship] AS r ON r.[ID] = ar.RelID
+        INNER JOIN [${flyway:defaultSchema}].[RelationshipType] AS rt
+            ON rt.[ID] = r.[RelationshipTypeID]
+           AND rt.[IsActive] = 1
+           AND rt.[Category] = N'PersonToOrganization'
+           AND rt.[Name] IN (N'Employee', N'Board Member', N'Member')
         INNER JOIN [${flyway:defaultSchema}].[Person] AS p
             ON p.[ID] = COALESCE(r.[FromPersonID], r.[ToPersonID])
         WHERE r.[Status] = N'Active'
+          AND (r.[StartDate] IS NULL OR r.[StartDate] <= @TodayUtc)
           AND (r.[EndDate] IS NULL OR r.[EndDate] >= @TodayUtc)
           AND (
               (r.[FromPersonID] IS NOT NULL AND r.[ToOrganizationID] IS NOT NULL)
@@ -925,7 +935,8 @@ BEGIN
         IF NOT (
             UPDATE([FromPersonID]) OR UPDATE([ToPersonID])
             OR UPDATE([FromOrganizationID]) OR UPDATE([ToOrganizationID])
-            OR UPDATE([Status]) OR UPDATE([EndDate])
+            OR UPDATE([RelationshipTypeID]) OR UPDATE([Status])
+            OR UPDATE([StartDate]) OR UPDATE([EndDate])
         )
             RETURN;
     END;
@@ -966,9 +977,15 @@ BEGIN
             1,
             CASE WHEN i.[EndDate] IS NOT NULL THEN DATEADD(DAY, 1, CAST(i.[EndDate] AS DATETIMEOFFSET(7))) ELSE NULL END
         FROM inserted AS i
+        INNER JOIN [${flyway:defaultSchema}].[RelationshipType] AS rt
+            ON rt.[ID] = i.[RelationshipTypeID]
+           AND rt.[IsActive] = 1
+           AND rt.[Category] = N'PersonToOrganization'
+           AND rt.[Name] IN (N'Employee', N'Board Member', N'Member')
         INNER JOIN [${flyway:defaultSchema}].[Person] AS p
             ON p.[ID] = COALESCE(i.[FromPersonID], i.[ToPersonID])
         WHERE i.[Status] = N'Active'
+          AND (i.[StartDate] IS NULL OR i.[StartDate] <= @TodayUtc)
           AND (i.[EndDate] IS NULL OR i.[EndDate] >= @TodayUtc)
           AND (
               (i.[FromPersonID] IS NOT NULL AND i.[ToOrganizationID] IS NOT NULL)
@@ -1047,6 +1064,156 @@ BEGIN
            AND u.[IsActive] = 1
         WHERE i.[LinkedCompanyID] IS NOT NULL
           AND i.[Status] = N'Active'
+          AND u.[ID] <> '273910DF-28F1-45C1-A8F8-6E9AD8E5F008';
+    END;
+END;
+GO
+
+-- -----------------------------------------------------------------------------
+-- 4d. PrincipalGroupMember live sync on __mj.Employee (CompanyID, Active)
+--     Keeps Organization.LinkedCompanyID memberships in sync when employees move
+--     between companies or are deactivated/deleted.
+-- -----------------------------------------------------------------------------
+SET ANSI_NULLS ON;
+GO
+SET QUOTED_IDENTIFIER ON;
+GO
+CREATE OR ALTER TRIGGER [${mjSchema}].[trgCommon_Employee_ProjectOrgPrincipalGroupMember]
+ON [${mjSchema}].[Employee]
+WITH EXECUTE AS N'mj_rls_trigger_exec'
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (SELECT 1 FROM inserted) AND NOT EXISTS (SELECT 1 FROM deleted)
+        RETURN;
+
+    IF EXISTS (SELECT 1 FROM inserted) AND EXISTS (SELECT 1 FROM deleted)
+    BEGIN
+        IF NOT (UPDATE([CompanyID]) OR UPDATE([Active]))
+            RETURN;
+    END;
+
+    DECLARE @AffectedOrgs TABLE (OrgID UNIQUEIDENTIFIER NOT NULL PRIMARY KEY);
+
+    INSERT INTO @AffectedOrgs (OrgID)
+    SELECT DISTINCT o.[ID]
+    FROM [${flyway:defaultSchema}].[Organization] AS o
+    WHERE o.[LinkedCompanyID] IN (
+        SELECT [CompanyID] FROM deleted WHERE [CompanyID] IS NOT NULL
+        UNION
+        SELECT [CompanyID] FROM inserted WHERE [CompanyID] IS NOT NULL
+    );
+
+    IF NOT EXISTS (SELECT 1 FROM @AffectedOrgs)
+        RETURN;
+
+    DELETE pgm
+    FROM [${mjSchema}].[PrincipalGroupMember] AS pgm
+    INNER JOIN @AffectedOrgs AS ao ON pgm.[PrincipalID] = ao.OrgID
+    WHERE pgm.[SourceEntityID] = 'C70448F9-9792-41D7-A82C-784B66429D54'
+      AND pgm.[PrincipalType] = N'Organization';
+
+    INSERT INTO [${mjSchema}].[PrincipalGroupMember]
+        ([PrincipalType], [PrincipalID], [PrincipalHierarchyEntityID], [PrincipalHierarchyScope],
+         [MemberType], [MemberID], [TierLevel], [SourceEntityID], [SourceRecordKey], [IsActive], [ExpiresAt])
+    SELECT DISTINCT
+        N'Organization',
+        o.[ID],
+        'C70448F9-9792-41D7-A82C-784B66429D54',
+        N'Membership',
+        N'User',
+        u.[ID],
+        1,
+        'C70448F9-9792-41D7-A82C-784B66429D54',
+        LOWER(CONVERT(NVARCHAR(36), o.[ID])) + N'|u|' + LOWER(CONVERT(NVARCHAR(36), u.[ID])),
+        1,
+        NULL
+    FROM @AffectedOrgs AS ao
+    INNER JOIN [${flyway:defaultSchema}].[Organization] AS o
+        ON o.[ID] = ao.OrgID
+       AND o.[Status] = N'Active'
+       AND o.[LinkedCompanyID] IS NOT NULL
+    INNER JOIN [${mjSchema}].[Employee] AS e
+        ON e.[CompanyID] = o.[LinkedCompanyID]
+       AND e.[Active] = 1
+    INNER JOIN [${mjSchema}].[User] AS u
+        ON u.[EmployeeID] = e.[ID]
+       AND u.[IsActive] = 1
+    WHERE u.[ID] <> '273910DF-28F1-45C1-A8F8-6E9AD8E5F008';
+END;
+GO
+
+-- -----------------------------------------------------------------------------
+-- 4e. PrincipalGroupMember live sync on __mj.User (EmployeeID, IsActive)
+--     Keeps Organization.LinkedCompanyID memberships in sync when user-employee
+--     links or active status change.
+-- -----------------------------------------------------------------------------
+SET ANSI_NULLS ON;
+GO
+SET QUOTED_IDENTIFIER ON;
+GO
+CREATE OR ALTER TRIGGER [${mjSchema}].[trgCommon_User_ProjectOrgPrincipalGroupMember]
+ON [${mjSchema}].[User]
+WITH EXECUTE AS N'mj_rls_trigger_exec'
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (SELECT 1 FROM inserted) AND NOT EXISTS (SELECT 1 FROM deleted)
+        RETURN;
+
+    IF EXISTS (SELECT 1 FROM inserted) AND EXISTS (SELECT 1 FROM deleted)
+    BEGIN
+        IF NOT (UPDATE([EmployeeID]) OR UPDATE([IsActive]))
+            RETURN;
+    END;
+
+    DECLARE @AffectedUsers TABLE (UserID UNIQUEIDENTIFIER NOT NULL PRIMARY KEY);
+
+    INSERT INTO @AffectedUsers (UserID)
+    SELECT DISTINCT src.[ID]
+    FROM (
+        SELECT [ID] FROM deleted
+        UNION ALL
+        SELECT [ID] FROM inserted
+    ) AS src;
+
+    DELETE pgm
+    FROM [${mjSchema}].[PrincipalGroupMember] AS pgm
+    INNER JOIN @AffectedUsers AS au ON pgm.[MemberID] = au.UserID
+    WHERE pgm.[SourceEntityID] = 'C70448F9-9792-41D7-A82C-784B66429D54'
+      AND pgm.[PrincipalType] = N'Organization'
+      AND pgm.[MemberType] = N'User';
+
+    IF EXISTS (SELECT 1 FROM inserted)
+    BEGIN
+        INSERT INTO [${mjSchema}].[PrincipalGroupMember]
+            ([PrincipalType], [PrincipalID], [PrincipalHierarchyEntityID], [PrincipalHierarchyScope],
+             [MemberType], [MemberID], [TierLevel], [SourceEntityID], [SourceRecordKey], [IsActive], [ExpiresAt])
+        SELECT DISTINCT
+            N'Organization',
+            o.[ID],
+            'C70448F9-9792-41D7-A82C-784B66429D54',
+            N'Membership',
+            N'User',
+            u.[ID],
+            1,
+            'C70448F9-9792-41D7-A82C-784B66429D54',
+            LOWER(CONVERT(NVARCHAR(36), o.[ID])) + N'|u|' + LOWER(CONVERT(NVARCHAR(36), u.[ID])),
+            1,
+            NULL
+        FROM inserted AS u
+        INNER JOIN [${mjSchema}].[Employee] AS e
+            ON e.[ID] = u.[EmployeeID]
+           AND e.[Active] = 1
+        INNER JOIN [${flyway:defaultSchema}].[Organization] AS o
+            ON o.[LinkedCompanyID] = e.[CompanyID]
+           AND o.[Status] = N'Active'
+        WHERE u.[IsActive] = 1
+          AND u.[EmployeeID] IS NOT NULL
           AND u.[ID] <> '273910DF-28F1-45C1-A8F8-6E9AD8E5F008';
     END;
 END;
@@ -1341,9 +1508,15 @@ SELECT
     1,
     CASE WHEN r.[EndDate] IS NOT NULL THEN DATEADD(DAY, 1, CAST(r.[EndDate] AS DATETIMEOFFSET(7))) ELSE NULL END
 FROM [${flyway:defaultSchema}].[Relationship] AS r
+INNER JOIN [${flyway:defaultSchema}].[RelationshipType] AS rt
+    ON rt.[ID] = r.[RelationshipTypeID]
+   AND rt.[IsActive] = 1
+   AND rt.[Category] = N'PersonToOrganization'
+   AND rt.[Name] IN (N'Employee', N'Board Member', N'Member')
 INNER JOIN [${flyway:defaultSchema}].[Person] AS p
     ON p.[ID] = COALESCE(r.[FromPersonID], r.[ToPersonID])
 WHERE r.[Status] = N'Active'
+  AND (r.[StartDate] IS NULL OR r.[StartDate] <= @BackfillTodayUtc)
   AND (r.[EndDate] IS NULL OR r.[EndDate] >= @BackfillTodayUtc)
   AND (
       (r.[FromPersonID] IS NOT NULL AND r.[ToOrganizationID] IS NOT NULL)
