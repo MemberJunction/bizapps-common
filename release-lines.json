@@ -3,7 +3,8 @@
   "next": {
     "edgeOnlyMigrations": [
       "V202611211215__v5.69.x__Person_Supervisor_Reporting_Chain.sql",
-      "V202611261245__v6.3.x__Activity_ArtifactID.sql"
+      "V202611261245__v6.3.x__Activity_ArtifactID.sql",
+      "V202612080900__v6.3.x__RecordAccess_Common_Closures_Projections_And_RLS.sql"
     ]
   },
   "lines": {

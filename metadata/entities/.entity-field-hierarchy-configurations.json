@@ -1,7 +1,7 @@
 [
   {
     "_comments": [
-      "Seeds Hierarchy.IsHierarchy=true in EntityField.Configuration for Organization.ParentID."
+      "Seeds Hierarchy.IsHierarchy=true and MaintainClosure=true (Membership) in EntityField.Configuration for Organization.ParentID."
     ],
     "fields": {
       "Name": "MJ_BizApps_Common: Organizations"
@@ -12,22 +12,51 @@
           "fields": {
             "Configuration": {
               "Hierarchy": {
-                "IsHierarchy": true
+                "IsHierarchy": true,
+                "MaintainClosure": true,
+                "ClosureInheritanceScope": "Membership",
+                "MaxClosureDepth": 32
               }
             }
           },
           "primaryKey": {
             "ID": "@lookup:MJ: Entity Fields.EntityID=@lookup:MJ: Entities.Name=MJ_BizApps_Common: Organizations&Name=ParentID"
-          },
-          "sync": {
-            "lastModified": "2026-08-24T20:06:03.293Z",
-            "checksum": "c9d7f02681366f41bfee4d9aea7fcd14c0e8d47223c47f20891c562673cfefa1"
           }
         }
       ]
     },
     "primaryKey": {
       "ID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Organizations"
+    }
+  },
+  {
+    "_comments": [
+      "Seeds Hierarchy.IsHierarchy=true and MaintainClosure=true (Reporting) in EntityField.Configuration for Person.SupervisorPersonID, retiring vwPersonReportingChain from RLS."
+    ],
+    "fields": {
+      "Name": "MJ_BizApps_Common: People"
+    },
+    "relatedEntities": {
+      "MJ: Entity Fields": [
+        {
+          "fields": {
+            "Configuration": {
+              "Hierarchy": {
+                "IsHierarchy": true,
+                "MaintainClosure": true,
+                "ClosureInheritanceScope": "Reporting",
+                "MaxClosureDepth": 32
+              }
+            }
+          },
+          "primaryKey": {
+            "ID": "@lookup:MJ: Entity Fields.EntityID=@lookup:MJ: Entities.Name=MJ_BizApps_Common: People&Name=SupervisorPersonID"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: People"
     }
   },
   {
@@ -49,10 +78,6 @@
           },
           "primaryKey": {
             "ID": "@lookup:MJ: Entity Fields.EntityID=@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Types&Name=ParentID"
-          },
-          "sync": {
-            "lastModified": "2026-08-24T20:06:03.362Z",
-            "checksum": "c9d7f02681366f41bfee4d9aea7fcd14c0e8d47223c47f20891c562673cfefa1"
           }
         }
       ]
@@ -63,7 +88,7 @@
   },
   {
     "_comments": [
-      "Seeds Hierarchy.IsHierarchy=true in EntityField.Configuration for Activity.ParentActivityID."
+      "Seeds Hierarchy.IsHierarchy=true and MaintainClosure=true (Containment, suppressing ancestor edges on Private child activities) in EntityField.Configuration for Activity.ParentActivityID."
     ],
     "fields": {
       "Name": "MJ_BizApps_Common: Activities"
@@ -74,16 +99,22 @@
           "fields": {
             "Configuration": {
               "Hierarchy": {
-                "IsHierarchy": true
+                "IsHierarchy": true,
+                "MaintainClosure": true,
+                "ClosureInheritanceScope": "Containment",
+                "ClosureInheritanceCondition": {
+                  "Field": "Visibility",
+                  "Op": "<>",
+                  "Values": [
+                    "Private"
+                  ]
+                },
+                "MaxClosureDepth": 32
               }
             }
           },
           "primaryKey": {
             "ID": "@lookup:MJ: Entity Fields.EntityID=@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activities&Name=ParentActivityID"
-          },
-          "sync": {
-            "lastModified": "2026-08-24T20:06:03.330Z",
-            "checksum": "c9d7f02681366f41bfee4d9aea7fcd14c0e8d47223c47f20891c562673cfefa1"
           }
         }
       ]
