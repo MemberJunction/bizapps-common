@@ -3,7 +3,7 @@
  *
  * No model call inside a transaction. No model call before the deterministic filter.
  * Dry run never advances the watermark (CK_ActivitySyncRun_DryRunNoWatermark).
- * Synced activities are Visibility=Private. Unmatched addresses stay unresolved links.
+ * Synced activities take the connection's Settings.Visibility (default Private). Unmatched addresses stay unresolved links.
  */
 import {
     LogError,
@@ -73,16 +73,19 @@ import {
     type ActivityContentCipher,
 } from './content-capture.js';
 import { RequireUUID, UuidInList } from './sql.js';
-import type { ActivitySourceKind, NormalizedItem } from './types.js';
+import type { ActivitySourceKind, ActivitySourceQuery, NormalizedItem } from './types.js';
 import {
+    CalendarBackfillFromSettings,
+    CalendarBackfillStart,
     CanAdvanceWatermark,
+    MergeCalendarBackfillProgress,
     MergeCalendarWatermark,
     NextWatermark,
     SurfaceWatermark,
     type RunOutcome,
 } from './watermark.js';
 import { ExclusionsExtraFilter, FromRunView, RulesExtraFilter, type ViewLoad } from './load.js';
-import { ActivityWriter, StoreBodyFromSettings } from './writer.js';
+import { ActivityWriter, StoreBodyFromSettings, SyncVisibilityFromSettings } from './writer.js';
 
 export interface SyncEngineResult {
     Success: boolean;
@@ -390,6 +393,14 @@ export class ActivitySyncEngine {
             return result;
         }
         const consent: ConsentPolicy = consentRead.Policy;
+        // Same rule for who may see the rows: a Visibility that cannot be read stops the run before the
+        // mailbox is, so no row is written under a visibility nobody chose.
+        const visibilityRead = SyncVisibilityFromSettings(connection.Settings);
+        if (visibilityRead.Error !== undefined) {
+            result.Issues.push(visibilityRead.Error);
+            return result;
+        }
+        const visibility = visibilityRead.Visibility;
         const tagged = consent.Mode === 'Tagged' && consent.Tag ? { ...consent, Tag: consent.Tag } : null;
         // A SOURCE KEY NOBODY REGISTERED IS A BAD SETTING, and is treated as one: the run stops here,
         // before the mailbox is read. Carrying on tag-only would look like automatic capture that
@@ -485,6 +496,14 @@ export class ActivitySyncEngine {
 
         const sourceSystem = typeRow?.Code ?? plugin.ProviderTypeCode;
         const since = SurfaceWatermark(plugin.Kind, connection.LastSyncAt, connection.Settings);
+        // A CALENDAR setting, so only the calendar surface reads it, and refuses on it before the calendar
+        // is read: running without a backfill someone asked for would look like a calendar with no past.
+        const backfillRead = plugin.Kind === 'Calendar' ? CalendarBackfillFromSettings(connection.Settings, now, consent.Mode) : { Backfill: null };
+        if (backfillRead.Error !== undefined) {
+            result.Issues.push(backfillRead.Error);
+            return result;
+        }
+        const backfill = backfillRead.Backfill;
 
         const extensions = await this.loadExtensions(connection.ID, typeRow?.ID ?? null, contextUser);
         if (extensions.Failed) {
@@ -500,14 +519,18 @@ export class ActivitySyncEngine {
             return this.failClosed(connection, options, result, since, provider, contextUser, err instanceof Error ? err.message : String(err), stampHealth);
         }
         result.Issues.push(...standingAsked.Issues);
-        // Only standing consent reads the Private mark; on MJ 6.2 learning it costs three requests a window.
-        const readPrivateMarks = standingAsked.Domains.length > 0;
-        const batch = await plugin.Fetch({
+        // Only standing consent reads the Private mark; on MJ 6.2 learning it costs three requests a window,
+        // or two when standing consent ignores the mark and only the message class is wanted. The same
+        // query goes to every lookup below, so all of them read the mail the same way.
+        const fetchQuery: ActivitySourceQuery = {
             Mailbox: connection.Mailbox ?? '',
             Since: since,
             Limit: options.Limit,
-            ReadPrivateMarks: readPrivateMarks,
-        });
+            ReadPrivateMarks: standingAsked.Domains.length > 0,
+            StandingIgnoresSensitivity: tagged?.StandingIgnoresSensitivity === true,
+            CalendarBackfillFrom: backfill ? CalendarBackfillStart(backfill) : undefined,
+        };
+        const batch = await plugin.Fetch(fetchQuery);
         result.Fetched = batch.Items.length;
         result.Issues.push(...batch.Issues);
         if (batch.Failed) {
@@ -523,7 +546,6 @@ export class ActivitySyncEngine {
             );
         }
 
-        const fetchQuery = { Mailbox: connection.Mailbox ?? '', Since: since, Limit: options.Limit, ReadPrivateMarks: readPrivateMarks };
         const consentStore = new DatabaseConsentStore(provider, contextUser);
         const gathered = tagged
             ? await this.consentIntake.Gather(plugin, fetchQuery, batch.Items, tagged, connection.ID, consentStore)
@@ -628,12 +650,15 @@ export class ActivitySyncEngine {
                       plugin.Kind,
                       await ConsentEligible(batch.Items, { ...base, Consent: new Map(), Kind: plugin.Kind, Tag: tagged.Tag, SkipTag: tagged.SkipTag }),
                       standing,
+                      tagged.StandingIgnoresSensitivity,
                   )
                 : null;
         const stages = tagged ? ConsentStages() : this.stages;
         for (const item of batch.Items) {
             const ctx: EngineQualificationContext | ConsentQualificationContext =
-                tagged && grants ? { ...base, Consent: grants, Kind: plugin.Kind, Tag: tagged.Tag, SkipTag: tagged.SkipTag } : base;
+                tagged && grants
+                    ? { ...base, Consent: grants, Kind: plugin.Kind, Tag: tagged.Tag, SkipTag: tagged.SkipTag, StandingIgnoresSensitivity: tagged.StandingIgnoresSensitivity }
+                    : base;
             let verdict;
             try {
                 verdict = await RunQualificationCascade(
@@ -743,6 +768,7 @@ export class ActivitySyncEngine {
                     Resolved: itemIdentities.Resolved,
                     Unresolved: itemIdentities.Unresolved,
                     StoreBody: StoreBodyFromSettings(connection.Settings),
+                    Visibility: visibility,
                 },
                 provider,
                 contextUser,
@@ -824,6 +850,14 @@ export class ActivitySyncEngine {
                 if (!(await this.stampConsentSweep(connectionID, sweptThrough, contextUser, provider))) {
                     result.Issues.push('Failed to persist the late-tag sweep position; the next run re-reads it.');
                 }
+            }
+        }
+
+        // AFTER THE SLICE WAS WRITTEN, and only when all of it was: a failed item means the next run must
+        // read that slice again, so the mark stays where it was. Same rule as the late-tag sweep above.
+        if (!options.DryRun && backfill && batch.BackfillThrough && result.Failed === 0) {
+            if (!(await this.stampCalendarBackfill(connectionID, backfill.From, batch.BackfillThrough, contextUser, provider))) {
+                result.Issues.push('Failed to persist the calendar backfill position; the next run re-reads that slice.');
             }
         }
 
@@ -1312,7 +1346,37 @@ export class ActivitySyncEngine {
             user,
         );
         if (!(await row.Load(connectionID))) return false;
-        row.Settings = MergeConsentSweptThrough(row.Settings, at);
+        return this.saveMergedSettings(row, MergeConsentSweptThrough(row.Settings, at), 'the late-tag sweep position');
+    }
+
+    /** Record how far the calendar backfill for `from` has read, so the next run resumes there. */
+    private async stampCalendarBackfill(
+        connectionID: string,
+        from: Date,
+        through: Date,
+        user: UserInfo,
+        provider: IMetadataProvider,
+    ): Promise<boolean> {
+        const row = await provider.GetEntityObject<mjBizAppsCommonActivitySyncConnectionEntity>(
+            ACTIVITY_SYNC_ENTITIES.Connections,
+            user,
+        );
+        if (!(await row.Load(connectionID))) return false;
+        return this.saveMergedSettings(row, MergeCalendarBackfillProgress(row.Settings, from, through), 'the calendar backfill position');
+    }
+
+    /**
+     * Save a position merged into Settings, or nothing at all. A merge returns null when the stored
+     * Settings are not a JSON object (an operator saved a typo while the run read): writing then would
+     * replace the whole column, consent block included, so the row is left as it is and the position
+     * is recorded by a later run.
+     */
+    private async saveMergedSettings(row: mjBizAppsCommonActivitySyncConnectionEntity, merged: string | null, what: string): Promise<boolean> {
+        if (merged === null) {
+            LogError(`ActivitySync: connection ${row.ID} Settings are not a JSON object, so ${what} was not saved; the Settings were left as they are.`);
+            return false;
+        }
+        row.Settings = merged;
         return row.Save();
     }
 
@@ -1328,11 +1392,8 @@ export class ActivitySyncEngine {
             user,
         );
         if (!(await row.Load(connectionID))) return false;
-        if (kind === 'Calendar') {
-            row.Settings = MergeCalendarWatermark(row.Settings, at);
-        } else {
-            row.LastSyncAt = at;
-        }
+        if (kind === 'Calendar') return this.saveMergedSettings(row, MergeCalendarWatermark(row.Settings, at), 'the calendar watermark');
+        row.LastSyncAt = at;
         return row.Save();
     }
 

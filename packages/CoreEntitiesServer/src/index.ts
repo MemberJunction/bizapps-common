@@ -29,6 +29,7 @@ export {
 export {
     CALENDAR_WATERMARK_KEY,
     CONNECTION_ROUTING_FIELDS,
+    ENGINE_POSITION_KEYS,
     ChangedRoutingFields,
     SettingsWithoutWatermark,
 } from './activity-sync-connection-routing.js';

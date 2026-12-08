@@ -29,6 +29,8 @@ export interface ConsentQualificationContext extends EngineQualificationContext 
     Tag: string;
     /** The "never log this" category. Absent or null: the connection has none. */
     SkipTag?: string | null;
+    /** `ConsentPolicy.StandingIgnoresSensitivity`. Absent: false, the stricter rule. */
+    StandingIgnoresSensitivity?: boolean;
 }
 
 /** The reason prefixes the withdrawal pass reads back from ActivitySyncRunDetail. */
@@ -91,11 +93,15 @@ export class ConsentStage implements IQualificationStage {
             // NOT A DECISION, FOR MAIL. An exclusion lets the mail watermark pass the item, and the next run
             // never reads it again, so a probe that failed once would lose owned-account mail for good.
             // Throwing makes the engine record it Failed: the watermark holds and the next run decides it.
-            // The calendar re-reads its whole window every run, so an excluded meeting is judged again
-            // anyway; it keeps the plain refusal below.
-            const unreadable = ctx.Kind === 'Message' ? MarkUnreadable(item.Raw, ctx.Kind) : null;
+            // The calendar re-reads its rolling window every run, so an excluded meeting there is judged
+            // again anyway; it keeps the plain refusal below. A meeting a calendar backfill (#518) read is
+            // not read again once its progress passes it, so there the refusal is final: it fails closed
+            // (nothing captured), Graph sends `sensitivity` on every event, and changing the backfill's
+            // From re-reads the range.
+            const ignoresSensitivity = ctx.StandingIgnoresSensitivity === true;
+            const unreadable = ctx.Kind === 'Message' ? MarkUnreadable(item.Raw, ctx.Kind, ignoresSensitivity) : null;
             if (unreadable) throw new MarkUnreadableError(`Standing consent covers ${where}, but ${unreadable}; left for the next run.`);
-            const refusal = StandingRefusal(item.Raw, ctx.Kind);
+            const refusal = StandingRefusal(item.Raw, ctx.Kind, ignoresSensitivity);
             return refusal
                 ? { Decision: 'Exclude', Reason: `Standing consent covers ${where}, but ${refusal}`, StageName: this.Name }
                 : { Decision: 'Include', Reason: `${REASON_STANDING}: ${where}`, StageName: this.Name };
@@ -103,6 +109,7 @@ export class ConsentStage implements IQualificationStage {
         if (grant) {
             // Only continuation is checked for sensitivity. A tag is the owner's explicit choice about
             // this item; a continuation is an inference about it, and a Private mark overrides that.
+            // `StandingIgnoresSensitivity` does not reach here on purpose: it covers the standing grant only.
             if (IsSensitive(item.Raw, ctx.Kind)) {
                 return { Decision: 'Exclude', Reason: 'In a tagged thread, but marked Personal/Private/Confidential', StageName: this.Name };
             }

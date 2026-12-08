@@ -1,5 +1,7 @@
 # @mj-biz-apps/common-actions
 
+## 5.71.0
+
 ## 5.70.0
 
 ## 5.69.0
