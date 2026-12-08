@@ -1,0 +1,66 @@
+[
+  {
+    "_comments": [
+      "Tier-1 declarative Owner access policy for MJ_BizApps_Common: Activities.",
+      "Projects LoggedByUserID grants into __mj.RecordAccessGrant with InheritUpHierarchy=true so managers inherit via Employee/Person reporting closures while Private activities remain hidden from non-reporting peers."
+    ],
+    "primaryKey": {
+      "ID": "E5A10001-72E5-4E70-A075-116219CA5A5D"
+    },
+    "fields": {
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activities",
+      "Name": "Common: Activity Owner Access",
+      "Description": "Grants the logging user (and their reporting-chain supervisors via InheritUpHierarchy) access to Activities, mapping Private to tier 0 and Internal to tier 1.",
+      "PolicyKind": "Owner",
+      "SourceEntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activities",
+      "TargetRecordField": "ID",
+      "PrincipalSourceType": "User",
+      "PrincipalIDField": "LoggedByUserID",
+      "VisibilityField": "Visibility",
+      "VisibilityTierMapJSON": "{\"Private\":0,\"Internal\":1}",
+      "DefaultMaxVisibilityTier": 0,
+      "InheritUpHierarchy": true,
+      "PropagatesToLinked": false,
+      "CanRead": true,
+      "CanUpdate": true,
+      "CanDelete": true,
+      "CanShare": false,
+      "ParentEntityField": null,
+      "ConditionRulesJSON": null,
+      "IsActive": true,
+      "Sequence": 10
+    }
+  },
+  {
+    "_comments": [
+      "Same-entity Containment ParentInherit policy for threaded Activities (Activity.ParentActivityID).",
+      "Private child activities suppress Depth > 0 edges via ClosureInheritanceCondition so parent grants never leak onto private follow-ups."
+    ],
+    "primaryKey": {
+      "ID": "E5A10002-72E5-4E70-A075-116219CA5A5D"
+    },
+    "fields": {
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activities",
+      "Name": "Common: Activity Parent Containment",
+      "Description": "Allows Internal child Activities in a thread to inherit read access from ancestor Activities via RecordHierarchyClosure (Containment).",
+      "PolicyKind": "ParentInherit",
+      "SourceEntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activities",
+      "TargetRecordField": "ID",
+      "PrincipalSourceType": null,
+      "PrincipalIDField": null,
+      "VisibilityField": null,
+      "VisibilityTierMapJSON": null,
+      "DefaultMaxVisibilityTier": 1,
+      "InheritUpHierarchy": false,
+      "PropagatesToLinked": true,
+      "CanRead": true,
+      "CanUpdate": false,
+      "CanDelete": false,
+      "CanShare": false,
+      "ParentEntityField": "ParentActivityID",
+      "ConditionRulesJSON": null,
+      "IsActive": true,
+      "Sequence": 20
+    }
+  }
+]
