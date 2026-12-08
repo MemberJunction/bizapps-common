@@ -1,5 +1,7 @@
 # Change Log - mj_generatedentities
 
+## 5.71.0
+
 ## 5.70.0
 
 ## 5.69.0
