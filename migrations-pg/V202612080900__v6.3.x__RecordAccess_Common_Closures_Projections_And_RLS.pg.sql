@@ -39,8 +39,11 @@ BEGIN
         GRANT SELECT ON __mj_bizappscommon."Person" TO mj_rls_bypass;
         GRANT SELECT ON __mj_bizappscommon."Organization" TO mj_rls_bypass;
         GRANT SELECT ON __mj_bizappscommon."Relationship" TO mj_rls_bypass;
+        GRANT SELECT ON __mj_bizappscommon."RelationshipType" TO mj_rls_bypass;
         GRANT SELECT ON __mj_bizappscommon."Activity" TO mj_rls_bypass;
         GRANT SELECT ON __mj_bizappscommon."ActivityLink" TO mj_rls_bypass;
+        GRANT SELECT ON __mj."User" TO mj_rls_bypass;
+        GRANT SELECT ON __mj."Employee" TO mj_rls_bypass;
         GRANT SELECT, INSERT, UPDATE, DELETE ON __mj."PrincipalGroupMember" TO mj_rls_bypass;
         GRANT SELECT, INSERT, UPDATE, DELETE ON __mj."RecordHierarchyClosure" TO mj_rls_bypass;
         GRANT SELECT, INSERT, UPDATE, DELETE ON __mj."RecordAccessGrant" TO mj_rls_bypass;
@@ -53,10 +56,10 @@ END $$;
 ALTER TABLE __mj_bizappscommon."ActivityLink"
     ADD COLUMN IF NOT EXISTS "RecordUUID" UUID GENERATED ALWAYS AS (
         CASE
-            WHEN "RecordID" ~* '^id\|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                THEN substring("RecordID" FROM 4 FOR 36)::uuid
-            WHEN "RecordID" ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                THEN "RecordID"::uuid
+            WHEN btrim("RecordID", E' \t\r\n\f\v\u00a0') ~* '^id\|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                THEN substring(btrim("RecordID", E' \t\r\n\f\v\u00a0') FROM 4 FOR 36)::uuid
+            WHEN btrim("RecordID", E' \t\r\n\f\v\u00a0') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                THEN btrim("RecordID", E' \t\r\n\f\v\u00a0')::uuid
             ELSE NULL
         END
     ) STORED;

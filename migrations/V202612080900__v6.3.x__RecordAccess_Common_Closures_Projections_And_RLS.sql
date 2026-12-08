@@ -37,8 +37,11 @@ BEGIN
     GRANT SELECT ON [${flyway:defaultSchema}].[Person] TO [mj_rls_trigger_exec];
     GRANT SELECT ON [${flyway:defaultSchema}].[Organization] TO [mj_rls_trigger_exec];
     GRANT SELECT ON [${flyway:defaultSchema}].[Relationship] TO [mj_rls_trigger_exec];
+    GRANT SELECT ON [${flyway:defaultSchema}].[RelationshipType] TO [mj_rls_trigger_exec];
     GRANT SELECT ON [${flyway:defaultSchema}].[Activity] TO [mj_rls_trigger_exec];
     GRANT SELECT ON [${flyway:defaultSchema}].[ActivityLink] TO [mj_rls_trigger_exec];
+    GRANT SELECT ON [${mjSchema}].[User] TO [mj_rls_trigger_exec];
+    GRANT SELECT ON [${mjSchema}].[Employee] TO [mj_rls_trigger_exec];
 END;
 GO
 
