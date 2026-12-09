@@ -150,11 +150,38 @@ jobs:
             pnpm exec mj migrate --tag "$MJ_TAG" --verbose
           fi
 
+      # MJ 6.3 core migrations activate SQL Server RLS policies and create [mj_rls_bypass]. On SQL
+      # Server, `sa` maps to `dbo`, which cannot join user-defined roles like [mj_rls_bypass], so
+      # `mj migrate` refuses to apply app migrations as `sa` while RLS is active. Provision a
+      # dedicated non-dbo login in both [db_owner] and [mj_rls_bypass] (same pattern as MJ CI).
+      - name: Provision non-dbo migration login (mj_rls_bypass)
+        run: |
+          sqlcmd -S "$DB_HOST,$DB_PORT" -U "$DB_USERNAME" -P "$DB_PASSWORD" -C -b -Q "
+            IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'mj_rls_codegen')
+              CREATE LOGIN [mj_rls_codegen] WITH PASSWORD = N'MjCodegen!Str0ngP@ss1', CHECK_POLICY = OFF;
+            USE [$DB_DATABASE];
+            IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'mj_rls_codegen')
+              CREATE USER [mj_rls_codegen] FOR LOGIN [mj_rls_codegen];
+            ALTER ROLE [db_owner] ADD MEMBER [mj_rls_codegen];
+            IF DATABASE_PRINCIPAL_ID(N'mj_rls_bypass') IS NOT NULL
+              ALTER ROLE [mj_rls_bypass] ADD MEMBER [mj_rls_codegen];
+          "
+
       # Ends with the Open App metadata heal. Checking AFTER the heal is the point: a finding is
       # then work genuinely left over for a neighbour's CodeGen, not something the ordinary install
       # would have fixed on its own.
       - name: Apply this repo's migration chain
+        env:
+          DB_USERNAME: mj_rls_codegen
+          DB_PASSWORD: 'MjCodegen!Str0ngP@ss1'
+          CODEGEN_DB_USERNAME: mj_rls_codegen
+          CODEGEN_DB_PASSWORD: 'MjCodegen!Str0ngP@ss1'
         run: pnpm exec mj migrate --schema __mj_BizAppsCommon --dir ./migrations --verbose
 
       - name: No EntityField drift in __mj_BizAppsCommon
+        env:
+          DB_USERNAME: mj_rls_codegen
+          DB_PASSWORD: 'MjCodegen!Str0ngP@ss1'
+          CODEGEN_DB_USERNAME: mj_rls_codegen
+          CODEGEN_DB_PASSWORD: 'MjCodegen!Str0ngP@ss1'
         run: pnpm run lint:entityfield-drift
