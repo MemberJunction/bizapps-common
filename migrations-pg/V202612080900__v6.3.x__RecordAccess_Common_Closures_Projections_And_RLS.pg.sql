@@ -72,6 +72,26 @@ CREATE INDEX IF NOT EXISTS "IDX_ActivityLink_EntityID_RecordUUID"
 COMMENT ON COLUMN __mj_bizappscommon."ActivityLink"."RecordUUID"
     IS 'Stored generated UUID extracted deterministically from RecordID (raw UUID or ''ID|<uuid>'' CompositeKey format) for indexed RecordAccessGrant RLS seeks.';
 
+INSERT INTO __mj."EntityField" (
+    "ID", "EntityID", "Sequence", "Name", "DisplayName", "Description", "Type", "Length", "Precision", "Scale",
+    "AllowsNull", "DefaultValue", "AutoIncrement", "AllowUpdateAPI", "IsVirtual", "IsComputed",
+    "RelatedEntityID", "RelatedEntityFieldName", "IsNameField", "IncludeInUserSearchAPI",
+    "IncludeRelatedEntityNameFieldInBaseView", "DefaultInView", "IsPrimaryKey", "IsUnique",
+    "RelatedEntityDisplayType", "__mj_CreatedAt", "__mj_UpdatedAt"
+)
+SELECT
+    '4ed775e0-cc02-4bff-b76c-0d1caae2ee53'::uuid,
+    '9C48DF77-E4A1-4ADB-AABF-916F5798B894'::uuid,
+    (SELECT COALESCE(MAX("Sequence"), 0) + 1 FROM __mj."EntityField" WHERE "EntityID" = '9C48DF77-E4A1-4ADB-AABF-916F5798B894'::uuid),
+    'RecordUUID', 'Record UUID',
+    'Stored generated UUID extracted deterministically from RecordID (raw UUID or ''ID|<uuid>'' CompositeKey format) for indexed RecordAccessGrant RLS seeks.',
+    'uniqueidentifier', 16, 0, 0, TRUE, NULL, FALSE, FALSE, TRUE, TRUE, NULL, NULL, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, 'Search', NOW(), NOW()
+WHERE NOT EXISTS (
+    SELECT 1 FROM __mj."EntityField"
+    WHERE "ID" = '4ed775e0-cc02-4bff-b76c-0d1caae2ee53'::uuid
+       OR ("EntityID" = '9C48DF77-E4A1-4ADB-AABF-916F5798B894'::uuid AND "Name" = 'RecordUUID')
+);
+
 -- -----------------------------------------------------------------------------
 -- 3a. Hierarchy closure trigger: Person.SupervisorPersonID ('Reporting')
 --     EntityID = '7A94ADA9-7880-4FAE-97D8-DB0E934C3F5F'
