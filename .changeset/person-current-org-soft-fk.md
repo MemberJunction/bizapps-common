@@ -1,6 +1,6 @@
 ---
-"@mj-biz-apps/common-entities": patch
-"@mj-biz-apps/common-ng": patch
+"@mj-biz-apps/common-entities": minor
+"@mj-biz-apps/common-ng": minor
 ---
 
-Declare `People.CurrentOrganizationID` (virtual column projected by `vwPeople`) as a soft foreign key to `MJ_BizApps_Common: Organizations.ID` in both `metadata/entity-fields/.person-current-org-soft-fk.json` and `codegen-schema-info.json`, and regenerate the `People` entity form (`LinkType="Record"`), entity JSDoc, and Zod schema description.
+`People.CurrentOrganizationID` is now a declared soft foreign key to `Organizations`, so `People` forms render it as a clickable record link and relationship-aware queries and filter pickers can traverse `People -> Organizations` directly.
