@@ -3890,6 +3890,51 @@ SELECT __mj."spUpdateEntityFieldRelatedEntityNameFieldMap"('428C56B9-02B4-4042-B
 SELECT __mj."spUpdateEntityFieldRelatedEntityNameFieldMap"('CC1DFBB8-63BC-42CE-A127-36081C6C1F88'::uuid, 'RequestingOrganization');
 
 -- Added native PG CRUD functions needed by downstream migrations (V202611091351):
+-- Drop old spCreateContactType overload and recreate with CommunicationBaseMessageTypeID:
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spCreateContactType' AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END $do$;
+
+CREATE OR REPLACE FUNCTION __mj_bizappscommon."spCreateContactType"(
+    IN p_id UUID DEFAULT NULL,
+    IN p_name VARCHAR(100) DEFAULT NULL,
+    IN p_description_clear BOOLEAN DEFAULT FALSE,
+    IN p_description TEXT DEFAULT NULL,
+    IN p_iconclass_clear BOOLEAN DEFAULT FALSE,
+    IN p_iconclass VARCHAR(100) DEFAULT NULL,
+    IN p_displayrank INTEGER DEFAULT 0,
+    IN p_isactive BOOLEAN DEFAULT TRUE,
+    IN p_communicationbasemessagetypeid_clear BOOLEAN DEFAULT FALSE,
+    IN p_communicationbasemessagetypeid UUID DEFAULT NULL
+)
+RETURNS SETOF __mj_bizappscommon."vwContactTypes" AS $$
+DECLARE
+    v_id UUID := COALESCE(p_id, gen_random_uuid());
+BEGIN
+    INSERT INTO __mj_bizappscommon."ContactType" (
+        "ID", "Name", "Description", "IconClass", "DisplayRank", "IsActive", "CommunicationBaseMessageTypeID"
+    ) VALUES (
+        v_id,
+        p_name,
+        CASE WHEN p_description_clear THEN NULL ELSE p_description END,
+        CASE WHEN p_iconclass_clear THEN NULL ELSE p_iconclass END,
+        COALESCE(p_displayrank, 0),
+        COALESCE(p_isactive, TRUE),
+        CASE WHEN p_communicationbasemessagetypeid_clear THEN NULL ELSE p_communicationbasemessagetypeid END
+    );
+    RETURN QUERY SELECT * FROM __mj_bizappscommon."vwContactTypes" WHERE "ID" = v_id;
+END;
+$$ LANGUAGE plpgsql;
+
+GRANT EXECUTE ON FUNCTION __mj_bizappscommon."spCreateContactType"(uuid, character varying, boolean, text, boolean, character varying, integer, boolean, boolean, uuid) TO "cdp_Developer", "cdp_Integration";
+
 DROP FUNCTION IF EXISTS __mj_bizappscommon."spUpdateContactType"(uuid, character varying, boolean, text, boolean, character varying, integer, boolean);
 
 CREATE OR REPLACE FUNCTION __mj_bizappscommon."spUpdateContactType"(
