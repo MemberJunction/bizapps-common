@@ -3,10 +3,11 @@
 -- =============================================================================================
 -- `mj sql-convert --from tsql --to postgres` (MJ CLI 6.1.6) output, finished by hand:
 --   * Tables, columns, constraints, indexes, views, data and grants are the converter's.
---   * CodeGen's CRUD procedures (spCreate/spUpdate/spDelete), its __mj_UpdatedAt triggers and any
---     hierarchy functions are NOT here: the converter cannot translate T-SQL procedures, triggers
---     or table-valued functions. A PostgreSQL host runs `mj codegen` after installing, which
---     generates them natively. The converter's notes for them remain, fully commented out.
+--   * Hand-written PostgreSQL CRUD functions (spCreate/spUpdateContactType, spCreate/spUpdate/
+--     spDelete for ConsentPurpose, ContactMethodConsent, and ContactMethodConsentHistory) and a
+--     BEFORE UPDATE `__mj_UpdatedAt` trigger across all `__mj_bizappscommon` tables are appended
+--     at the bottom of this file so it applies standalone without deploy-time `mj codegen`
+--     (the converter's commented-out T-SQL notes remain above).
 --   * 4 view-rebuild block(s): the target schema lowercased, so the dependent-view rebuild
 --     finds the view when its column list changes.
 --   * 17 string values restored verbatim from the T-SQL: the converter re-indents text

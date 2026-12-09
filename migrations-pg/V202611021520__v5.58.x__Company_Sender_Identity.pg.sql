@@ -4,10 +4,9 @@
 -- `mj sql-convert --from tsql --to postgres --schema __mj_BizAppsCommon` (MJ CLI 6.1.6) output,
 -- then `scripts/pg-finalize.mjs`, finished by hand:
 --   * Table, constraints, indexes, view, data, comments and grants are the converter's.
---   * CodeGen's CRUD procedures (spCreate/spUpdate/spDelete) and its __mj_UpdatedAt trigger are
---     NOT here: the converter cannot translate T-SQL procedures or triggers. A PostgreSQL host
---     runs `mj codegen` after installing, which generates them natively. The converter's notes
---     for them remain, fully commented out.
+--   * Hand-written PostgreSQL CRUD functions (spCreate/spUpdate/spDeleteCompanySenderIdentity)
+--     are appended at the bottom of this file so the migration applies standalone without
+--     requiring deploy-time `mj codegen` (the converter's commented-out T-SQL notes remain above).
 --   * By hand: the FK's referenced column quoted ("ID"); the filtered unique index name quoted;
 --     the schema, the view-rebuild block's target schema and Entity.SchemaName lowercased; the
 --     EntityPermission INSERT ... SELECT flags written as TRUE/FALSE.
