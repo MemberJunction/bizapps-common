@@ -283,7 +283,6 @@ $$ LANGUAGE sql;
 
 -- ===================== Views =====================
 
-DROP VIEW IF EXISTS __mj_BizAppsCommon."vwOrganizationsGenerated" CASCADE;
 DO $do$
 DECLARE
   v_target_schema CONSTANT TEXT := '__mj_bizappscommon';
@@ -369,6 +368,68 @@ EXCEPTION WHEN invalid_table_definition THEN
   END IF;
 END;
 $do$;
+
+-- Recreate layered vwOrganizations wrapper over the refreshed vwOrganizationsGenerated
+-- (dropped earlier by CASCADE when fnOrganizationParentID_GetHierarchyMeta was recreated).
+CREATE OR REPLACE VIEW __mj_bizappscommon."vwOrganizations"
+AS
+SELECT
+    g.*,
+    addr."Line1"         AS "PrimaryAddressLine1",
+    addr."Line2"         AS "PrimaryAddressLine2",
+    addr."City"          AS "PrimaryAddressCity",
+    addr."StateProvince" AS "PrimaryAddressState",
+    addr."PostalCode"    AS "PrimaryAddressPostalCode",
+    addr."Country"       AS "PrimaryAddressCountry",
+    addr."Latitude"      AS "PrimaryAddressLatitude",
+    addr."Longitude"     AS "PrimaryAddressLongitude",
+    addrType."Name"      AS "PrimaryAddressType",
+    COALESCE(cm_email."Value", g."Email") AS "PrimaryEmail",
+    COALESCE(cm_phone."Value", g."Phone") AS "PrimaryPhone",
+    (
+        SELECT COUNT(*)
+        FROM __mj_bizappscommon."Relationship" AS r
+        INNER JOIN __mj_bizappscommon."RelationshipType" AS rt
+          ON rt."ID" = r."RelationshipTypeID"
+        WHERE rt."Category" = 'PersonToOrganization'
+          AND r."ToOrganizationID" = g."ID"
+          AND r."Status" = 'Active'
+    ) AS "ActivePersonCount",
+    (
+        SELECT COUNT(*)
+        FROM __mj_bizappscommon."Organization" AS child
+        WHERE child."ParentID" = g."ID"
+          AND child."Status" = 'Active'
+    ) AS "ChildOrgCount"
+FROM __mj_bizappscommon."vwOrganizationsGenerated" AS g
+LEFT OUTER JOIN __mj_bizappscommon."AddressLink" AS al
+  ON al."RecordID" = g."ID"::text
+ AND al."EntityID" = (
+     SELECT "ID" FROM __mj."Entity"
+     WHERE "Name" = 'MJ_BizApps_Common: Organizations'
+ )
+ AND al."IsPrimary" = TRUE
+LEFT OUTER JOIN __mj_bizappscommon."Address" AS addr
+  ON addr."ID" = al."AddressID"
+LEFT OUTER JOIN __mj_bizappscommon."AddressType" AS addrType
+  ON addrType."ID" = al."AddressTypeID"
+LEFT OUTER JOIN __mj_bizappscommon."ContactMethod" AS cm_email
+  ON cm_email."OrganizationID" = g."ID"
+ AND cm_email."IsPrimary" = TRUE
+ AND cm_email."ContactTypeID" = (
+     SELECT "ID" FROM __mj_bizappscommon."ContactType"
+     WHERE "Name" = 'Email'
+ )
+LEFT OUTER JOIN __mj_bizappscommon."ContactMethod" AS cm_phone
+  ON cm_phone."OrganizationID" = g."ID"
+ AND cm_phone."IsPrimary" = TRUE
+ AND cm_phone."ContactTypeID" = (
+     SELECT "ID" FROM __mj_bizappscommon."ContactType"
+     WHERE "Name" = 'Mobile Phone'
+ );
+
+GRANT SELECT ON __mj_bizappscommon."vwOrganizations" TO "cdp_UI", "cdp_Developer", "cdp_Integration";
+
 
 
 -- ===================== Stored Procedures (sp*) =====================
