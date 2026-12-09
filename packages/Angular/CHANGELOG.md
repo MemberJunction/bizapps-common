@@ -1,5 +1,17 @@
 # @mj-biz-apps/common-ng
 
+## 5.72.0
+
+### Minor Changes
+
+- 4e5d1ec: `People.CurrentOrganizationID` is now a declared soft foreign key to `Organizations`, so `People` forms render it as a clickable record link and relationship-aware queries and filter pickers can traverse `People -> Organizations` directly.
+
+### Patch Changes
+
+- Updated dependencies [4e5d1ec]
+- Updated dependencies [8b08e1d]
+  - @mj-biz-apps/common-entities@5.72.0
+
 ## 5.71.0
 
 ### Patch Changes
