@@ -251,7 +251,7 @@ CREATE TABLE __mj_BizAppsCommon."ActivitySyncRule" (
 /* ------------------------------------------------------------------------- */
 /* Indexes that are NOT "just the FK" (CodeGen owns IDX_AUTO_MJ_FKEY_*) */
 /* ------------------------------------------------------------------------- */
-CREATE UNIQUE INDEX "UQ_Activity_External" ON __mj_BizAppsCommon."Activity"("SourceSystem", "ExternalID")
+CREATE UNIQUE INDEX "UQ_Activity_External" ON __mj_BizAppsCommon."Activity"("SourceSystem", "ExternalID") NULLS NOT DISTINCT
 WHERE
   NOT "ExternalID" IS NULL;
 

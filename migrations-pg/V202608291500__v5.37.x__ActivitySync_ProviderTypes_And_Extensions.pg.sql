@@ -150,7 +150,7 @@ CREATE TABLE __mj_bizappscommon."ActivitySyncExclusion" (
   "EffectiveTo" TIMESTAMPTZ NULL,
   "IsEnabled" BOOLEAN NOT NULL DEFAULT TRUE,
   CONSTRAINT "PK_ActivitySyncExclusion" PRIMARY KEY ("ID"),
-  CONSTRAINT "UQ_ActivitySyncExclusion" UNIQUE (
+  CONSTRAINT "UQ_ActivitySyncExclusion" UNIQUE NULLS NOT DISTINCT (
     "ActivitySyncRuleSetID",
     "IdentityKind",
     "IdentityValue"

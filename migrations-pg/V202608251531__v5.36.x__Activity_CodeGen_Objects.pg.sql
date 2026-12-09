@@ -689,3 +689,290 @@ BEGIN
     INSERT INTO "__mj"."EntityField" ("ID", "EntityID", "Sequence", "Name", "DisplayName", "Description", "Type", "Length", "Precision", "Scale", "AllowsNull", "DefaultValue", "AutoIncrement", "AllowUpdateAPI", "IsVirtual", "IsComputed", "RelatedEntityID", "RelatedEntityFieldName", "IsNameField", "IncludeInUserSearchAPI", "IncludeRelatedEntityNameFieldInBaseView", "DefaultInView", "IsPrimaryKey", "IsUnique", "RelatedEntityDisplayType", "__mj_CreatedAt", "__mj_UpdatedAt") VALUES ('a29d4b01-5a2b-466b-84bd-bff484743805', '21B78371-132C-4507-AED8-D44E366468F2' /* Entity: MJ_BizApps_Common: Activity Sync Rules */, (SELECT COALESCE(MAX("Sequence"), 0) FROM "__mj"."EntityField" WHERE "EntityID" = '21B78371-132C-4507-AED8-D44E366468F2') + 14, '__mj_UpdatedAt', 'Updated At', NULL, 'datetimeoffset', 10, 34, 7, FALSE, 'getutcdate()', FALSE, FALSE, FALSE, FALSE, NULL, NULL, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, 'Search', NOW(), NOW());
   END IF;
 END $$;
+
+
+-- ============================================================
+-- Recreate Base Views and CRUD Functions for ActivityFile and ActivityLink
+-- ============================================================
+CREATE OR REPLACE VIEW "__mj_bizappscommon"."vwActivityFiles" AS
+SELECT
+    a.*,
+    "MJFile_FileID"."Name" AS "File"
+FROM
+    "__mj_bizappscommon"."ActivityFile" AS a
+INNER JOIN
+    ${mjSchema}."File" AS "MJFile_FileID"
+  ON
+    a."FileID" = "MJFile_FileID"."ID";
+GRANT SELECT ON "__mj_bizappscommon"."vwActivityFiles" TO "cdp_UI", "cdp_Developer", "cdp_Integration";
+
+CREATE OR REPLACE VIEW "__mj_bizappscommon"."vwActivityLinks" AS
+SELECT
+    a.*,
+    "MJEntity_EntityID"."Name" AS "Entity"
+FROM
+    "__mj_bizappscommon"."ActivityLink" AS a
+LEFT OUTER JOIN
+    ${mjSchema}."Entity" AS "MJEntity_EntityID"
+  ON
+    a."EntityID" = "MJEntity_EntityID"."ID";
+GRANT SELECT ON "__mj_bizappscommon"."vwActivityLinks" TO "cdp_UI", "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spCreateActivityFile'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spCreateActivityFile"(
+    p_id uuid DEFAULT NULL,
+    p_activityid uuid DEFAULT NULL,
+    p_fileid uuid DEFAULT NULL,
+    p_kind character varying(20) DEFAULT NULL,
+    p_sequence integer DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwActivityFiles" AS $$
+DECLARE
+    v_new_id UUID := COALESCE(p_id, gen_random_uuid());
+BEGIN
+    INSERT INTO "__mj_bizappscommon"."ActivityFile" (
+        "ID", "ActivityID", "FileID", "Kind", "Sequence"
+    ) VALUES (
+        v_new_id,
+        p_activityid,
+        p_fileid,
+        p_kind,
+        COALESCE(p_sequence, 0)
+    );
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwActivityFiles"
+    WHERE "ID" = v_new_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spCreateActivityFile" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spUpdateActivityFile'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spUpdateActivityFile"(
+    p_id uuid,
+    p_activityid uuid DEFAULT NULL,
+    p_fileid uuid DEFAULT NULL,
+    p_kind character varying(20) DEFAULT NULL,
+    p_sequence integer DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwActivityFiles" AS $$
+DECLARE
+    v_updated_count INTEGER;
+BEGIN
+    UPDATE "__mj_bizappscommon"."ActivityFile"
+    SET
+        "ActivityID" = COALESCE(p_activityid, "ActivityID"),
+        "FileID" = COALESCE(p_fileid, "FileID"),
+        "Kind" = COALESCE(p_kind, "Kind"),
+        "Sequence" = COALESCE(p_sequence, "Sequence")
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+    IF v_updated_count = 0 THEN
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwActivityFiles"
+    WHERE "ID" = p_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spUpdateActivityFile" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spDeleteActivityFile'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spDeleteActivityFile"(
+    p_id uuid
+) RETURNS TABLE("ID" uuid) AS $$
+#variable_conflict use_column
+DECLARE
+    v_affected_count INTEGER;
+BEGIN
+    DELETE FROM "__mj_bizappscommon"."ActivityFile"
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_affected_count = ROW_COUNT;
+    IF v_affected_count = 0 THEN
+        RETURN QUERY SELECT NULL::uuid AS "ID";
+    ELSE
+        RETURN QUERY SELECT p_id AS "ID";
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spDeleteActivityFile" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spCreateActivityLink'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spCreateActivityLink"(
+    p_id uuid DEFAULT NULL,
+    p_activityid uuid DEFAULT NULL,
+    p_role character varying(30) DEFAULT NULL,
+    p_entityid_clear BOOLEAN DEFAULT FALSE,
+    p_entityid uuid DEFAULT NULL,
+    p_recordid_clear BOOLEAN DEFAULT FALSE,
+    p_recordid character varying(450) DEFAULT NULL,
+    p_identitykind_clear BOOLEAN DEFAULT FALSE,
+    p_identitykind character varying(20) DEFAULT NULL,
+    p_identityvalue_clear BOOLEAN DEFAULT FALSE,
+    p_identityvalue character varying(320) DEFAULT NULL,
+    p_sequence integer DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwActivityLinks" AS $$
+DECLARE
+    v_new_id UUID := COALESCE(p_id, gen_random_uuid());
+BEGIN
+    INSERT INTO "__mj_bizappscommon"."ActivityLink" (
+        "ID", "ActivityID", "Role", "EntityID", "RecordID", "IdentityKind", "IdentityValue", "Sequence"
+    ) VALUES (
+        v_new_id,
+        p_activityid,
+        p_role,
+        CASE WHEN p_entityid_clear THEN NULL ELSE p_entityid END,
+        CASE WHEN p_recordid_clear THEN NULL ELSE p_recordid END,
+        CASE WHEN p_identitykind_clear THEN NULL ELSE p_identitykind END,
+        CASE WHEN p_identityvalue_clear THEN NULL ELSE p_identityvalue END,
+        COALESCE(p_sequence, 0)
+    );
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwActivityLinks"
+    WHERE "ID" = v_new_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spCreateActivityLink" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spUpdateActivityLink'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spUpdateActivityLink"(
+    p_id uuid,
+    p_activityid uuid DEFAULT NULL,
+    p_role character varying(30) DEFAULT NULL,
+    p_entityid_clear BOOLEAN DEFAULT FALSE,
+    p_entityid uuid DEFAULT NULL,
+    p_recordid_clear BOOLEAN DEFAULT FALSE,
+    p_recordid character varying(450) DEFAULT NULL,
+    p_identitykind_clear BOOLEAN DEFAULT FALSE,
+    p_identitykind character varying(20) DEFAULT NULL,
+    p_identityvalue_clear BOOLEAN DEFAULT FALSE,
+    p_identityvalue character varying(320) DEFAULT NULL,
+    p_sequence integer DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwActivityLinks" AS $$
+DECLARE
+    v_updated_count INTEGER;
+BEGIN
+    UPDATE "__mj_bizappscommon"."ActivityLink"
+    SET
+        "ActivityID" = COALESCE(p_activityid, "ActivityID"),
+        "Role" = COALESCE(p_role, "Role"),
+        "EntityID" = CASE WHEN p_entityid_clear THEN NULL ELSE COALESCE(p_entityid, "EntityID") END,
+        "RecordID" = CASE WHEN p_recordid_clear THEN NULL ELSE COALESCE(p_recordid, "RecordID") END,
+        "IdentityKind" = CASE WHEN p_identitykind_clear THEN NULL ELSE COALESCE(p_identitykind, "IdentityKind") END,
+        "IdentityValue" = CASE WHEN p_identityvalue_clear THEN NULL ELSE COALESCE(p_identityvalue, "IdentityValue") END,
+        "Sequence" = COALESCE(p_sequence, "Sequence")
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+    IF v_updated_count = 0 THEN
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwActivityLinks"
+    WHERE "ID" = p_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spUpdateActivityLink" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spDeleteActivityLink'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spDeleteActivityLink"(
+    p_id uuid
+) RETURNS TABLE("ID" uuid) AS $$
+#variable_conflict use_column
+DECLARE
+    v_affected_count INTEGER;
+BEGIN
+    DELETE FROM "__mj_bizappscommon"."ActivityLink"
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_affected_count = ROW_COUNT;
+    IF v_affected_count = 0 THEN
+        RETURN QUERY SELECT NULL::uuid AS "ID";
+    ELSE
+        RETURN QUERY SELECT p_id AS "ID";
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spDeleteActivityLink" TO "cdp_Developer", "cdp_Integration";
+

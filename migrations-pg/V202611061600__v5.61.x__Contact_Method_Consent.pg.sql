@@ -110,7 +110,7 @@ CREATE TABLE __mj_BizAppsCommon."ContactMethodConsent" (
  REFERENCES __mj_BizAppsCommon."ConsentPurpose"("ID"),
  CONSTRAINT "FK_ContactMethodConsent_RequestingOrganization" FOREIGN KEY ("RequestingOrganizationID")
  REFERENCES __mj_BizAppsCommon."Organization"("ID"),
- CONSTRAINT "UQ_ContactMethodConsent_Method_Purpose_Organization" UNIQUE ("ContactMethodID", "ConsentPurposeID", "RequestingOrganizationID"),
+ CONSTRAINT "UQ_ContactMethodConsent_Method_Purpose_Organization" UNIQUE NULLS NOT DISTINCT ("ContactMethodID", "ConsentPurposeID", "RequestingOrganizationID"),
  CONSTRAINT "CK_ContactMethodConsent_ConsentStatus" CHECK ("ConsentStatus" IN ('Not Specified', 'Opted In', 'Opted Out'))
 );
 
@@ -3947,3 +3947,341 @@ END;
 $$ LANGUAGE plpgsql;
 
 GRANT EXECUTE ON FUNCTION __mj_bizappscommon."spCreateConsentPurpose"(uuid, character varying, boolean, text, integer, boolean) TO "cdp_Developer", "cdp_Integration";
+
+
+-- ============================================================
+-- Missing CRUD functions for ConsentPurpose, ContactMethodConsent, ContactMethodConsentHistory
+-- ============================================================
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spUpdateConsentPurpose'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spUpdateConsentPurpose"(
+    p_id uuid,
+    p_name character varying(100) DEFAULT NULL,
+    p_description_clear BOOLEAN DEFAULT FALSE,
+    p_description text DEFAULT NULL,
+    p_sequence integer DEFAULT NULL,
+    p_isactive boolean DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwConsentPurposes" AS $$
+DECLARE
+    v_updated_count INTEGER;
+BEGIN
+    UPDATE "__mj_bizappscommon"."ConsentPurpose"
+    SET
+        "Name" = COALESCE(p_name, "Name"),
+        "Description" = CASE WHEN p_description_clear THEN NULL ELSE COALESCE(p_description, "Description") END,
+        "Sequence" = COALESCE(p_sequence, "Sequence"),
+        "IsActive" = COALESCE(p_isactive, "IsActive")
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+    IF v_updated_count = 0 THEN
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwConsentPurposes"
+    WHERE "ID" = p_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spUpdateConsentPurpose" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spDeleteConsentPurpose'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spDeleteConsentPurpose"(
+    p_id uuid
+) RETURNS TABLE("ID" uuid) AS $$
+#variable_conflict use_column
+DECLARE
+    v_affected_count INTEGER;
+BEGIN
+    DELETE FROM "__mj_bizappscommon"."ConsentPurpose"
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_affected_count = ROW_COUNT;
+    IF v_affected_count = 0 THEN
+        RETURN QUERY SELECT NULL::uuid AS "ID";
+    ELSE
+        RETURN QUERY SELECT p_id AS "ID";
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spDeleteConsentPurpose" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spCreateContactMethodConsent'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spCreateContactMethodConsent"(
+    p_id uuid DEFAULT NULL,
+    p_contactmethodid uuid DEFAULT NULL,
+    p_consentpurposeid_clear BOOLEAN DEFAULT FALSE,
+    p_consentpurposeid uuid DEFAULT NULL,
+    p_requestingorganizationid_clear BOOLEAN DEFAULT FALSE,
+    p_requestingorganizationid uuid DEFAULT NULL,
+    p_consentstatus character varying(20) DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwContactMethodConsents" AS $$
+DECLARE
+    v_new_id UUID := COALESCE(p_id, gen_random_uuid());
+BEGIN
+    INSERT INTO "__mj_bizappscommon"."ContactMethodConsent" (
+        "ID", "ContactMethodID", "ConsentPurposeID", "RequestingOrganizationID", "ConsentStatus"
+    ) VALUES (
+        v_new_id,
+        p_contactmethodid,
+        CASE WHEN p_consentpurposeid_clear THEN NULL ELSE p_consentpurposeid END,
+        CASE WHEN p_requestingorganizationid_clear THEN NULL ELSE p_requestingorganizationid END,
+        COALESCE(p_consentstatus, 'Not Specified'::character varying)
+    );
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwContactMethodConsents"
+    WHERE "ID" = v_new_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spCreateContactMethodConsent" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spUpdateContactMethodConsent'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spUpdateContactMethodConsent"(
+    p_id uuid,
+    p_contactmethodid uuid DEFAULT NULL,
+    p_consentpurposeid_clear BOOLEAN DEFAULT FALSE,
+    p_consentpurposeid uuid DEFAULT NULL,
+    p_requestingorganizationid_clear BOOLEAN DEFAULT FALSE,
+    p_requestingorganizationid uuid DEFAULT NULL,
+    p_consentstatus character varying(20) DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwContactMethodConsents" AS $$
+DECLARE
+    v_updated_count INTEGER;
+BEGIN
+    UPDATE "__mj_bizappscommon"."ContactMethodConsent"
+    SET
+        "ContactMethodID" = COALESCE(p_contactmethodid, "ContactMethodID"),
+        "ConsentPurposeID" = CASE WHEN p_consentpurposeid_clear THEN NULL ELSE COALESCE(p_consentpurposeid, "ConsentPurposeID") END,
+        "RequestingOrganizationID" = CASE WHEN p_requestingorganizationid_clear THEN NULL ELSE COALESCE(p_requestingorganizationid, "RequestingOrganizationID") END,
+        "ConsentStatus" = COALESCE(p_consentstatus, "ConsentStatus")
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+    IF v_updated_count = 0 THEN
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwContactMethodConsents"
+    WHERE "ID" = p_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spUpdateContactMethodConsent" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spDeleteContactMethodConsent'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spDeleteContactMethodConsent"(
+    p_id uuid
+) RETURNS TABLE("ID" uuid) AS $$
+#variable_conflict use_column
+DECLARE
+    v_affected_count INTEGER;
+BEGIN
+    DELETE FROM "__mj_bizappscommon"."ContactMethodConsent"
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_affected_count = ROW_COUNT;
+    IF v_affected_count = 0 THEN
+        RETURN QUERY SELECT NULL::uuid AS "ID";
+    ELSE
+        RETURN QUERY SELECT p_id AS "ID";
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spDeleteContactMethodConsent" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spCreateContactMethodConsentHistory'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spCreateContactMethodConsentHistory"(
+    p_id uuid DEFAULT NULL,
+    p_contactmethodconsentid uuid DEFAULT NULL,
+    p_newconsentstatus character varying(20) DEFAULT NULL,
+    p_consentstatusat timestamp with time zone DEFAULT NULL,
+    p_consentsource character varying(50) DEFAULT NULL,
+    p_recordedbyuserid_clear BOOLEAN DEFAULT FALSE,
+    p_recordedbyuserid uuid DEFAULT NULL,
+    p_consentdetails_clear BOOLEAN DEFAULT FALSE,
+    p_consentdetails text DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwContactMethodConsentHistories" AS $$
+DECLARE
+    v_new_id UUID := COALESCE(p_id, gen_random_uuid());
+BEGIN
+    INSERT INTO "__mj_bizappscommon"."ContactMethodConsentHistory" (
+        "ID", "ContactMethodConsentID", "NewConsentStatus", "ConsentStatusAt", "ConsentSource", "RecordedByUserID", "ConsentDetails"
+    ) VALUES (
+        v_new_id,
+        p_contactmethodconsentid,
+        p_newconsentstatus,
+        p_consentstatusat,
+        COALESCE(p_consentsource, 'Staff'::character varying),
+        CASE WHEN p_recordedbyuserid_clear THEN NULL ELSE p_recordedbyuserid END,
+        CASE WHEN p_consentdetails_clear THEN NULL ELSE p_consentdetails END
+    );
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwContactMethodConsentHistories"
+    WHERE "ID" = v_new_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spCreateContactMethodConsentHistory" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spUpdateContactMethodConsentHistory'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spUpdateContactMethodConsentHistory"(
+    p_id uuid,
+    p_contactmethodconsentid uuid DEFAULT NULL,
+    p_newconsentstatus character varying(20) DEFAULT NULL,
+    p_consentstatusat timestamp with time zone DEFAULT NULL,
+    p_consentsource character varying(50) DEFAULT NULL,
+    p_recordedbyuserid_clear BOOLEAN DEFAULT FALSE,
+    p_recordedbyuserid uuid DEFAULT NULL,
+    p_consentdetails_clear BOOLEAN DEFAULT FALSE,
+    p_consentdetails text DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwContactMethodConsentHistories" AS $$
+DECLARE
+    v_updated_count INTEGER;
+BEGIN
+    UPDATE "__mj_bizappscommon"."ContactMethodConsentHistory"
+    SET
+        "ContactMethodConsentID" = COALESCE(p_contactmethodconsentid, "ContactMethodConsentID"),
+        "NewConsentStatus" = COALESCE(p_newconsentstatus, "NewConsentStatus"),
+        "ConsentStatusAt" = COALESCE(p_consentstatusat, "ConsentStatusAt"),
+        "ConsentSource" = COALESCE(p_consentsource, "ConsentSource"),
+        "RecordedByUserID" = CASE WHEN p_recordedbyuserid_clear THEN NULL ELSE COALESCE(p_recordedbyuserid, "RecordedByUserID") END,
+        "ConsentDetails" = CASE WHEN p_consentdetails_clear THEN NULL ELSE COALESCE(p_consentdetails, "ConsentDetails") END
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+    IF v_updated_count = 0 THEN
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwContactMethodConsentHistories"
+    WHERE "ID" = p_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spUpdateContactMethodConsentHistory" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spDeleteContactMethodConsentHistory'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spDeleteContactMethodConsentHistory"(
+    p_id uuid
+) RETURNS TABLE("ID" uuid) AS $$
+#variable_conflict use_column
+DECLARE
+    v_affected_count INTEGER;
+BEGIN
+    DELETE FROM "__mj_bizappscommon"."ContactMethodConsentHistory"
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_affected_count = ROW_COUNT;
+    IF v_affected_count = 0 THEN
+        RETURN QUERY SELECT NULL::uuid AS "ID";
+    ELSE
+        RETURN QUERY SELECT p_id AS "ID";
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spDeleteContactMethodConsentHistory" TO "cdp_Developer", "cdp_Integration";
+
