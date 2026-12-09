@@ -67,7 +67,7 @@ ALTER TABLE __mj_bizappscommon."ActivityLink"
 CREATE INDEX IF NOT EXISTS "IDX_ActivityLink_EntityID_RecordUUID"
     ON __mj_bizappscommon."ActivityLink" ("EntityID", "RecordUUID")
     INCLUDE ("ActivityID", "Role")
-    WHERE "RecordUUID" IS NOT NULL;
+    WHERE "EntityID" IS NOT NULL;
 
 COMMENT ON COLUMN __mj_bizappscommon."ActivityLink"."RecordUUID"
     IS 'Stored generated UUID extracted deterministically from RecordID (raw UUID or ''ID|<uuid>'' CompositeKey format) for indexed RecordAccessGrant RLS seeks.';

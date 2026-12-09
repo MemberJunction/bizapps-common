@@ -80,7 +80,7 @@ BEGIN
     CREATE NONCLUSTERED INDEX [IDX_ActivityLink_EntityID_RecordUUID]
         ON [${flyway:defaultSchema}].[ActivityLink] ([EntityID], [RecordUUID])
         INCLUDE ([ActivityID], [Role])
-        WHERE [RecordUUID] IS NOT NULL;
+        WHERE [EntityID] IS NOT NULL;
 END;
 GO
 
