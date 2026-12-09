@@ -103,6 +103,33 @@ BEGIN
 END;
 GO
 
+IF OBJECT_ID(N'[${flyway:defaultSchema}].[vwActivityLinks]', N'V') IS NOT NULL
+BEGIN
+    EXEC sp_refreshview N'[${flyway:defaultSchema}].[vwActivityLinks]';
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM [${mjSchema}].[EntityField]
+    WHERE [ID] = '4ed775e0-cc02-4bff-b76c-0d1caae2ee53'
+       OR ([EntityID] = '9C48DF77-E4A1-4ADB-AABF-916F5798B894' AND [Name] = N'RecordUUID')
+)
+BEGIN
+    INSERT INTO [${mjSchema}].[EntityField]
+    ([ID], [EntityID], [Sequence], [Name], [DisplayName], [Description], [Type], [Length], [Precision], [Scale],
+     [AllowsNull], [DefaultValue], [AutoIncrement], [AllowUpdateAPI], [IsVirtual], [IsComputed],
+     [RelatedEntityID], [RelatedEntityFieldName], [IsNameField], [IncludeInUserSearchAPI],
+     [IncludeRelatedEntityNameFieldInBaseView], [DefaultInView], [IsPrimaryKey], [IsUnique],
+     [RelatedEntityDisplayType], [__mj_CreatedAt], [__mj_UpdatedAt])
+    VALUES
+    ('4ed775e0-cc02-4bff-b76c-0d1caae2ee53', '9C48DF77-E4A1-4ADB-AABF-916F5798B894',
+     (SELECT COALESCE(MAX([Sequence]), 0) + 1 FROM [${mjSchema}].[EntityField] WHERE [EntityID] = '9C48DF77-E4A1-4ADB-AABF-916F5798B894'),
+     N'RecordUUID', N'Record UUID',
+     N'Persisted computed UUID extracted deterministically from RecordID (raw UUID or ''ID|<uuid>'' CompositeKey format) for indexed RecordAccessGrant RLS seeks.',
+     N'uniqueidentifier', 16, 0, 0, 1, NULL, 0, 0, 1, 1, NULL, NULL, 0, 0, 0, 0, 0, 0, N'Search', GETUTCDATE(), GETUTCDATE());
+END;
+GO
+
 -- -----------------------------------------------------------------------------
 -- 3a. Hierarchy closure trigger: Person.SupervisorPersonID ('Reporting')
 --     EntityID = '7A94ADA9-7880-4FAE-97D8-DB0E934C3F5F'
