@@ -6533,6 +6533,7 @@ export class mjBizAppsCommonPersonEntity extends BaseEntity<mjBizAppsCommonPerso
     * * Field Name: CurrentOrganizationID
     * * Display Name: Current Organization ID
     * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: Organizations (vwOrganizations.ID)
     */
     get CurrentOrganizationID(): string | null {
         return this.Get('CurrentOrganizationID');
