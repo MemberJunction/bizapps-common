@@ -116,6 +116,7 @@ jobs:
       # MJ next peer/dev dependencies resolve without modifying pnpm-lock.yaml; release and lts/*
       # builds install the committed lockfile with --frozen-lockfile --ignore-scripts.
       - name: Install dependencies
+        id: install
         uses: ./.github/actions/ci-install
         with:
           published-install: pnpm install --frozen-lockfile --ignore-scripts
@@ -133,8 +134,21 @@ jobs:
           sqlcmd -S "$DB_HOST,$DB_PORT" -U "$DB_USERNAME" -P "$DB_PASSWORD" -C -b -Q \
             "CREATE DATABASE [$DB_DATABASE]; ALTER AUTHORIZATION ON DATABASE::[$DB_DATABASE] TO [sa];"
 
+      # In `next` mode ci-install builds against MJ `next` from source, so the clean room must
+      # migrate MJ core from `next` as well — otherwise migrations on `next` that depend on
+      # unreleased MJ schema objects (e.g. mj_rls_trigger_exec / RecordAccessGrant) fail against
+      # the older published edge tag in mj-app.json. Release and lts/* builds run in `published`
+      # mode and stay pinned to the tag derived from mj-app.json.
       - name: Install MJ core
-        run: pnpm exec mj migrate --tag ${{ steps.mj.outputs.tag }} --verbose
+        env:
+          INSTALL_MODE: ${{ steps.install.outputs.mode }}
+          MJ_TAG: ${{ steps.mj.outputs.tag }}
+        run: |
+          if [ "$INSTALL_MODE" = "next" ]; then
+            pnpm exec mj migrate --tag next --verbose
+          else
+            pnpm exec mj migrate --tag "$MJ_TAG" --verbose
+          fi
 
       # Ends with the Open App metadata heal. Checking AFTER the heal is the point: a finding is
       # then work genuinely left over for a neighbour's CodeGen, not something the ordinary install
