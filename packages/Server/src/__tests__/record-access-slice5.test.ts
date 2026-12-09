@@ -161,7 +161,7 @@ describe('Record Access Slice 5A — bizapps-common', () => {
         const actFilter = filters.find((f) => f.fields.Name === 'Common: Accessible Activities');
         expect(actFilter).toBeDefined();
         expect(actFilter?.fields.FilterText).toContain('[__mj].[RecordAccessGrant]');
-        expect(actFilter?.fields.FilterText).toContain('[__mj].[vwUserEffectivePrincipals]');
+        expect(actFilter?.fields.FilterText).toContain('[__mj].[UserEffectivePrincipal]');
         expect(actFilter?.fields.FilterText).toContain('[__mj].[RecordHierarchyClosure]');
         expect(actFilter?.fields.FilterText).toContain('[al].[RecordUUID]');
         expect(actFilter?.fields.FilterText).toContain("'{{IsAnonymous}}'");
@@ -172,8 +172,11 @@ describe('Record Access Slice 5A — bizapps-common', () => {
             _meta?: { templateHash?: string; templateMarker?: string };
         };
         expect(actVariants._meta?.templateHash).toMatch(/^[a-f0-9]{64}$/);
+        expect(actVariants._meta?.templateHash).toBe(
+            '92611a7badadd90c26af6dcb205bc5ae0b8914ba5841a761fb96d35c45e73a5a',
+        );
         expect(actVariants._meta?.templateMarker).toContain('@mj-rls-template-hash:');
-        expect(actVariants.FilterText?.postgresql).toContain('vwUserEffectivePrincipals');
+        expect(actVariants.FilterText?.postgresql).toContain('"__mj"."UserEffectivePrincipal"');
         expect(actVariants.FilterText?.postgresql).toContain('"__mj_bizappscommon"."ActivityLink"');
         expect(actVariants.FilterText?.postgresql).not.toContain('"__mj_BizAppsCommon"');
         expect(actVariants.FilterText?.postgresql).not.toContain('vwPersonReportingChain');
@@ -219,9 +222,13 @@ describe('Record Access Slice 5A — bizapps-common', () => {
         expect(tsql).toContain('LEN(LTRIM(RTRIM([RecordID]))) = 39');
         expect(tsql).toContain('PERSISTED');
         expect(tsql).toContain('IDX_ActivityLink_EntityID_RecordUUID');
+        expect(tsql).toContain('WHERE [EntityID] IS NOT NULL;');
+        expect(tsql).not.toContain('WHERE [RecordUUID] IS NOT NULL;');
         expect(pg).toContain('GENERATED ALWAYS AS');
         expect(pg).toContain('STORED');
         expect(pg).toContain('IDX_ActivityLink_EntityID_RecordUUID');
+        expect(pg).toContain('WHERE "EntityID" IS NOT NULL;');
+        expect(pg).not.toContain('WHERE "RecordUUID" IS NOT NULL;');
 
         // All 3 closure triggers + 5 PrincipalGroupMember triggers (incl. Employee/User live sync) + Activity EntityAccessPolicy trigger
         for (const trig of [
