@@ -2354,7 +2354,8 @@ export const mjBizAppsCommonPersonSchema = z.object({
     CurrentOrganizationID: z.string().nullable().describe(`
         * * Field Name: CurrentOrganizationID
         * * Display Name: Current Organization ID
-        * * SQL Data Type: uniqueidentifier`),
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: Organizations (vwOrganizations.ID)`),
     CurrentOrganizationName: z.string().nullable().describe(`
         * * Field Name: CurrentOrganizationName
         * * Display Name: Current Organization Name
