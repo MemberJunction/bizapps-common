@@ -16,7 +16,8 @@
       "Name": "Common",
       "Description": "People, organizations, addresses, and relationships — the shared party directory every Biz App hangs off.",
       "Icon": "fa-solid fa-address-book",
-      "DefaultForNewUser": true,
+      "DefaultForNewUser": false,
+      "DefaultSequence": 400,
       "DefaultNavItems": [
         {
           "Label": "Directory",
