@@ -1307,7 +1307,8 @@ BEGIN
         "Kind" = COALESCE(p_kind, "Kind"),
         "Address" = COALESCE(p_address, "Address"),
         "DisplayName" = CASE WHEN p_displayname_clear THEN NULL ELSE COALESCE(p_displayname, "DisplayName") END,
-        "IsDefault" = COALESCE(p_isdefault, "IsDefault")
+        "IsDefault" = COALESCE(p_isdefault, "IsDefault"),
+        "__mj_UpdatedAt" = NOW()
     WHERE "ID" = p_id;
 
     GET DIAGNOSTICS v_updated_count = ROW_COUNT;

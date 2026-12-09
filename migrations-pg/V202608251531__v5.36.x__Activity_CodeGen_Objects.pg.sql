@@ -2,7 +2,8 @@
 -- MemberJunction PostgreSQL Migration — V202608251531__v5.36.x__Activity_CodeGen_Objects.sql
 -- Split-and-regenerate with INLINE NATIVE CodeGen baking: hand-written DDL transpiled
 -- (AST dialect), metadata DML inline, and CodeGen objects (views/sprocs/triggers/grants)
--- baked natively from `mj codegen`. Applies standalone via `mj migrate` — no deploy codegen.
+-- baked natively from `mj codegen`, with hand-finished CRUD functions for ActivityFile
+-- and ActivityLink appended at the bottom. Applies standalone via `mj migrate`.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
@@ -788,7 +789,8 @@ BEGIN
         "ActivityID" = COALESCE(p_activityid, "ActivityID"),
         "FileID" = COALESCE(p_fileid, "FileID"),
         "Kind" = COALESCE(p_kind, "Kind"),
-        "Sequence" = COALESCE(p_sequence, "Sequence")
+        "Sequence" = COALESCE(p_sequence, "Sequence"),
+        "__mj_UpdatedAt" = NOW()
     WHERE "ID" = p_id;
 
     GET DIAGNOSTICS v_updated_count = ROW_COUNT;
@@ -927,7 +929,8 @@ BEGIN
         "RecordID" = CASE WHEN p_recordid_clear THEN NULL ELSE COALESCE(p_recordid, "RecordID") END,
         "IdentityKind" = CASE WHEN p_identitykind_clear THEN NULL ELSE COALESCE(p_identitykind, "IdentityKind") END,
         "IdentityValue" = CASE WHEN p_identityvalue_clear THEN NULL ELSE COALESCE(p_identityvalue, "IdentityValue") END,
-        "Sequence" = COALESCE(p_sequence, "Sequence")
+        "Sequence" = COALESCE(p_sequence, "Sequence"),
+        "__mj_UpdatedAt" = NOW()
     WHERE "ID" = p_id;
 
     GET DIAGNOSTICS v_updated_count = ROW_COUNT;

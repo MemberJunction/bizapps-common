@@ -2,7 +2,9 @@
 -- MemberJunction PostgreSQL Migration — V202609211200__v5.45.x__Job_Function_Seniority.sql
 -- Split-and-regenerate with INLINE NATIVE CodeGen baking: hand-written DDL transpiled
 -- (AST dialect), metadata DML inline, and CodeGen objects (views/sprocs/triggers/grants)
--- baked natively from `mj codegen`. Applies standalone via `mj migrate` — no deploy codegen.
+-- baked natively from `mj codegen`, with hand-finished Relationship EntityField
+-- lookup inserts (JobFunctionID, JobFunction, SeniorityLevelID, SeniorityLevel).
+-- Applies standalone via `mj migrate` — no deploy codegen.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";

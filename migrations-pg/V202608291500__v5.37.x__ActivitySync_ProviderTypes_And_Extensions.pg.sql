@@ -2,7 +2,8 @@
 -- MemberJunction PostgreSQL Migration — V202608291500__v5.37.x__ActivitySync_ProviderTypes_And_Extensions.sql
 -- Split-and-regenerate with INLINE NATIVE CodeGen baking: hand-written DDL transpiled
 -- (AST dialect), metadata DML inline, and CodeGen objects (views/sprocs/triggers/grants)
--- baked natively from `mj codegen`. Applies standalone via `mj migrate` — no deploy codegen.
+-- baked natively from `mj codegen`, with hand-finished __mj_CreatedAt/__mj_UpdatedAt
+-- audit columns on the 7 Activity Sync tables. Applies standalone via `mj migrate`.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
@@ -62,6 +63,8 @@ CREATE TABLE __mj_bizappscommon."ActivitySyncProviderType" (
   "Sequence" INT NOT NULL DEFAULT 0,
   "IsSystem" BOOLEAN NOT NULL DEFAULT FALSE,
   "IsActive" BOOLEAN NOT NULL DEFAULT TRUE,
+  "__mj_CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "__mj_UpdatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT "PK_ActivitySyncProviderType" PRIMARY KEY ("ID"),
   CONSTRAINT "UQ_ActivitySyncProviderType_Code" UNIQUE (
     "Code"
@@ -97,6 +100,8 @@ CREATE TABLE __mj_bizappscommon."ActivitySyncRuleSet" (
   "Sequence" INT NOT NULL DEFAULT 0,
   "IsEnabled" BOOLEAN NOT NULL DEFAULT TRUE,
   "IsSystem" BOOLEAN NOT NULL DEFAULT FALSE,
+  "__mj_CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "__mj_UpdatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT "PK_ActivitySyncRuleSet" PRIMARY KEY ("ID"),
   CONSTRAINT "UQ_ActivitySyncRuleSet_Name" UNIQUE (
     "Name"
@@ -118,6 +123,8 @@ CREATE TABLE __mj_bizappscommon."ActivitySyncConnectionRuleSet" (
   "ActivitySyncRuleSetID" UUID NOT NULL,
   "Sequence" INT NOT NULL DEFAULT 0,
   "IsEnabled" BOOLEAN NOT NULL DEFAULT TRUE,
+  "__mj_CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "__mj_UpdatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT "PK_ActivitySyncConnectionRuleSet" PRIMARY KEY ("ID"),
   CONSTRAINT "UQ_ActivitySyncConnectionRuleSet" UNIQUE (
     "ActivitySyncConnectionID",
@@ -149,6 +156,8 @@ CREATE TABLE __mj_bizappscommon."ActivitySyncExclusion" (
   "EffectiveFrom" TIMESTAMPTZ NULL,
   "EffectiveTo" TIMESTAMPTZ NULL,
   "IsEnabled" BOOLEAN NOT NULL DEFAULT TRUE,
+  "__mj_CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "__mj_UpdatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT "PK_ActivitySyncExclusion" PRIMARY KEY ("ID"),
   CONSTRAINT "UQ_ActivitySyncExclusion" UNIQUE NULLS NOT DISTINCT (
     "ActivitySyncRuleSetID",
@@ -187,6 +196,8 @@ CREATE TABLE __mj_bizappscommon."ActivitySyncRun" (
   "WatermarkBefore" TIMESTAMPTZ NULL,
   "WatermarkAfter" TIMESTAMPTZ NULL,
   "ErrorMessage" TEXT NULL,
+  "__mj_CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "__mj_UpdatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT "PK_ActivitySyncRun" PRIMARY KEY ("ID"),
   CONSTRAINT "FK_ActivitySyncRun_Connection" FOREIGN KEY ("ActivitySyncConnectionID") REFERENCES __mj_bizappscommon."ActivitySyncConnection" (
     "ID"
@@ -223,6 +234,8 @@ CREATE TABLE __mj_bizappscommon."ActivitySyncRunDetail" (
   "ActivityID" UUID NULL,
   "CapturedContent" TEXT NULL,
   "EncryptionKeyID" UUID NULL,
+  "__mj_CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "__mj_UpdatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT "PK_ActivitySyncRunDetail" PRIMARY KEY ("ID"),
   CONSTRAINT "FK_ActivitySyncRunDetail_Run" FOREIGN KEY ("ActivitySyncRunID") REFERENCES __mj_bizappscommon."ActivitySyncRun" (
     "ID"
@@ -268,6 +281,8 @@ CREATE TABLE __mj_bizappscommon."ActivitySyncExtension" (
   "IsEnabled" BOOLEAN NOT NULL DEFAULT TRUE,
   "LastRunAt" TIMESTAMPTZ NULL,
   "LastError" TEXT NULL,
+  "__mj_CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "__mj_UpdatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT "PK_ActivitySyncExtension" PRIMARY KEY ("ID"),
   CONSTRAINT "UQ_ActivitySyncExtension_Name" UNIQUE (
     "Name"

@@ -3909,7 +3909,7 @@ CREATE OR REPLACE FUNCTION __mj_bizappscommon."spCreateContactType"(
     IN p_description TEXT DEFAULT NULL,
     IN p_iconclass_clear BOOLEAN DEFAULT FALSE,
     IN p_iconclass VARCHAR(100) DEFAULT NULL,
-    IN p_displayrank INTEGER DEFAULT 0,
+    IN p_displayrank INTEGER DEFAULT 100,
     IN p_isactive BOOLEAN DEFAULT TRUE,
     IN p_communicationbasemessagetypeid_clear BOOLEAN DEFAULT FALSE,
     IN p_communicationbasemessagetypeid UUID DEFAULT NULL
@@ -3925,7 +3925,7 @@ BEGIN
         p_name,
         CASE WHEN p_description_clear THEN NULL ELSE p_description END,
         CASE WHEN p_iconclass_clear THEN NULL ELSE p_iconclass END,
-        COALESCE(p_displayrank, 0),
+        COALESCE(p_displayrank, 100),
         COALESCE(p_isactive, TRUE),
         CASE WHEN p_communicationbasemessagetypeid_clear THEN NULL ELSE p_communicationbasemessagetypeid END
     );
@@ -4027,7 +4027,8 @@ BEGIN
         "Name" = COALESCE(p_name, "Name"),
         "Description" = CASE WHEN p_description_clear THEN NULL ELSE COALESCE(p_description, "Description") END,
         "Sequence" = COALESCE(p_sequence, "Sequence"),
-        "IsActive" = COALESCE(p_isactive, "IsActive")
+        "IsActive" = COALESCE(p_isactive, "IsActive"),
+        "__mj_UpdatedAt" = NOW()
     WHERE "ID" = p_id;
 
     GET DIAGNOSTICS v_updated_count = ROW_COUNT;
@@ -4150,7 +4151,8 @@ BEGIN
         "ContactMethodID" = COALESCE(p_contactmethodid, "ContactMethodID"),
         "ConsentPurposeID" = CASE WHEN p_consentpurposeid_clear THEN NULL ELSE COALESCE(p_consentpurposeid, "ConsentPurposeID") END,
         "RequestingOrganizationID" = CASE WHEN p_requestingorganizationid_clear THEN NULL ELSE COALESCE(p_requestingorganizationid, "RequestingOrganizationID") END,
-        "ConsentStatus" = COALESCE(p_consentstatus, "ConsentStatus")
+        "ConsentStatus" = COALESCE(p_consentstatus, "ConsentStatus"),
+        "__mj_UpdatedAt" = NOW()
     WHERE "ID" = p_id;
 
     GET DIAGNOSTICS v_updated_count = ROW_COUNT;
@@ -4281,7 +4283,8 @@ BEGIN
         "ConsentStatusAt" = COALESCE(p_consentstatusat, "ConsentStatusAt"),
         "ConsentSource" = COALESCE(p_consentsource, "ConsentSource"),
         "RecordedByUserID" = CASE WHEN p_recordedbyuserid_clear THEN NULL ELSE COALESCE(p_recordedbyuserid, "RecordedByUserID") END,
-        "ConsentDetails" = CASE WHEN p_consentdetails_clear THEN NULL ELSE COALESCE(p_consentdetails, "ConsentDetails") END
+        "ConsentDetails" = CASE WHEN p_consentdetails_clear THEN NULL ELSE COALESCE(p_consentdetails, "ConsentDetails") END,
+        "__mj_UpdatedAt" = NOW()
     WHERE "ID" = p_id;
 
     GET DIAGNOSTICS v_updated_count = ROW_COUNT;
@@ -4329,4 +4332,45 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spDeleteContactMethodConsentHistory" TO "cdp_Developer", "cdp_Integration";
+
+-- ============================================================
+-- Ensure __mj_UpdatedAt advances automatically on every UPDATE
+-- across all __mj_bizappscommon tables (matching T-SQL trgUpdate* triggers)
+-- ============================================================
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."fn_trg_update_mj_updated_at"()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW."__mj_UpdatedAt" := NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DO $do$
+DECLARE
+    r RECORD;
+    v_trg_name TEXT;
+BEGIN
+    FOR r IN
+        SELECT c.table_name
+        FROM information_schema.columns c
+        JOIN information_schema.tables t
+          ON t.table_schema = c.table_schema
+         AND t.table_name = c.table_name
+        WHERE c.table_schema = '__mj_bizappscommon'
+          AND t.table_type = 'BASE TABLE'
+          AND c.column_name = '__mj_UpdatedAt'
+    LOOP
+        v_trg_name := 'trg_mj_updated_at_' || lower(r.table_name);
+        EXECUTE format(
+            'DROP TRIGGER IF EXISTS %I ON "__mj_bizappscommon".%I',
+            v_trg_name, r.table_name
+        );
+        EXECUTE format(
+            'CREATE TRIGGER %I BEFORE UPDATE ON "__mj_bizappscommon".%I FOR EACH ROW EXECUTE FUNCTION "__mj_bizappscommon"."fn_trg_update_mj_updated_at"()',
+            v_trg_name, r.table_name
+        );
+    END LOOP;
+END
+$do$;
+
 
