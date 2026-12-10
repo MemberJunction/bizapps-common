@@ -100,6 +100,12 @@ jobs:
             fi
             RECORD=$(node .github/scripts/release-lines.mjs resolve "lts/$INPUT_LINE" --file release-lines.json)
             if [ "$RECORD" = "{}" ]; then
+              MAIN_LINE=$(node .github/scripts/release-lines.mjs main-line --file release-lines.json)
+              if [ "$(jq -r '.key // empty' <<< "$MAIN_LINE")" = "$INPUT_LINE" ]; then
+                RECORD="$MAIN_LINE"
+              fi
+            fi
+            if [ "$RECORD" = "{}" ]; then
               echo "::error::No such line in release-lines.json on next ('$INPUT_LINE')."
               exit 1
             fi
@@ -107,7 +113,11 @@ jobs:
             KEY=$(jq -r .key <<< "$RECORD")
             BRANCH=$(jq -r .branch <<< "$RECORD")
             MJ_VERSION=$(jq -r .mjVersion <<< "$RECORD")
-            MJ_CORE_TAG="v${MJ_VERSION}"
+            if [[ "$MJ_VERSION" == *-* ]]; then
+              MJ_CORE_TAG="next"
+            else
+              MJ_CORE_TAG="v${MJ_VERSION}"
+            fi
             APP_MAJOR=$(jq -r .appMajor <<< "$RECORD")
 
             if [ "$STATUS" != "open" ]; then
@@ -440,7 +450,7 @@ jobs:
                 rl.next.edgeOnlyMigrations.push(mig);
               }
               writeFileSync('release-lines.json', JSON.stringify(rl, null, 2) + '\n');
-              EOF
+          EOF
               EXTRA_STAGE+=("release-lines.json")
               BACKPORT_NOTE="Registered as edge-only on \`next\` (not backported to open line(s): \`${OPEN_LINES}\`)."
             else
