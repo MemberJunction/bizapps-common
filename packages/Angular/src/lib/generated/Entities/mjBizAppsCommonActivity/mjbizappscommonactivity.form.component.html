@@ -14,7 +14,7 @@
     <mj-collapsible-panel
         SectionKey="activityDetails"
         SectionName="Activity Details"
-        Icon="fa fa-info-circle"
+        Icon="fa-solid fa-circle-info"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
@@ -89,7 +89,7 @@
     <mj-collapsible-panel
         SectionKey="timeline"
         SectionName="Timeline"
-        Icon="fa fa-clock"
+        Icon="fa-solid fa-clock"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
@@ -115,7 +115,7 @@
     <mj-collapsible-panel
         SectionKey="securityAndAccess"
         SectionName="Security and Access"
-        Icon="fa fa-shield-alt"
+        Icon="fa-solid fa-shield-alt"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
@@ -142,57 +142,17 @@
     <mj-collapsible-panel
         SectionKey="relationships"
         SectionName="Relationships"
-        Icon="fa fa-sitemap"
+        Icon="fa-solid fa-sitemap"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
             [Record]="record"
-            [ShowLabel]="true"
+            [ShowLabel]="false"
             FieldName="ParentActivityID"
             Type="textbox"
             [EditMode]="EditMode"
             [FormContext]="formContext"
             LinkType="Record"
-        ></mj-form-field>
-        <mj-form-field 
-            [Record]="record"
-            [ShowLabel]="true"
-            FieldName="RootParentActivityID"
-            Type="textbox"
-            [EditMode]="EditMode"
-            [FormContext]="formContext"
-        ></mj-form-field>
-        <mj-form-field 
-            [Record]="record"
-            [ShowLabel]="true"
-            FieldName="ParentActivityIDDepth"
-            Type="textbox"
-            [EditMode]="EditMode"
-            [FormContext]="formContext"
-        ></mj-form-field>
-        <mj-form-field 
-            [Record]="record"
-            [ShowLabel]="true"
-            FieldName="ParentActivityIDPath"
-            Type="textbox"
-            [EditMode]="EditMode"
-            [FormContext]="formContext"
-        ></mj-form-field>
-        <mj-form-field 
-            [Record]="record"
-            [ShowLabel]="true"
-            FieldName="ParentActivityIDIsLeaf"
-            Type="textbox"
-            [EditMode]="EditMode"
-            [FormContext]="formContext"
-        ></mj-form-field>
-        <mj-form-field 
-            [Record]="record"
-            [ShowLabel]="true"
-            FieldName="ParentActivityIDChildCount"
-            Type="textbox"
-            [EditMode]="EditMode"
-            [FormContext]="formContext"
         ></mj-form-field>
 
     </mj-collapsible-panel>
@@ -201,7 +161,7 @@
     <mj-collapsible-panel
         SectionKey="location"
         SectionName="Location"
-        Icon="fa fa-map-marker-alt"
+        Icon="fa-solid fa-location-dot"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
@@ -228,7 +188,7 @@
     <mj-collapsible-panel
         SectionKey="details"
         SectionName="Details"
-        Icon="fa fa-align-left"
+        Icon="fa-solid fa-align-left"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
@@ -247,7 +207,7 @@
     <mj-collapsible-panel
         SectionKey="systemMetadata"
         SectionName="System Metadata"
-        Icon="fa fa-cog"
+        Icon="fa-solid fa-gear"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
@@ -320,7 +280,7 @@
     <mj-collapsible-panel
         SectionKey="mJBizAppsCommonActivities"
         SectionName="Activities"
-        Icon="fa fa-calendar-alt"
+        Icon="fa-solid fa-calendar-alt"
         Variant="related-entity"
         [Form]="this"
         [FormContext]="formContext"
@@ -345,7 +305,7 @@
     <mj-collapsible-panel
         SectionKey="mJBizAppsCommonActivityFiles"
         SectionName="Activity Files"
-        Icon="fa fa-paperclip"
+        Icon="fa-solid fa-table"
         Variant="related-entity"
         [Form]="this"
         [FormContext]="formContext"
@@ -370,7 +330,7 @@
     <mj-collapsible-panel
         SectionKey="mJBizAppsCommonActivityLinks"
         SectionName="Activity Links"
-        Icon="fa fa-link"
+        Icon="fa-solid fa-table"
         Variant="related-entity"
         [Form]="this"
         [FormContext]="formContext"
@@ -395,7 +355,7 @@
     <mj-collapsible-panel
         SectionKey="mJBizAppsCommonActivitySyncRunDetails"
         SectionName="Activity Sync Run Details"
-        Icon="fa fa-sync-alt"
+        Icon="fa-solid fa-sync-alt"
         Variant="related-entity"
         [Form]="this"
         [FormContext]="formContext"
