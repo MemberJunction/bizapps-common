@@ -1,0 +1,24 @@
+[
+  {
+    "_comments": [
+      "People.CurrentOrganizationID is a virtual column projected by vwPeople (TOP 1 active",
+      "Employee relationship -> Organization.ID). Because vwPeople computes it rather than",
+      "storing a physical FK on Person, CodeGen leaves RelatedEntityID null, so forms render",
+      "a raw GUID with no navigation link and structured relationship filters cannot traverse",
+      "People -> Organizations directly via CurrentOrganizationID.",
+      "",
+      "Declaring it as a soft foreign key (RelatedEntityID + RelatedEntityFieldName +",
+      "IsSoftForeignKey=true + AutoUpdateRelatedEntityInfo=false) matches the BizApps soft-FK",
+      "convention without creating any database constraint or altering vwPeople."
+    ],
+    "fields": {
+      "RelatedEntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Organizations",
+      "RelatedEntityFieldName": "ID",
+      "IsSoftForeignKey": true,
+      "AutoUpdateRelatedEntityInfo": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=CurrentOrganizationID"
+    }
+  }
+]
