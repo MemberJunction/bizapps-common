@@ -230,6 +230,8 @@ export class ActivityLinksPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
     public IsLoading = false;
     /** Why the last load failed, or null. A failed load is never shown as "no participants". */
     public LoadError: string | null = null;
+    /** Bumped per load, so a slow answer for the previous record cannot overwrite this one's. */
+    private loadSequence = 0;
 
     constructor(@Optional() private readonly cdr?: ChangeDetectorRef) {
         super();
@@ -246,6 +248,7 @@ export class ActivityLinksPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
     }
 
     public async loadLinks(): Promise<void> {
+        const sequence = ++this.loadSequence;
         const recordId = this.Record?.ID?.trim() ?? '';
         const provider = this.Provider ?? this.FormComponent?.ProviderToUse ?? Metadata.Provider;
         const currentUser = (provider as { CurrentUser?: UserInfo | null } | undefined)?.CurrentUser;
@@ -260,13 +263,18 @@ export class ActivityLinksPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
         this.IsLoading = true;
         this.cdr?.markForCheck();
         try {
-            this.Links = (await LoadActivityContext(recordId, null, provider)).Participants;
+            const links = (await LoadActivityContext(recordId, null, provider)).Participants;
+            if (sequence !== this.loadSequence) return;
+            this.Links = links;
         } catch (err) {
+            if (sequence !== this.loadSequence) return;
             this.LoadError = err instanceof Error ? err.message : String(err);
             LogError(`ActivityLinksPanel.loadLinks: failed for activity '${recordId}'`, undefined, err);
         } finally {
-            this.IsLoading = false;
-            this.cdr?.markForCheck();
+            if (sequence === this.loadSequence) {
+                this.IsLoading = false;
+                this.cdr?.markForCheck();
+            }
         }
     }
 

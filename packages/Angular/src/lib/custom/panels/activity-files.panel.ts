@@ -246,6 +246,8 @@ export class ActivityFilesPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
     public IsLoading = false;
     /** Why the last load failed, or null. A failed load is never shown as "no attachments". */
     public LoadError: string | null = null;
+    /** Bumped per load, so a slow answer for the previous record cannot overwrite this one's. */
+    private loadSequence = 0;
 
     constructor(@Optional() private readonly cdr?: ChangeDetectorRef) {
         super();
@@ -262,6 +264,7 @@ export class ActivityFilesPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
     }
 
     public async loadFiles(): Promise<void> {
+        const sequence = ++this.loadSequence;
         const recordId = this.Record?.ID?.trim() ?? '';
         if (!recordId || !this.Record?.IsSaved || !IsValidUUID(recordId)) {
             this.Files = [];
@@ -293,6 +296,7 @@ export class ActivityFilesPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
                 ResultType: 'simple',
                 CacheLocal: false,
             });
+            if (sequence !== this.loadSequence) return;
             if (res.Success && res.Results) {
                 this.Files = res.Results;
             } else {
@@ -301,12 +305,15 @@ export class ActivityFilesPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
                 LogError(`ActivityFilesPanel.loadFiles: failed to load files for activity '${recordId}': ${this.LoadError}`);
             }
         } catch (err) {
+            if (sequence !== this.loadSequence) return;
             this.Files = [];
             this.LoadError = err instanceof Error ? err.message : String(err);
-            LogError('ActivityFilesPanel.loadFiles failed', undefined, err);
+            LogError(`ActivityFilesPanel.loadFiles failed for activity '${recordId}'`, undefined, err);
         } finally {
-            this.IsLoading = false;
-            this.cdr?.markForCheck();
+            if (sequence === this.loadSequence) {
+                this.IsLoading = false;
+                this.cdr?.markForCheck();
+            }
         }
     }
 
