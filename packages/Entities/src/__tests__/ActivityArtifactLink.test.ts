@@ -516,7 +516,7 @@ describe('Common.Activity ArtifactID (Category B Hybrid Spine)', () => {
         });
 
         it('carries a valid split-bake v1 line-1 provenance header matching the T-SQL source SHA-256', () => {
-            const firstLine = pgRaw.split(/\r?\n/, 1)[0] ?? '';
+            const firstLine = pgFull.split(/\r?\n/, 1)[0] ?? '';
             const expectedSha = createHash('sha256').update(readFileSync(MIGRATIONS_DIR + tsFile)).digest('hex');
             const match = firstLine.match(
                 /^-- @mj-pg-provenance: split-bake v1 source=([^\s]+) source-sha256=([0-9a-f]{64}) mode=(baked|needs-hand-rebaked)$/,

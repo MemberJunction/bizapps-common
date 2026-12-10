@@ -1,3 +1,4 @@
+-- @mj-pg-provenance: split-bake v1 source=V202612170000__v7.0.x__MJ_6_3_Consolidated_Edge.sql source-sha256=eac27506e00e8fc6971b6001c8a49911e25a22c704b3f4ace686df2410dd7121 mode=baked
 -- =============================================================================
 -- PostgreSQL counterpart of V202612170000__v7.0.x__MJ_6_3_Consolidated_Edge.sql
 -- Description: Consolidated MJ 6.3 edge-only migration for BizApps Common (v6.0.x).
