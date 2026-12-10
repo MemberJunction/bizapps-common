@@ -224,6 +224,9 @@ describe('ActivityContentPanel (ui-primitives-core migration)', () => {
         await failing.HydrateArtifactBadge();
         expect(failing.ArtifactHydrated).toBe(true);
         expect(failing.ArtifactBadge.Status).toBe('unavailable');
+        // The failed lookup still shows the fallback badge, but it is logged, not hidden (#542).
+        expect(String(H.logError.mock.calls[0]?.[0])).toContain('LoadActivityArtifactsByIDs');
+        H.logError.mockReset();
 
         vi.stubGlobal('navigator', {
             clipboard: {

@@ -1,6 +1,6 @@
 import { Component, ChangeDetectionStrategy, ChangeDetectorRef, Input, OnChanges, OnInit, Optional, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { CompositeKey, IMetadataProvider, LogError, Metadata, RunView, UserInfo } from '@memberjunction/core';
+import { CompositeKey, IMetadataProvider, LogError, Metadata, UserInfo } from '@memberjunction/core';
 import { IsValidUUID, RegisterClassEx } from '@memberjunction/global';
 import { BaseFormPanel, BaseFormsModule } from '@memberjunction/ng-base-forms';
 import {
@@ -15,17 +15,7 @@ import {
 } from '@memberjunction/ui-primitives-core/angular';
 import type { PrimitiveTone } from '@memberjunction/ui-primitives-core/core';
 import type { mjBizAppsCommonActivityEntity } from '@mj-biz-apps/common-entities';
-import { EscapeFilterValue } from '../../data/directory-stats';
-
-export interface ActivityLinkRow {
-    ID: string;
-    Role: string;
-    EntityID: string | null;
-    RecordID: string | null;
-    Entity: string | null;
-    IdentityKind: string | null;
-    IdentityValue: string | null;
-}
+import { DisplayEntityName, LoadActivityContext, type ActivityParticipant } from '../../data/activity-participants';
 
 /**
  * Activity Links & Participants Panel.
@@ -84,6 +74,14 @@ export interface ActivityLinkRow {
                         </span>
                         <span mjRowContent class="mja-loading-strip">Loading participants...</span>
                     </mj-row>
+                } @else if (LoadError) {
+                    <mj-row Density="sm" Tone="error">
+                        <span mjRowLeading aria-hidden="true">
+                            <mj-icon Name="alert-triangle" Size="sm" Tone="error" [Decorative]="true" />
+                        </span>
+                        <span mjRowContent class="mja-error" role="alert">Couldn't load participants. {{ LoadError }}</span>
+                        <button mjRowTrailing type="button" class="mja-retry" (click)="loadLinks()">Retry</button>
+                    </mj-row>
                 } @else if (Links.length === 0) {
                     <mj-row Density="sm" Tone="neutral">
                         <span mjRowLeading aria-hidden="true">
@@ -100,11 +98,11 @@ export interface ActivityLinkRow {
                                 Elevation="none"
                                 Padding="sm"
                                 Gap="none"
-                                [Interactive]="true"
+                                [Interactive]="link.IsResolved"
                                 mjRecordLink
                                 [EntityName]="link.Entity"
                                 [RecordID]="link.RecordID"
-                                [DisplayName]="link.IdentityValue || link.Entity || 'Linked Record'"
+                                [DisplayName]="link.DisplayName"
                                 [HandleClick]="false"
                                 (AfterActivate)="OpenLink(link)">
                                 <mj-row Density="sm" Tone="neutral">
@@ -121,15 +119,15 @@ export interface ActivityLinkRow {
                                     <div mjRowContent class="mja-link-card__body">
                                         <div class="mja-link-card__name">
                                             <i [class]="getIconForEntity(link.Entity)" aria-hidden="true"></i>
-                                            <span>{{ link.IdentityValue || link.Entity || 'Linked Record' }}</span>
+                                            <span [title]="link.DisplayName">{{ link.DisplayName }}</span>
                                         </div>
-                                        @if (link.Entity) {
-                                            <span class="mja-link-card__entity">{{ link.Entity }}</span>
-                                        }
+                                        <span class="mja-link-card__entity">{{ DescribeLink(link) }}</span>
                                     </div>
-                                    <span mjRowTrailing aria-hidden="true">
-                                        <i class="fa-solid fa-arrow-up-right-from-square mja-link-card__open"></i>
-                                    </span>
+                                    @if (link.IsResolved) {
+                                        <span mjRowTrailing aria-hidden="true">
+                                            <i class="fa-solid fa-arrow-up-right-from-square mja-link-card__open"></i>
+                                        </span>
+                                    }
                                 </mj-row>
                             </mj-card>
                         }
@@ -140,6 +138,12 @@ export interface ActivityLinkRow {
     `,
     styles: [`
         :host { display: block; width: 100%; margin-bottom: var(--mj-space-4, 16px); }
+
+        .mja-error { color: var(--mj-status-error-text); font-size: 13px; }
+        .mja-retry {
+            border: 1px solid var(--mj-border-default); background: var(--mj-bg-surface); color: var(--mj-text-primary);
+            border-radius: 6px; padding: 2px 10px; font-size: 12px; cursor: pointer;
+        }
 
         .mja-empty-sub,
         .mja-loading-strip {
@@ -190,9 +194,17 @@ export interface ActivityLinkRow {
             font-size: 13px;
             font-weight: 600;
             color: var(--mj-text-primary);
+            min-width: 0;
+        }
+
+        /* Ellipsis on a flex container does nothing; the clamp has to sit on the text itself. */
+        .mja-link-card__name > span {
+            min-width: 0;
             overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            overflow-wrap: anywhere;
         }
 
         .mja-link-card__entity {
@@ -214,8 +226,10 @@ export interface ActivityLinkRow {
 })
 export class ActivityLinksPanel extends BaseFormPanel<mjBizAppsCommonActivityEntity> implements OnInit, OnChanges {
     @Input() public Provider?: IMetadataProvider;
-    public Links: ActivityLinkRow[] = [];
+    public Links: ActivityParticipant[] = [];
     public IsLoading = false;
+    /** Why the last load failed, or null. A failed load is never shown as "no participants". */
+    public LoadError: string | null = null;
 
     constructor(@Optional() private readonly cdr?: ChangeDetectorRef) {
         super();
@@ -233,17 +247,11 @@ export class ActivityLinksPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
 
     public async loadLinks(): Promise<void> {
         const recordId = this.Record?.ID?.trim() ?? '';
-        if (!recordId || !this.Record?.IsSaved || !IsValidUUID(recordId)) {
-            this.Links = [];
-            this.IsLoading = false;
-            this.cdr?.markForCheck();
-            return;
-        }
-
         const provider = this.Provider ?? this.FormComponent?.ProviderToUse ?? Metadata.Provider;
         const currentUser = (provider as { CurrentUser?: UserInfo | null } | undefined)?.CurrentUser;
-        if (!provider || !currentUser) {
-            this.Links = [];
+        this.Links = [];
+        this.LoadError = null;
+        if (!recordId || !this.Record?.IsSaved || !IsValidUUID(recordId) || !provider || !currentUser) {
             this.IsLoading = false;
             this.cdr?.markForCheck();
             return;
@@ -251,38 +259,31 @@ export class ActivityLinksPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
 
         this.IsLoading = true;
         this.cdr?.markForCheck();
-
         try {
-            const rv = RunView.FromMetadataProvider(provider);
-            const res = await rv.RunView<ActivityLinkRow>({
-                EntityName: 'MJ_BizApps_Common: Activity Links',
-                ExtraFilter: `ActivityID = '${EscapeFilterValue(recordId)}'`,
-                Fields: ['ID', 'Role', 'EntityID', 'RecordID', 'Entity', 'IdentityKind', 'IdentityValue'],
-                OrderBy: 'Sequence ASC, __mj_CreatedAt ASC',
-                ResultType: 'simple',
-                CacheLocal: false,
-            });
-            if (res.Success && res.Results) {
-                this.Links = res.Results;
-            } else {
-                this.Links = [];
-                LogError(`ActivityLinksPanel.loadLinks: failed to load links for activity '${recordId}': ${res.ErrorMessage ?? 'unknown error'}`);
-            }
+            this.Links = (await LoadActivityContext(recordId, null, provider)).Participants;
         } catch (err) {
-            this.Links = [];
-            LogError('ActivityLinksPanel.loadLinks failed', undefined, err);
+            this.LoadError = err instanceof Error ? err.message : String(err);
+            LogError(`ActivityLinksPanel.loadLinks: failed for activity '${recordId}'`, undefined, err);
         } finally {
             this.IsLoading = false;
             this.cdr?.markForCheck();
         }
     }
 
-    public OpenLink(link: ActivityLinkRow): void {
-        if (link.Entity && link.RecordID && this.FormComponent?.OnFormNavigate) {
+    /** The card's second line: the entity for a record, the identity kind for a bare address. */
+    public DescribeLink(link: ActivityParticipant): string {
+        if (link.IsResolved) return DisplayEntityName(link.Entity) ?? '';
+        return link.IdentityKind ? `${link.IdentityKind} (not matched to a record)` : 'Not matched to a record';
+    }
+
+    public OpenLink(link: ActivityParticipant): void {
+        const provider = this.Provider ?? this.FormComponent?.ProviderToUse ?? Metadata.Provider;
+        const entity = link.Entity ? provider?.EntityByName(link.Entity) : undefined;
+        if (entity && link.RecordID && this.FormComponent?.OnFormNavigate) {
             this.FormComponent.OnFormNavigate({
                 Kind: 'record',
-                EntityName: link.Entity,
-                PrimaryKey: CompositeKey.FromKeyValuePair('ID', link.RecordID),
+                EntityName: entity.Name,
+                PrimaryKey: CompositeKey.FromURLSegment(entity, link.RecordID),
             });
         }
     }
