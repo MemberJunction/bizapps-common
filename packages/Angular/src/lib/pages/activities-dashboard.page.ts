@@ -80,6 +80,9 @@ export interface ActivityKPIs {
     ScheduledCount: number;
 }
 
+/** Longest the KPI tiles wait for their counts before they report a failure instead of "…". */
+export const ACTIVITY_COUNTS_MAX_WAIT_MS = 45_000;
+
 @Component({
     selector: 'bizapps-common-activities-page',
     standalone: true,
@@ -1126,14 +1129,22 @@ export class CommonActivitiesPageComponent implements OnInit {
     }
 
     private async loadCounts(filter: ActivityFeedFilter, sequence: number): Promise<void> {
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-            const counts = await LoadActivityFeedCounts(filter, this.activeProvider);
+            // A count that never answers must not leave the tiles at "…": past the cap it is reported
+            // like any other failure. (Behind a proxy with a 30 s origin timeout, the request fails first.)
+            const timedOut = new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error(`counting took longer than ${ACTIVITY_COUNTS_MAX_WAIT_MS / 1000} s`)), ACTIVITY_COUNTS_MAX_WAIT_MS);
+            });
+            const counts = await Promise.race([LoadActivityFeedCounts(filter, this.activeProvider), timedOut]);
             if (sequence !== this.loadSequence) return;
             this.KPIs = { Total: counts.Total, CallsCount: counts.Calls, MeetingsCount: counts.Meetings, ScheduledCount: counts.Scheduled };
         } catch (err) {
             if (sequence !== this.loadSequence) return;
             this.CountsError = err instanceof Error ? err.message : String(err);
             LogError('CommonActivitiesPage.loadCounts failed', undefined, err);
+        } finally {
+            clearTimeout(timer);
         }
     }
 

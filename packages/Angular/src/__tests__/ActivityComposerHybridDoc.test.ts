@@ -17,6 +17,7 @@ import {
     MJArtifactVersionEntity,
     UserInfoEngine,
 } from '@memberjunction/core-entities';
+import { ACTIVITY_COUNTS_MAX_WAIT_MS } from '../lib/pages/activities-dashboard.page';
 import { NormalizeUUID } from '@memberjunction/global';
 import type { FormNavigationEvent } from '@memberjunction/ng-base-forms';
 import type { NavigationService } from '@memberjunction/ng-shared';
@@ -915,6 +916,30 @@ describe('CommonActivitiesPage: late results and a failed Load more (#542 review
 
         expect(page.HydratedArtifacts.get(NormalizeUUID(ARTIFACT_ID_2))?.Name).toBe('Newer doc');
         expect(page.HydratedArtifacts.has(NormalizeUUID(ARTIFACT_ID_1))).toBe(false);
+    });
+
+    it('reports counts that never answer as a failure, not a stuck "…"', async () => {
+        vi.useFakeTimers();
+        try {
+            const rows = [feedRow('A0000000-0000-4000-8000-000000000001', null)];
+            const page = new CommonActivitiesPageComponent(undefined, null, undefined);
+            page.Provider = createProviderHarness().provider;
+            // Override the harness's factory: the page reads, the counts never answer.
+            vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue({
+                RunView: vi.fn(async () => viewResult<FeedOrArtifact>(rows)),
+                RunViews: vi.fn(() => new Promise<RunViewResult<FeedOrArtifact>[]>(() => undefined)),
+            } as Partial<RunView> as RunView);
+
+            const load = page.LoadActivities();
+            await vi.advanceTimersByTimeAsync(ACTIVITY_COUNTS_MAX_WAIT_MS);
+            await load;
+
+            expect(page.Activities).toHaveLength(1);
+            expect(page.KPIs).toBeNull();
+            expect(page.CountsError).toContain('counting took longer than 45 s');
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('keeps the loaded rows when Load more fails, and reports only the next page', async () => {
