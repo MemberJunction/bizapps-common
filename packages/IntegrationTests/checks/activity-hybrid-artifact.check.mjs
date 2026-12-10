@@ -53,10 +53,10 @@ function nSqlEscape(value) {
  */
 export function VerifyMigrationProvenance() {
     const tsFile = readdirSync(MIGRATIONS_DIR)
-        .filter((f) => /__Activity_ArtifactID\.sql$/.test(f))
+        .filter((f) => /__(Activity_ArtifactID|MJ_6_3_Consolidated_Edge)\.sql$/.test(f))
         .sort()
         .pop();
-    assert.ok(tsFile, 'Expected *__Activity_ArtifactID.sql in migrations/');
+    assert.ok(tsFile, 'Expected *__Activity_ArtifactID.sql or *__MJ_6_3_Consolidated_Edge.sql in migrations/');
 
     const pgFile = tsFile.replace(/\.sql$/, '.pg.sql');
     const tsPath = join(MIGRATIONS_DIR, tsFile);
