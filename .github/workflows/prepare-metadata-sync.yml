@@ -118,24 +118,31 @@ jobs:
           fi
 
           LAST_TAG=$(git tag -l "v${APP_MAJOR}.*" --sort=-v:refname | head -1 || true)
+          DIFF_BASE="$LAST_TAG"
+          if [ -z "$DIFF_BASE" ]; then
+            DIFF_BASE=$(git describe --tags --abbrev=0 "origin/$BRANCH" 2>/dev/null || true)
+          fi
           if [ -n "$INCLUDE_FOLDERS" ]; then
             FOLDERS="$INCLUDE_FOLDERS"
-          elif [ -n "$LAST_TAG" ]; then
-            FOLDERS=$(git diff --name-only "$LAST_TAG" "origin/$BRANCH" -- metadata/ | awk -F/ 'NF>=2 {print $2}' | sort -u | paste -sd, - || true)
+          elif [ -n "$DIFF_BASE" ]; then
+            FOLDERS=$(git diff --name-only "$DIFF_BASE" "origin/$BRANCH" -- metadata/ | awk -F/ 'NF>=2 {print $2}' | sort -u | paste -sd, - || true)
           else
             FOLDERS=$(find metadata -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort -u | paste -sd, - || true)
           fi
 
           if [ -z "$FOLDERS" ]; then
             echo "needed=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::No unshipped metadata/ changes on $BRANCH since ${LAST_TAG:-beginning}. No Metadata_Sync needed."
+            echo "::notice::No unshipped metadata/ changes on $BRANCH since ${DIFF_BASE:-beginning}. No Metadata_Sync needed."
             exit 0
           fi
 
           # Compute next valid migration timestamp in Central Time (America/Chicago) respecting
           # the open/edge timestamp bands in release-lines.json.
+          # - KEY="next" always stamps > maxAll (edge band, after any edge-only migrations).
+          # - An lts/* line stamps inside (maxNonEdge, minEdge) when edge-only migrations exist.
           STAMP=$(node - "$KEY" <<'EOF'
           import { readdirSync, readFileSync } from 'node:fs';
+          const key = process.argv[2];
           const rl = JSON.parse(readFileSync('release-lines.json', 'utf8'));
           const edge = new Set(rl.next?.edgeOnlyMigrations ?? []);
           const files = readdirSync('migrations').filter((f) => /^V\d{12}__.*\.sql$/.test(f));
@@ -169,7 +176,7 @@ jobs:
               .map((p) => [p.type, p.value]),
           );
           const nowTs = `${parts.year}${parts.month}${parts.day}${parts.hour}${parts.minute}`;
-          if (minEdge !== null) {
+          if (key !== 'next' && minEdge !== null) {
             const candidate = nowTs > maxNonEdge && nowTs < minEdge ? nowTs : addMinute(maxNonEdge);
             if (candidate >= minEdge) {
               console.error(`No remaining timestamp slot in open band (${maxNonEdge}, ${minEdge}).`);
@@ -416,13 +423,30 @@ jobs:
           Add ${MIG_STEM} metadata sync migration for ${LINE_KEY}.
           EOF
 
-          git add "$TSQL_FILE" "$PG_FILE" "$CHANGESET_FILE"
-          git commit -m "chore(migrations): add ${MIG_STEM} for ${LINE_KEY}"
-          git push -u origin "$PR_BRANCH"
-
-          # Label every open lts/* line so `lines: backport or edge-only` passes
+          # For a `next` dispatch while an open `lts/*` line still exists, register the new
+          # migration in `release-lines.json` `next.edgeOnlyMigrations` and do NOT attach
+          # `backport lts/*` labels (so next-only metadata is never backported onto an older line).
           LABEL_ARGS=()
-          if [ -n "$OPEN_LINES" ]; then
+          EXTRA_STAGE=()
+          if [ "$LINE_KEY" = "next" ]; then
+            if [ -n "$OPEN_LINES" ]; then
+              node - "${MIG_STEM}.sql" <<'EOF'
+              import { readFileSync, writeFileSync } from 'node:fs';
+              const mig = process.argv[2];
+              const rl = JSON.parse(readFileSync('release-lines.json', 'utf8'));
+              rl.next = rl.next ?? {};
+              rl.next.edgeOnlyMigrations = rl.next.edgeOnlyMigrations ?? [];
+              if (!rl.next.edgeOnlyMigrations.includes(mig)) {
+                rl.next.edgeOnlyMigrations.push(mig);
+              }
+              writeFileSync('release-lines.json', JSON.stringify(rl, null, 2) + '\n');
+              EOF
+              EXTRA_STAGE+=("release-lines.json")
+              BACKPORT_NOTE="Registered as edge-only on \`next\` (not backported to open line(s): \`${OPEN_LINES}\`)."
+            else
+              BACKPORT_NOTE="No open \`lts/*\` release lines — ships directly from \`next\`."
+            fi
+          elif [ -n "$OPEN_LINES" ]; then
             IFS=',' read -ra BRANCHES <<< "$OPEN_LINES"
             for b in "${BRANCHES[@]}"; do
               [ -n "$b" ] && LABEL_ARGS+=(--label "backport $b")
@@ -431,6 +455,10 @@ jobs:
           else
             BACKPORT_NOTE="No open \`lts/*\` release lines — ships directly from \`next\`."
           fi
+
+          git add "$TSQL_FILE" "$PG_FILE" "$CHANGESET_FILE" "${EXTRA_STAGE[@]}"
+          git commit -m "chore(migrations): add ${MIG_STEM} for ${LINE_KEY}"
+          git push -u origin "$PR_BRANCH"
 
           gh pr create \
             --base next \
