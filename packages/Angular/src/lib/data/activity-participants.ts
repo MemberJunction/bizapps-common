@@ -2,7 +2,7 @@
  * Copyright (c) MemberJunction.com
  * SPDX-License-Identifier: BUSL-1.1
  */
-import { CompositeKey, RunView, type EntityRecordNameInput, type IMetadataProvider, type RunViewParams } from '@memberjunction/core';
+import { CompositeKey, LogError, RunView, type EntityRecordNameInput, type IMetadataProvider, type RunViewParams } from '@memberjunction/core';
 import { NormalizeUUID } from '@memberjunction/global';
 import { COMMON_ENTITIES } from './entity-names';
 import { EscapeFilterValue } from './directory-stats';
@@ -42,8 +42,9 @@ const ACTIVITY_SYNC_CONNECTIONS = 'MJ_BizApps_Common: Activity Sync Connections'
 
 /**
  * Loads an activity's participants (with record names) and, for a synced activity, the mailbox it
- * came from, in one batched request plus one batched name lookup. Throws with context on failure,
- * so a caller can show "couldn't load" instead of "none" (#542 item 6).
+ * came from, in one batched request plus one batched name lookup. Throws with context when the
+ * participants cannot be read, so a caller can show "couldn't load" instead of "none" (#542 item 6).
+ * The mailbox and the names are extras: their failure is logged and the participants still show.
  */
 export async function LoadActivityContext(activityID: string, connectionID: string | null, provider: IMetadataProvider): Promise<ActivityContext> {
     if (!activityID) throw new Error('LoadActivityContext: an activity ID is required');
@@ -55,7 +56,8 @@ export async function LoadActivityContext(activityID: string, connectionID: stri
         ResultType: 'simple',
         CacheLocal: false,
     }];
-    if (connectionID) {
+    const askMailbox = !!connectionID && canRead(provider, ACTIVITY_SYNC_CONNECTIONS);
+    if (askMailbox && connectionID) {
         batch.push({
             EntityName: ACTIVITY_SYNC_CONNECTIONS,
             Fields: ['Name', 'Mailbox', 'OwnerUser'],
@@ -64,39 +66,41 @@ export async function LoadActivityContext(activityID: string, connectionID: stri
             CacheLocal: false,
         });
     }
-    const results = await RunView.FromMetadataProvider(provider).RunViews(batch, provider.CurrentUser);
-    const failed = results.find((r) => !r.Success);
-    if (failed || results.length !== batch.length) {
-        throw new Error(`Could not load participants for activity ${activityID}: ${failed?.ErrorMessage ?? 'incomplete result'}`);
+    const [links, mailbox] = await RunView.FromMetadataProvider(provider).RunViews(batch, provider.CurrentUser);
+    if (!links?.Success) {
+        throw new Error(`Could not load participants for activity ${activityID}: ${links?.ErrorMessage ?? 'no result'}`);
     }
-    const links = (results[0].Results ?? []) as ActivityLinkRow[];
-    const mailboxRow = (results[1]?.Results?.[0] ?? null) as ActivityMailbox | null;
-    return { Participants: await nameParticipants(links, provider), Mailbox: mailboxRow };
+    if (askMailbox && !mailbox?.Success) {
+        LogError(`LoadActivityContext: the mailbox of activity ${activityID} could not be read: ${mailbox?.ErrorMessage ?? 'no result'}`);
+    }
+    const mailboxRow = (mailbox?.Success ? mailbox.Results?.[0] ?? null : null) as ActivityMailbox | null;
+    return { Participants: await nameParticipants((links.Results ?? []) as ActivityLinkRow[], provider), Mailbox: mailboxRow };
+}
+
+function canRead(provider: IMetadataProvider, entityName: string): boolean {
+    const user = provider.CurrentUser;
+    return !!user && !!provider.EntityByName(entityName)?.GetUserPermisions(user)?.CanRead;
 }
 
 /**
  * Gives every link a name. Resolved links are named in one `GetEntityRecordNames` call, which
  * works for any entity a consumer app links (deals, orders) without Common naming it. A record the
- * user cannot read, or a lookup that fails, falls back to the address or the entity name, so the
- * participant still shows.
+ * user cannot read, or a lookup that fails (logged), falls back to the address or the entity name,
+ * so the participant still shows. A link is openable only when its entity is in metadata.
  */
 async function nameParticipants(links: ActivityLinkRow[], provider: IMetadataProvider): Promise<ActivityParticipant[]> {
     const inputs: EntityRecordNameInput[] = [];
+    const openable = new Set<ActivityLinkRow>();
     for (const link of links) {
         const entity = link.Entity ? provider.EntityByName(link.Entity) : undefined;
         if (entity && link.RecordID) {
+            openable.add(link);
             inputs.push({ EntityName: entity.Name, CompositeKey: CompositeKey.FromURLSegment(entity, link.RecordID) });
         }
     }
-    const names = new Map<string, string>();
-    if (inputs.length) {
-        const results = await provider.GetEntityRecordNames(inputs, provider.CurrentUser);
-        for (const r of results) {
-            if (r.Success && r.RecordName) names.set(nameKey(r.EntityName, r.CompositeKey.ToCompactURLSegment()), r.RecordName);
-        }
-    }
+    const names = await lookupNames(inputs, provider);
     return links.map((link) => {
-        const resolved = !!(link.Entity && link.RecordID);
+        const resolved = openable.has(link);
         const name = resolved ? names.get(nameKey(link.Entity ?? '', link.RecordID ?? '')) : undefined;
         return {
             ...link,
@@ -104,6 +108,20 @@ async function nameParticipants(links: ActivityLinkRow[], provider: IMetadataPro
             DisplayName: name ?? link.IdentityValue ?? DisplayEntityName(link.Entity) ?? 'Linked record',
         };
     });
+}
+
+async function lookupNames(inputs: EntityRecordNameInput[], provider: IMetadataProvider): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    if (!inputs.length) return names;
+    try {
+        const results = await provider.GetEntityRecordNames(inputs, provider.CurrentUser);
+        for (const r of results) {
+            if (r.Success && r.RecordName) names.set(nameKey(r.EntityName, r.CompositeKey.ToCompactURLSegment()), r.RecordName);
+        }
+    } catch (err) {
+        LogError(`LoadActivityContext: naming ${inputs.length} linked records failed; showing addresses instead`, undefined, err);
+    }
+    return names;
 }
 
 function nameKey(entityName: string, recordID: string): string {

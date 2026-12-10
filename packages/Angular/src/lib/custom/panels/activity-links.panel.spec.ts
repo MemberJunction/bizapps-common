@@ -85,8 +85,11 @@ function createTypedProvider(withUser = true): IMetadataProvider {
     const providerStub: Partial<IMetadataProvider> = {
         CurrentUser: withUser ? (userStub as UserInfo) : undefined,
         Entities: [],
-        // No entity metadata: resolved links fall back to the identity value for their name.
-        EntityByName: () => undefined,
+        // Linked entities are in metadata (a link is openable only then), but the name lookup finds
+        // nothing: resolved links fall back to the identity value for their name.
+        EntityByName: (name: string) =>
+            ({ ID: 'E-' + name, Name: name, PrimaryKeys: [{ Name: 'ID', NeedsQuotes: true }] }) as Partial<ReturnType<IMetadataProvider['EntityByName']>> as ReturnType<IMetadataProvider['EntityByName']>,
+        GetEntityRecordNames: async () => [],
     };
     return providerStub as IMetadataProvider;
 }
