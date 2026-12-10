@@ -10,17 +10,17 @@ import {
     SimpleChanges,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { LogError, Metadata, type IMetadataProvider } from '@memberjunction/core';
+import { CompositeKey, LogError, Metadata, type IMetadataProvider } from '@memberjunction/core';
 import { IsValidUUID, RegisterClassEx } from '@memberjunction/global';
-import { BaseFormPanel, BaseFormsModule } from '@memberjunction/ng-base-forms';
+import { BaseFormPanel, BaseFormsModule, type FormNavigationEvent } from '@memberjunction/ng-base-forms';
 import { SharedGenericModule } from '@memberjunction/ng-shared-generic';
 import type { mjBizAppsCommonOrganizationEntity, mjBizAppsCommonPersonEntity } from '@mj-biz-apps/common-entities';
 import { COMMON_ENTITIES } from '../../data/entity-names';
 import { LoadPartyActivityIDs, LoadPartyActivityPage, type PartyActivityRow } from '../../data/party-activities';
-import { OpenCommonRecord } from '../../open-record';
 
-/** Most linked activities listed for one record; the newest links win. Bounds the `ID IN (...)` read. */
+// ResourceGuard: most linked activities listed for one record; the newest links win. Bounds the `ID IN (...)` read.
 export const PARTY_ACTIVITY_LINK_CAP = 500;
+// UX: activities per page in a record's Activities section.
 const PAGE_SIZE = 25;
 
 /**
@@ -128,6 +128,8 @@ export class PartyActivitiesComponent implements OnChanges {
     @Input() public Provider?: IMetadataProvider;
     /** The total the user can see, for the section's badge; -1 while unknown or on error. */
     @Output() public TotalChange = new EventEmitter<number>();
+    /** A row click, for the host form's `OnFormNavigate`, as every other form panel opens records. */
+    @Output() public Navigate = new EventEmitter<FormNavigationEvent>();
 
     public readonly Cap = PARTY_ACTIVITY_LINK_CAP;
     public Rows: PartyActivityRow[] = [];
@@ -155,6 +157,8 @@ export class PartyActivitiesComponent implements OnChanges {
         this.Total = 0;
         this.LoadError = null;
         this.LoadMoreError = null;
+        // A Load more of the previous record may still be in flight; its result is dropped.
+        this.IsLoadingMore = false;
         if (!this.EntityName || !this.RecordID || !IsValidUUID(this.RecordID)) {
             this.cdr?.markForCheck();
             return;
@@ -193,18 +197,24 @@ export class PartyActivitiesComponent implements OnChanges {
             const page = await LoadPartyActivityPage(this.ids, this.Rows.length, PAGE_SIZE, this.provider);
             if (sequence !== this.loadSequence) return;
             this.Rows = [...this.Rows, ...page.Rows];
+            // Activities can be withdrawn or deleted between pages: an empty page ends the list,
+            // and the newest total replaces the first one, so Load more never sticks.
+            this.Total = page.Rows.length === 0 ? this.Rows.length : Math.max(page.Total, this.Rows.length);
+            this.TotalChange.emit(this.Total);
         } catch (err) {
             if (sequence !== this.loadSequence) return;
             this.LoadMoreError = err instanceof Error ? err.message : String(err);
             LogError(`PartyActivities.LoadMore: failed for ${this.EntityName} '${this.RecordID}'`, undefined, err);
         } finally {
-            this.IsLoadingMore = false;
-            this.cdr?.markForCheck();
+            if (sequence === this.loadSequence) {
+                this.IsLoadingMore = false;
+                this.cdr?.markForCheck();
+            }
         }
     }
 
     public Open(row: PartyActivityRow): void {
-        OpenCommonRecord(COMMON_ENTITIES.Activity, row.ID);
+        this.Navigate.emit({ Kind: 'record', EntityName: COMMON_ENTITIES.Activity, PrimaryKey: CompositeKey.FromID(row.ID) });
     }
 
     public IconFor(type: string | null): string {
@@ -236,8 +246,9 @@ const PANEL_TEMPLATE = `
             <bizapps-party-activities
                 [EntityName]="EntityName"
                 [RecordID]="Record.ID"
-                [Provider]="FormComponent?.ProviderToUse"
-                (TotalChange)="OnTotal($event)" />
+                [Provider]="FormComponent.ProviderToUse"
+                (TotalChange)="OnTotal($event)"
+                (Navigate)="FormComponent.OnFormNavigate($event)" />
         }
     </mj-collapsible-panel>
 `;

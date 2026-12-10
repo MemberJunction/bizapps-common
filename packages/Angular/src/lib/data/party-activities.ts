@@ -45,6 +45,8 @@ export async function LoadPartyActivityIDs(entityName: string, recordID: string,
         OrderBy: '__mj_CreatedAt DESC',
         // One over the cap tells "exactly cap" from "more than cap".
         MaxRows: cap + 1,
+        // A full read would otherwise make MJ count every link of the record, which nothing reads.
+        SkipTotalRowCount: true,
         ResultType: 'simple',
         CacheLocal: false,
     }, provider.CurrentUser);
