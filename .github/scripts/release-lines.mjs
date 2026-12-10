@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 
 export const RECORD_PATH = 'release-lines.json';
 const LINE_KEY = /^(\d+)\.(\d+)$/;
-const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
+const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/;
 const MIGRATION_FILE = /^V\d{12}__[^/]+\.sql$/;
 const STATUSES = new Set(['open', 'lts']);
 const ROUTES = new Set(['main', 'branch']);
@@ -109,8 +109,9 @@ export function ValidateRecord(record) {
       problems.push(`${where}: the key must be the MJ major.minor, e.g. "6.2"`);
       continue;
     }
-    if (line.branch !== `lts/${line.key}`) {
-      problems.push(`${where}: branch must be "lts/${line.key}" (got "${line.branch}")`);
+    const validBranch = line.branch === `lts/${line.key}` || (line.releasesThrough === 'main' && line.branch === 'next');
+    if (!validBranch) {
+      problems.push(`${where}: branch must be "lts/${line.key}"${line.releasesThrough === 'main' ? ' or "next"' : ''} (got "${line.branch}")`);
     }
     if (!STATUSES.has(line.status)) {
       problems.push(`${where}: status must be "open" or "lts" (got "${line.status}")`);

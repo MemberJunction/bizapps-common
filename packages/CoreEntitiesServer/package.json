@@ -18,20 +18,20 @@
   "author": "MemberJunction.com",
   "license": "BUSL-1.1",
   "devDependencies": {
-    "@memberjunction/core": "^6.3.0-edge.1",
-    "@memberjunction/core-entities": "^6.3.0-edge.1",
-    "@memberjunction/generic-database-provider": "^6.3.0-edge.1",
-    "@memberjunction/global": "^6.3.0-edge.1",
+    "@memberjunction/core": "^6.3.0-edge.3",
+    "@memberjunction/core-entities": "^6.3.0-edge.3",
+    "@memberjunction/generic-database-provider": "^6.3.0-edge.3",
+    "@memberjunction/global": "^6.3.0-edge.3",
     "typescript": "^5.9.3"
   },
   "dependencies": {
     "@mj-biz-apps/common-entities": "^6.3.0-edge.1"
   },
   "peerDependencies": {
-    "@memberjunction/core": "^6.3.0-edge.1",
-    "@memberjunction/core-entities": "^6.3.0-edge.1",
-    "@memberjunction/generic-database-provider": "^6.3.0-edge.1",
-    "@memberjunction/global": "^6.3.0-edge.1"
+    "@memberjunction/core": "^6.3.0-edge.3",
+    "@memberjunction/core-entities": "^6.3.0-edge.3",
+    "@memberjunction/generic-database-provider": "^6.3.0-edge.3",
+    "@memberjunction/global": "^6.3.0-edge.3"
   },
   "repository": {
     "type": "git",

@@ -25,6 +25,21 @@ test('a well-formed two-line record is valid', () => {
   assert.deepEqual(ValidateRecord(r), []);
 });
 
+test('a line releasing through main may use branch "next" and a prerelease mjVersion', () => {
+  const r = record({
+    '6.2': line('6.2', { status: 'lts', mjVersion: '6.2.1', appMajor: 5 }),
+    '6.3': line('6.3', { branch: 'next', mjVersion: '6.3.0-edge.3', appMajor: 7, releasesThrough: 'main' }),
+  });
+  assert.deepEqual(ValidateRecord(r), []);
+  assert.equal(ResolveBranch(r, 'next').mjRange, '>=6.3.0-edge.3 <6.4.0');
+  assert.equal(MainLine(r).branch, 'next');
+  const badBranch = record({
+    '6.2': line('6.2', { branch: 'next', status: 'lts', releasesThrough: 'branch' }),
+    '6.3': line('6.3', { releasesThrough: 'main' }),
+  });
+  assert.ok(ValidateRecord(badBranch).some((p) => p.includes('branch must be "lts/6.2"')));
+});
+
 test('exactly one line releases through main, and it is the newest', () => {
   assert.equal(ValidateRecord(record({ '6.2': line('6.2') })).length, 1);
   const twoMains = record({ '6.2': line('6.2', { releasesThrough: 'main' }), '6.3': line('6.3', { releasesThrough: 'main' }) });
@@ -74,6 +89,17 @@ test('MJ line pin: versions inside the line', () => {
   assert.equal(InLine('6.2.0', l), false, 'below the floor');
   assert.equal(InLine('6.3.0', l), false, 'past the line');
   assert.equal(InLine('6.3.0-edge.1', l), false, 'an Edge prerelease');
+
+  const edgeLine = { key: '6.3', branch: 'next', mjVersion: '6.3.0-edge.3' };
+  assert.equal(InLine('6.3.0-edge.3', edgeLine), true);
+  assert.equal(InLine('6.3.0-edge.4', edgeLine), true);
+  assert.equal(InLine('6.3.0', edgeLine), true);
+  assert.equal(InLine('6.3.0-edge.1', edgeLine), false, 'below edge floor');
+  assert.equal(InLine('6.4.0-edge.1', edgeLine), false, 'past edge minor');
+  assert.deepEqual(CheckManifest({ peerDependencies: { '@memberjunction/core': '^6.3.0-edge.3' }, devDependencies: { '@memberjunction/core': '^6.3.0-edge.3' } }, edgeLine), []);
+  assert.equal(CheckManifest({ peerDependencies: { '@memberjunction/core': '^6.3.0-edge.1' } }, edgeLine).length, 1);
+  assert.deepEqual(CheckWorkspaceOverrides("overrides:\n  '@memberjunction/core': '^6.3.0-edge.3'\n", edgeLine).problems, []);
+  assert.deepEqual(CheckLockfile("packages:\n\n  '@memberjunction/core@6.3.0-edge.3':\n    resolution: {}\n", edgeLine), []);
 });
 
 test('MJ line pin: peers must be the line range; dev pins inside the line', () => {

@@ -53,6 +53,25 @@ export function CompareVersions(a, b) {
   }
   if (pa[4] && !pb[4]) return -1;
   if (!pa[4] && pb[4]) return 1;
+  if (pa[4] && pb[4]) {
+    const ia = pa[4].slice(1).split('.');
+    const ib = pb[4].slice(1).split('.');
+    for (let i = 0; i < Math.max(ia.length, ib.length); i++) {
+      if (i >= ia.length) return -1;
+      if (i >= ib.length) return 1;
+      const na = /^\d+$/.test(ia[i]) ? Number(ia[i]) : null;
+      const nb = /^\d+$/.test(ib[i]) ? Number(ib[i]) : null;
+      if (na !== null && nb !== null) {
+        if (na !== nb) return Math.sign(na - nb);
+      } else if (na !== null) {
+        return -1;
+      } else if (nb !== null) {
+        return 1;
+      } else if (ia[i] !== ib[i]) {
+        return ia[i] < ib[i] ? -1 : 1;
+      }
+    }
+  }
   return 0;
 }
 
@@ -64,11 +83,17 @@ export function OwnVersioned(spec) {
 /** True when `version` is an exact release inside the line: same minor, at or above the floor. */
 export function InLine(version, line) {
   const v = SEMVER.exec(version);
-  if (!v || v[4]) {
+  const floorHasPre = Boolean(SEMVER.exec(line.mjVersion ?? '')?.[4]);
+  if (!v || (v[4] && !floorHasPre)) {
     return false;
   }
   const [major, minor] = line.key.split('.');
   return v[1] === major && v[2] === minor && CompareVersions(version, line.mjVersion) >= 0;
+}
+
+/** True when a line releasing directly from `next` uses a caret pin inside the line. */
+function caretInLine(value, line) {
+  return line.branch === 'next' && value.startsWith('^') && InLine(value.slice(1), line);
 }
 
 function manifestPaths(root) {
@@ -99,8 +124,8 @@ export function CheckManifest(json, line, fix = false) {
         continue;
       }
       const ok = section === 'peerDependencies'
-        ? value === range
-        : value === range || InLine(value.replace(/^=/, ''), line);
+        ? value === range || caretInLine(value, line)
+        : value === range || InLine(value.replace(/^=/, ''), line) || caretInLine(value, line);
       if (ok) {
         continue;
       }
@@ -116,7 +141,7 @@ export function CheckManifest(json, line, fix = false) {
 
 /** True when an override value keeps MJ inside the line: the line range or an exact in-line version. */
 function overrideOk(value, line) {
-  return value === MjRange(line) || InLine(value.replace(/^=/, ''), line);
+  return value === MjRange(line) || InLine(value.replace(/^=/, ''), line) || caretInLine(value, line);
 }
 
 function overrideProblem(where, name, value, line) {
