@@ -154,7 +154,8 @@ describe('Epic 1b limits sweep report integrity', () => {
         expect(angularFiles.has('packages/Angular/src/lib/data/directory-queries.ts')).toBe(true);
 
         const resolvedInAngular = angularRows.filter((row) => row.ActionRequired === 'ResolvedInResolver');
-        expect(resolvedInAngular.length).toBe(13);
+        // 13 from the sweep, plus Tuning.ActivitiesSearchLinkedMaxRows (#542).
+        expect(resolvedInAngular.length).toBe(14);
         expect(resolvedInAngular.every((row) => row.File === 'packages/Angular/src/lib/config/limits.config.ts')).toBe(true);
 
         const protocolLimits = rows.filter((row) => row.Category === 'ProtocolLimit');
@@ -188,13 +189,14 @@ describe('Epic 1b limits sweep report integrity', () => {
         const otherCounts = countByCategory(otherRows);
         const totalCounts = countByCategory(rows);
 
-        expect(angularRows.length).toBe(37);
+        // 37 from the sweep, plus Tuning.ActivitiesSearchLinkedMaxRows (#542).
+        expect(angularRows.length).toBe(38);
         expect(angularCounts).toEqual({
             RunawayGuard: 0,
             ResourceGuard: 5,
             ProtocolLimit: 0,
             UX: 27,
-            Tuning: 5,
+            Tuning: 6,
         });
 
         expect(otherRows.length).toBe(33);
@@ -206,13 +208,13 @@ describe('Epic 1b limits sweep report integrity', () => {
             Tuning: 16,
         });
 
-        expect(rows.length).toBe(70);
+        expect(rows.length).toBe(71);
         expect(totalCounts).toEqual({
             RunawayGuard: 0,
             ResourceGuard: 16,
             ProtocolLimit: 5,
             UX: 28,
-            Tuning: 21,
+            Tuning: 22,
         });
 
         // Verify the Markdown Section 3 summary table matches the exact CSV counts.
