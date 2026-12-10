@@ -189,13 +189,14 @@ describe('Epic 1b limits sweep report integrity', () => {
         const otherCounts = countByCategory(otherRows);
         const totalCounts = countByCategory(rows);
 
-        // 37 from the sweep, plus Tuning.ActivitiesSearchLinkedMaxRows (#542).
-        expect(angularRows.length).toBe(38);
+        // 37 from the sweep, plus Tuning.ActivitiesSearchLinkedMaxRows (#542) and the 7 local
+        // bounds #542 added (5 ResourceGuard caps, 2 UX: a page size and a debounce).
+        expect(angularRows.length).toBe(45);
         expect(angularCounts).toEqual({
             RunawayGuard: 0,
-            ResourceGuard: 5,
+            ResourceGuard: 10,
             ProtocolLimit: 0,
-            UX: 27,
+            UX: 29,
             Tuning: 6,
         });
 
@@ -208,12 +209,12 @@ describe('Epic 1b limits sweep report integrity', () => {
             Tuning: 16,
         });
 
-        expect(rows.length).toBe(71);
+        expect(rows.length).toBe(78);
         expect(totalCounts).toEqual({
             RunawayGuard: 0,
-            ResourceGuard: 16,
+            ResourceGuard: 21,
             ProtocolLimit: 5,
-            UX: 28,
+            UX: 30,
             Tuning: 22,
         });
 

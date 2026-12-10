@@ -70,3 +70,10 @@ packages/Server/src/custom/limits.config.ts,47,100,DEFAULT_SERVER_LIMITS.Tuning.
 scripts/check-against-published-mj.mjs,66,64 * 1024 * 1024,execFileSync maxBuffer,ResourceGuard,NoChange,64 MiB stdout buffer cap for tsc subprocess verification
 scripts/check-paths-touched.mjs,67,64 * 1024 * 1024,execFileSync maxBuffer,ResourceGuard,NoChange,64 MiB stdout buffer cap for git diff subprocess
 scripts/check-release-pushes.mjs,203,4000,MAX_LIST_CHARS,ResourceGuard,NoChange,Maximum character scan distance for workflow push-list parsing
+packages/Angular/src/lib/components/org-hierarchy-tree/org-hierarchy-tree.component.ts,28,200,ORG_HIERARCHY_CHILD_CAP,ResourceGuard,AnnotatedLocal,Most direct subsidiaries the org chart reads (one past it tells exactly-cap from more) and shows (// ResourceGuard:)
+packages/Angular/src/lib/custom/panels/party-activities.panel.ts,22,500,PARTY_ACTIVITY_LINK_CAP,ResourceGuard,AnnotatedLocal,Most linked activities a Person/Organization Activities section lists; bounds the ID IN (...) page read (// ResourceGuard:)
+packages/Angular/src/lib/custom/panels/party-activities.panel.ts,24,25,PAGE_SIZE (record Activities section),UX,AnnotatedLocal,Activities per Load more page in a record's Activities section (// UX:)
+packages/Angular/src/lib/data/activity-thread.ts,71,25,MAX_THREAD_DEPTH,ResourceGuard,AnnotatedLocal,Deepest reply level the thread walk reads; keeps a parent cycle or a bad import finite (// ResourceGuard:)
+packages/Angular/src/lib/data/activity-thread.ts,73,500,MAX_THREAD_NODES,ResourceGuard,AnnotatedLocal,Most nodes one thread chart loads (// ResourceGuard:)
+packages/Angular/src/lib/pages/activities-dashboard.page.ts,73,350,SEARCH_DEBOUNCE_MS,UX,AnnotatedLocal,Activities search box debounce in milliseconds (// UX:)
+packages/Angular/src/lib/pages/activities-dashboard.page.ts,84,45_000,ACTIVITY_COUNTS_MAX_WAIT_MS,ResourceGuard,AnnotatedLocal,Longest the KPI tiles wait for their counts before reporting a failure (// ResourceGuard:)
