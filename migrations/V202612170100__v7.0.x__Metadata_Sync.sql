@@ -795,6 +795,13 @@ INNER JOIN [${mjSchema}].[Entity] e ON e.[ID] = ef.[EntityID] AND e.[Name] = N'M
 WHERE ef.[Name] = N'SupervisorPersonID';
 GO
 
+UPDATE ef
+SET ef.[Configuration] = N'{"Hierarchy":{"IsHierarchy":true,"MaintainClosure":true,"ClosureInheritanceScope":"Containment","ClosureInheritanceCondition":{"Field":"Visibility","Op":"<>","Values":["Private"]},"MaxClosureDepth":32}}'
+FROM [${mjSchema}].[EntityField] ef
+INNER JOIN [${mjSchema}].[Entity] e ON e.[ID] = ef.[EntityID] AND e.[Name] = N'MJ_BizApps_Common: Activities'
+WHERE ef.[Name] = N'ParentActivityID';
+GO
+
 -- 9. EntityField form layout for Person.SupervisorPersonID and Person.SupervisorPerson
 UPDATE ef
 SET ef.[DisplayName] = N'Supervisor',

@@ -113,11 +113,7 @@ jobs:
             KEY=$(jq -r .key <<< "$RECORD")
             BRANCH=$(jq -r .branch <<< "$RECORD")
             MJ_VERSION=$(jq -r .mjVersion <<< "$RECORD")
-            if [[ "$MJ_VERSION" == *-* ]]; then
-              MJ_CORE_TAG="next"
-            else
-              MJ_CORE_TAG="v${MJ_VERSION}"
-            fi
+            MJ_CORE_TAG="v${MJ_VERSION}"
             APP_MAJOR=$(jq -r .appMajor <<< "$RECORD")
 
             if [ "$STATUS" != "open" ]; then

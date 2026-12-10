@@ -79,7 +79,7 @@ END $$;
 UPDATE ${mjSchema}."Application"
 SET "Status" = 'Disabled',
     "DefaultForNewUser" = FALSE
-WHERE "Name" = '__mj_BizAppsCommon';
+WHERE lower("Name") = '__mj_bizappscommon';
 
 -- 4. Chief of Staff AI Skill ('Common Directory & Activity')
 DO $$
@@ -505,6 +505,13 @@ FROM ${mjSchema}."Entity" AS e
 WHERE ef."EntityID" = e."ID"
   AND e."Name" = 'MJ_BizApps_Common: People'
   AND ef."Name" = 'SupervisorPersonID';
+
+UPDATE ${mjSchema}."EntityField" AS ef
+SET "Configuration" = '{"Hierarchy":{"IsHierarchy":true,"MaintainClosure":true,"ClosureInheritanceScope":"Containment","ClosureInheritanceCondition":{"Field":"Visibility","Op":"<>","Values":["Private"]},"MaxClosureDepth":32}}'
+FROM ${mjSchema}."Entity" AS e
+WHERE ef."EntityID" = e."ID"
+  AND e."Name" = 'MJ_BizApps_Common: Activities'
+  AND ef."Name" = 'ParentActivityID';
 
 -- 9. EntityField form layout for Person.SupervisorPersonID and Person.SupervisorPerson
 UPDATE ${mjSchema}."EntityField" AS ef
