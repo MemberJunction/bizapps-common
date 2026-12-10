@@ -7,7 +7,13 @@ import { HierarchyTreeComponent, HierarchyTreeConfig } from '@memberjunction/ng-
 import { UserInfoEngine } from '@memberjunction/core-entities';
 import { SharedGenericModule } from '@memberjunction/ng-shared-generic';
 import type { mjBizAppsCommonActivityEntity } from '@mj-biz-apps/common-entities';
-import { IsActivityInThread, LoadActivityThread, MAX_THREAD_NODES, type ActivityThreadNode } from '../../data/activity-thread';
+import { IsActivityInThread, LoadActivityThread, MAX_THREAD_NODES, ToThreadChartRows } from '../../data/activity-thread';
+
+const THREAD_DATE_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+function formatThreadDate(when: Date): string {
+    return THREAD_DATE_FORMAT.format(when);
+}
 
 /**
  * Visual Activity Hierarchy & Sub-activity Tree Panel.
@@ -123,7 +129,7 @@ export class ActivityHierarchyPanel extends BaseFormPanel<mjBizAppsCommonActivit
             const provider = this.FormComponent?.ProviderToUse ?? Metadata.Provider;
             const thread = await LoadActivityThread(this.Record, provider);
             if (sequence !== this.loadSequence) return;
-            this.Nodes = thread.Nodes.map((n: ActivityThreadNode) => ({ ...n }));
+            this.Nodes = ToThreadChartRows(thread.Nodes, formatThreadDate).map((row) => ({ ...row }));
             this.Truncated = thread.Truncated;
         } catch (err) {
             if (sequence !== this.loadSequence) return;
@@ -157,13 +163,12 @@ export class ActivityHierarchyPanel extends BaseFormPanel<mjBizAppsCommonActivit
         if (!this._treeConfig) {
             this._treeConfig = {
                 EntityName: 'MJ_BizApps_Common: Activities',
-                ParentField: 'ParentActivityID',
-                NameField: 'Title',
+                ParentField: 'ParentID',
+                NameField: 'Name',
                 SubtitleField: 'ActivityType',
                 DefaultIcon: 'fa-solid fa-calendar-days',
                 DefaultColor: 'var(--mj-brand-primary)',
                 ActiveRecordID: this.Record?.ID || undefined,
-                OrderBy: 'StartedAt ASC',
                 Height: '100%',
                 MinHeight: '400px',
                 ShowSearch: true,

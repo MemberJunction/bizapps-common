@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RunView, type IMetadataProvider, type RunViewParams, type RunViewResult, type UserInfo } from '@memberjunction/core';
-import { IsActivityInThread, LoadActivityThread, MAX_THREAD_DEPTH, ThreadRootID, type ActivityThreadAnchor } from '../activity-thread';
+import { IsActivityInThread, LoadActivityThread, MAX_THREAD_DEPTH, ThreadRootID, ToThreadChartRows, type ActivityThreadAnchor } from '../activity-thread';
 
 const prov = { CurrentUser: { ID: 'u' } as UserInfo } as IMetadataProvider;
 
@@ -69,5 +69,25 @@ describe('LoadActivityThread', () => {
             RunViews: vi.fn(async (batch: RunViewParams[]) => batch.map(() => result([], false))),
         } as Partial<RunView> as RunView);
         await expect(LoadActivityThread(anchor(), prov)).rejects.toThrow('rooted at ROOT (level 0): boom');
+    });
+});
+
+describe('ToThreadChartRows', () => {
+    const fmt = (d: Date) => d.toISOString().slice(0, 10);
+
+    it('keeps only readable fields: the parent as ParentID, the title as Name, the start as text', () => {
+        const rows = ToThreadChartRows([
+            { ID: 'A', ParentActivityID: null, Title: 'Quarterly review', ActivityType: 'Meeting', StartedAt: '2026-12-10T18:29:17.136Z' },
+            { ID: 'B', ParentActivityID: 'A', Title: 'Note', ActivityType: 'Note', StartedAt: new Date('2026-12-11T09:00:00Z') },
+        ], fmt);
+        expect(rows).toEqual([
+            { ID: 'A', ParentID: null, Name: 'Quarterly review', ActivityType: 'Meeting', Started: '2026-12-10' },
+            { ID: 'B', ParentID: 'A', Name: 'Note', ActivityType: 'Note', Started: '2026-12-11' },
+        ]);
+        expect(Object.keys(rows[0])).not.toContain('ParentActivityID');
+    });
+
+    it('leaves a missing or invalid start empty', () => {
+        expect(ToThreadChartRows([{ ID: 'A', ParentActivityID: null, Title: 'T', ActivityType: 'Note', StartedAt: 'not a date' }], fmt)[0].Started).toBe('');
     });
 });

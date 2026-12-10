@@ -12,7 +12,40 @@ export interface ActivityThreadNode {
     ParentActivityID: string | null;
     Title: string;
     ActivityType: string;
-    StartedAt: string;
+    /** A simple-result date: an ISO string, or a Date once the provider has converted it. */
+    StartedAt: string | Date;
+}
+
+/** One row of the thread chart: only what a person should read in the node's details. */
+export interface ActivityThreadChartRow {
+    ID: string;
+    ParentID: string | null;
+    Name: string;
+    ActivityType: string;
+    Started: string;
+}
+
+/**
+ * The thread chart's rows. MJ's hierarchy tree lists every field of a row in the node's details,
+ * except a fixed set (`ID`, `ParentID`, `Name`, ...), and prints objects as JSON. So the rows carry
+ * the parent as `ParentID`, the title as `Name`, and the start as text: no raw GUID, no JSON date
+ * (#542 item D).
+ */
+export function ToThreadChartRows(nodes: readonly ActivityThreadNode[], formatDate: (when: Date) => string): ActivityThreadChartRow[] {
+    return nodes.map((n) => ({
+        ID: n.ID,
+        ParentID: n.ParentActivityID,
+        Name: n.Title,
+        ActivityType: n.ActivityType,
+        Started: startedText(n.StartedAt, formatDate),
+    }));
+}
+
+// A simple-result date can arrive as an ISO string or a Date; both construct the same Date.
+function startedText(value: string | Date | null | undefined, formatDate: (when: Date) => string): string {
+    if (!value) return '';
+    const when = new Date(value);
+    return Number.isNaN(when.getTime()) ? '' : formatDate(when);
 }
 
 /** The fields of the open record that place it in a thread; all come with a normal record load. */

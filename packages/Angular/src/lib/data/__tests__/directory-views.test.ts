@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as core from '@memberjunction/core';
+import { Metadata, RunView, type EntityInfo, type RunViewResult } from '@memberjunction/core';
 import {
     DIRECTORY_VIEW_NAMES,
     LatestPeopleGridState,
+    LoadPeopleDirectoryView,
     OrganizationsDirectoryGridState,
     PeopleDirectoryGridState,
     RelationshipsGridState,
@@ -31,5 +34,20 @@ describe('directory views', () => {
         expect(DIRECTORY_VIEW_NAMES.LatestPeople).toBe('Common: Latest people');
         expect(DIRECTORY_VIEW_NAMES.Organizations).toBe('Common: Organizations directory');
         expect(DIRECTORY_VIEW_NAMES.LatestRelationships).toBe('Common: Latest relationships');
+    });
+});
+
+describe('directory views: a failed saved-view lookup', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('falls back to the built-in layout and logs the failure instead of hiding it', async () => {
+        vi.spyOn(Metadata.prototype, 'EntityByName').mockReturnValue({ ID: 'E-1', Name: 'MJ_BizApps_Common: People', Fields: [] } as Partial<EntityInfo> as EntityInfo);
+        const failed: RunViewResult = { Success: false, Results: [], UserView: null, RowCount: 0, TotalRowCount: 0, ExecutionTime: 1, ErrorMessage: 'timeout' };
+        vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue({ RunView: vi.fn(async () => failed) } as Partial<RunView> as RunView);
+        const logError = vi.spyOn(core, 'LogError').mockImplementation(() => undefined);
+
+        await LoadPeopleDirectoryView().catch(() => undefined);
+
+        expect(logError).toHaveBeenCalledWith(expect.stringContaining(`saved view '${DIRECTORY_VIEW_NAMES.People}' could not be read (timeout)`));
     });
 });

@@ -4,7 +4,7 @@
  * thumbnails (entity-viewer image cells). Until metadata is pushed, we fall
  * back to an in-memory view with the same GridState.
  */
-import { Metadata, RunView, type EntityInfo, type RunViewParams } from '@memberjunction/core';
+import { LogError, Metadata, RunView, type EntityInfo, type RunViewParams, type RunViewResult } from '@memberjunction/core';
 import type { MJUserViewEntityExtended } from '@memberjunction/core-entities';
 import { COMMON_ENTITIES } from './entity-names';
 import { EscapeFilterValue } from './directory-stats';
@@ -83,7 +83,19 @@ async function loadViewByName(name: string): Promise<MJUserViewEntityExtended | 
         MaxRows: 1,
         ResultType: 'entity_object',
     });
-    return found.Success ? (found.Results?.[0] ?? null) : null;
+    return savedViewOrNull(found, name);
+}
+
+/**
+ * The saved view in a lookup result, or null. A saved view is optional (callers fall back to the
+ * built-in layout), but a failed lookup is not "no saved view": it is logged so it is not silent.
+ */
+function savedViewOrNull(res: RunViewResult | undefined, name: string): MJUserViewEntityExtended | null {
+    if (!res?.Success) {
+        LogError(`Directory views: the saved view '${name}' could not be read (${res?.ErrorMessage ?? 'no result'}); using the built-in layout`);
+        return null;
+    }
+    return (res.Results as MJUserViewEntityExtended[])?.[0] ?? null;
 }
 
 function synthetic(
@@ -159,14 +171,14 @@ export async function LoadLatestDirectoryViews(): Promise<{
     let peopleView: MJUserViewEntityExtended | null = null;
     if (peopleEntity) {
         const res = results[idx++];
-        const named = res?.Success ? ((res.Results as MJUserViewEntityExtended[])?.[0] ?? null) : null;
+        const named = savedViewOrNull(res, DIRECTORY_VIEW_NAMES.LatestPeople);
         peopleView = named ?? synthetic(peopleEntity, DIRECTORY_VIEW_NAMES.LatestPeople, LatestPeopleGridState(), '__mj_CreatedAt DESC');
     }
 
     let relView: MJUserViewEntityExtended | null = null;
     if (relEntity) {
         const res = results[idx++];
-        const named = res?.Success ? ((res.Results as MJUserViewEntityExtended[])?.[0] ?? null) : null;
+        const named = savedViewOrNull(res, DIRECTORY_VIEW_NAMES.LatestRelationships);
         relView = named ?? synthetic(relEntity, DIRECTORY_VIEW_NAMES.LatestRelationships, RelationshipsGridState(), '__mj_CreatedAt DESC');
     }
 
