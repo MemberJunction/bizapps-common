@@ -89,8 +89,11 @@ describe('Company <-> Organization mirror static hygiene & release-line alignmen
             lines?: Record<string, { branch: string; status: string; mjVersion: string; appMajor: number; releasesThrough: string }>;
         };
         expect(Array.isArray(releaseLines.next?.edgeOnlyMigrations)).toBe(true);
-        expect(releaseLines.lines?.['6.2']?.status).toBe('open');
-        expect(releaseLines.lines?.['6.2']?.releasesThrough).toBe('main');
+        expect(releaseLines.lines?.['6.2']?.status).toBe('lts');
+        expect(releaseLines.lines?.['6.2']?.releasesThrough).toBe('branch');
+        expect(releaseLines.lines?.['6.3']?.branch).toBe('next');
+        expect(releaseLines.lines?.['6.3']?.status).toBe('open');
+        expect(releaseLines.lines?.['6.3']?.releasesThrough).toBe('main');
 
         const mjApp = JSON.parse(readFileSync(join(REPO_ROOT, 'mj-app.json'), 'utf8')) as {
             mjVersionRange?: string;
