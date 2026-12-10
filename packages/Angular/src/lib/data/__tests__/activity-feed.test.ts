@@ -56,7 +56,8 @@ describe('BuildActivityFeedFilter', () => {
     it('bounds the period by StartedAt, with an inclusive end day', () => {
         const filter = BuildActivityFeedFilter({ ...baseQuery, Window: { ...ALL_TIME, Start: '2026-10-01', End: '2026-12-31' } }, []);
         expect(filter).toContain(`StartedAt >= '2026-10-01'`);
-        expect(filter).toContain(`StartedAt < DATEADD(day, 1, CAST('2026-12-31' AS date))`);
+        // A plain date literal: DATEADD/CAST are T-SQL only.
+        expect(filter).toContain(`StartedAt < '2027-01-01'`);
     });
 
     it('searches every text column server-side, with LIKE wildcards and quotes escaped', () => {
@@ -79,13 +80,13 @@ describe('BuildActivityFeedFilter', () => {
 
     it('matches type chips by Activity Type ID, and matches nothing when no type fits the chip', () => {
         mockActivityTypes([{ ID: 'T-CALL', Name: 'Call', Code: 'Call' }, { ID: 'T-MAIL', Name: 'Email', Code: 'Email' }]);
-        expect(BuildActivityFeedFilter({ ...baseQuery, TypeKey: 'call' }, [])).toContain(`ActivityTypeID IN ('T-CALL')`);
+        expect(BuildActivityFeedFilter({ ...baseQuery, TypeKey: 'call' }, [])).toContain(`ActivityTypeID IN ('t-call')`);
         expect(BuildActivityFeedFilter({ ...baseQuery, TypeKey: 'meeting' }, [])).toBeNull();
     });
 });
 
 describe('LoadActivityFeedPage', () => {
-    const filter = { ExtraFilter: `(ExternalID IS NULL OR ExternalID NOT LIKE 'withdrawn:%')`, LinkedMatchesCapped: false };
+    const filter = { ExtraFilter: `(ExternalID IS NULL OR ExternalID NOT LIKE 'withdrawn:%')`, LinkedMatchesCapped: false, TypeKey: 'all' as const };
 
     it('reads one page in index order and asks for no total, so it stops after the page', async () => {
         const { singles, batches } = mockViews(() => [], () => result([{ ID: 'A1' }, { ID: 'A2' }]));
@@ -98,7 +99,7 @@ describe('LoadActivityFeedPage', () => {
 
     it('runs no query for a filter that can match nothing', async () => {
         const { singles } = mockViews(() => []);
-        expect(await LoadActivityFeedPage({ ExtraFilter: null, LinkedMatchesCapped: false }, 0, 50, provider())).toEqual({ Rows: [], MayHaveMore: false });
+        expect(await LoadActivityFeedPage({ ExtraFilter: null, LinkedMatchesCapped: false, TypeKey: 'all' }, 0, 50, provider())).toEqual({ Rows: [], MayHaveMore: false });
         expect(singles).toHaveLength(0);
     });
 
@@ -109,7 +110,7 @@ describe('LoadActivityFeedPage', () => {
 });
 
 describe('LoadActivityFeedCounts', () => {
-    const filter = { ExtraFilter: 'F', LinkedMatchesCapped: false };
+    const filter = { ExtraFilter: 'F', LinkedMatchesCapped: false, TypeKey: 'all' as const };
 
     it('reports database counts for the filter, not the number of loaded rows (#542 item 2)', async () => {
         mockActivityTypes([{ ID: 'T-CALL', Name: 'Call', Code: 'Call' }, { ID: 'T-MEET', Name: 'Meeting', Code: 'Meeting' }]);
@@ -118,11 +119,18 @@ describe('LoadActivityFeedCounts', () => {
         // One round trip for the four counts, all on the same filter.
         expect(batches).toHaveLength(1);
         expect(batches[0].map((p) => p.ResultType)).toEqual(['count_only', 'count_only', 'count_only', 'count_only']);
-        expect(batches[0].map((p) => p.ExtraFilter)).toEqual(['F', `F AND ActivityTypeID IN ('T-CALL')`, `F AND ActivityTypeID IN ('T-MEET')`, `F AND Status = 'Scheduled'`]);
+        expect(batches[0].map((p) => p.ExtraFilter)).toEqual(['F', `F AND ActivityTypeID IN ('t-call')`, `F AND ActivityTypeID IN ('t-meet')`, `F AND Status = 'Scheduled'`]);
+    });
+
+    it('sends no count a type chip already decides: with Calls chosen, calls are the total and meetings 0', async () => {
+        mockActivityTypes([{ ID: 'T-CALL', Name: 'Call', Code: 'Call' }, { ID: 'T-MEET', Name: 'Meeting', Code: 'Meeting' }]);
+        const { batches } = mockViews((p) => p.map((_, i) => result([], [900, 40][i])));
+        expect(await LoadActivityFeedCounts({ ...filter, TypeKey: 'call' }, provider())).toEqual({ Total: 900, Calls: 900, Meetings: 0, Scheduled: 40 });
+        expect(batches[0].map((p) => p.ExtraFilter)).toEqual(['F', `F AND Status = 'Scheduled'`]);
     });
 
     it('throws, naming the count, when one fails', async () => {
-        mockActivityTypes([]);
+        mockActivityTypes([{ ID: 'T-CALL', Name: 'Call', Code: 'Call' }, { ID: 'T-MEET', Name: 'Meeting', Code: 'Meeting' }]);
         mockViews(() => [result([]), result([], 0, false, 'Timeout expired'), result([]), result([])]);
         await expect(LoadActivityFeedCounts(filter, provider())).rejects.toThrow('the call count query failed: Timeout expired');
     });
@@ -185,8 +193,30 @@ describe('FindLinkedActivityIDs', () => {
         expect(await FindLinkedActivityIDs('contoso.example', 2, provider())).toEqual({ IDs: ['a-1', 'a-2'], Capped: true });
     });
 
-    it('is capped when a party lookup came back full', async () => {
-        mockViews(() => [result([{ ID: 'P-1' }, { ID: 'P-2' }]), result([]), result([])], () => result([{ ActivityID: 'A-1' }]));
+    it('is capped when a party lookup returned more than the cap, and not at exactly the cap', async () => {
+        mockViews(() => [result([{ ID: 'P-1' }, { ID: 'P-2' }, { ID: 'P-3' }]), result([]), result([])], () => result([{ ActivityID: 'A-1' }]));
         expect((await FindLinkedActivityIDs('contoso.example', 2, provider())).Capped).toBe(true);
+        vi.restoreAllMocks();
+        const { batches } = mockViews(() => [result([{ ID: 'P-1' }, { ID: 'P-2' }]), result([]), result([])], () => result([{ ActivityID: 'A-1' }]));
+        expect((await FindLinkedActivityIDs('contoso.example', 2, provider())).Capped).toBe(false);
+        expect(batches[0].map((p) => p.MaxRows)).toEqual([3, 3, 3]);
+    });
+
+    it('orders links whose dates arrive as Date objects, as MJ returns them', async () => {
+        mockViews(
+            () => [result([{ ID: 'P-1' }]), result([]), result([{ ActivityID: 'OLD', __mj_CreatedAt: new Date('2025-01-01T00:00:00Z') }])],
+            () => result([{ ActivityID: 'NEW', __mj_CreatedAt: new Date('2026-12-01T00:00:00Z') }]),
+        );
+        expect((await FindLinkedActivityIDs('contoso.example', 1, provider())).IDs).toEqual(['new']);
+    });
+
+    it('keeps the newest links of both kinds under the cap, not every unresolved address first', async () => {
+        mockViews(
+            () => [result([{ ID: 'P-1' }]), result([]), result([
+                { ActivityID: 'OLD-1', __mj_CreatedAt: '2025-01-02T00:00:00Z' }, { ActivityID: 'OLD-2', __mj_CreatedAt: '2025-01-01T00:00:00Z' },
+            ])],
+            () => result([{ ActivityID: 'NEW-1', __mj_CreatedAt: '2026-12-01T00:00:00Z' }, { ActivityID: 'NEW-2', __mj_CreatedAt: '2026-11-01T00:00:00Z' }]),
+        );
+        expect(await FindLinkedActivityIDs('contoso.example', 2, provider())).toEqual({ IDs: ['new-1', 'new-2'], Capped: true });
     });
 });

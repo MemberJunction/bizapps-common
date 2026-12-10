@@ -4,7 +4,7 @@
  */
 import { RunView, type IMetadataProvider, type RunViewParams } from '@memberjunction/core';
 import { NormalizeUUID } from '@memberjunction/global';
-import { CommonEngine, NotWithdrawnActivityFilter } from '@mj-biz-apps/common-entities';
+import { AddDays, CommonEngine, NotWithdrawnActivityFilter } from '@mj-biz-apps/common-entities';
 import type { PeriodWindow } from '../components/dashboard-filter-bar/dashboard-period';
 import { COMMON_ENTITIES } from './entity-names';
 import { EscapeFilterValue, EscapeLikeValue } from './directory-stats';
@@ -64,6 +64,8 @@ export interface ActivityFeedFilter {
     ExtraFilter: string | null;
     /** True when a participant search matched more linked activities than `LinkedMatchCap`. */
     LinkedMatchesCapped: boolean;
+    /** The type chip the filter applies, so the counts can skip legs the chip already decides. */
+    TypeKey: ActivityFeedTypeKey;
 }
 
 export interface ActivityFeedCounts {
@@ -94,7 +96,7 @@ const DOMAIN_PATTERN = /^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
  */
 export async function ResolveActivityFeedFilter(query: ActivityFeedQuery, provider: IMetadataProvider): Promise<ActivityFeedFilter> {
     const linked = await FindLinkedActivityIDs(query.Search, query.LinkedMatchCap, provider);
-    return { ExtraFilter: BuildActivityFeedFilter(query, linked.IDs), LinkedMatchesCapped: linked.Capped };
+    return { ExtraFilter: BuildActivityFeedFilter(query, linked.IDs), LinkedMatchesCapped: linked.Capped, TypeKey: query.TypeKey };
 }
 
 /**
@@ -123,23 +125,46 @@ export async function LoadActivityFeedPage(filter: ActivityFeedFilter, startRow:
     return { Rows: rows, MayHaveMore: rows.length === pageSize };
 }
 
-/** The KPI counts for a filter, in one batched request. Throws, naming the count, when one fails. */
+/**
+ * The KPI counts for a filter, in one batched request. Throws, naming the count, when one fails.
+ * A type chip already decides some legs: with "Calls" chosen the call count is the total and the
+ * meeting count is 0, so those are not sent. Each count is a full RLS pass (#542 item 2).
+ */
 export async function LoadActivityFeedCounts(filter: ActivityFeedFilter, provider: IMetadataProvider): Promise<ActivityFeedCounts> {
     if (filter.ExtraFilter === null) return { Total: 0, Calls: 0, Meetings: 0, Scheduled: 0 };
     const base = filter.ExtraFilter;
-    const count = (extra: string | null): RunViewParams => ({
-        EntityName: COMMON_ENTITIES.Activity,
-        ExtraFilter: extra === null ? '1 = 0' : extra === '' ? base : `${base} AND ${extra}`,
-        ResultType: 'count_only',
-        CacheLocal: false,
-    });
+    const calls = typeLeg(filter.TypeKey, 'call');
+    const meetings = typeLeg(filter.TypeKey, 'meeting');
+    const legs: Array<{ name: string; extra: string }> = [{ name: 'total count', extra: '' }];
+    if (calls.Kind === 'query') legs.push({ name: 'call count', extra: calls.Clause });
+    if (meetings.Kind === 'query') legs.push({ name: 'meeting count', extra: meetings.Clause });
+    legs.push({ name: 'scheduled count', extra: `Status = 'Scheduled'` });
     const results = await RunView.FromMetadataProvider(provider).RunViews(
-        [count(''), count(ActivityTypeClause('call')), count(ActivityTypeClause('meeting')), count(`Status = 'Scheduled'`)],
+        legs.map((leg): RunViewParams => ({
+            EntityName: COMMON_ENTITIES.Activity,
+            ExtraFilter: leg.extra ? `${base} AND ${leg.extra}` : base,
+            ResultType: 'count_only',
+            CacheLocal: false,
+        })),
         provider.CurrentUser,
     );
-    assertFeedResults(results, ['total count', 'call count', 'meeting count', 'scheduled count']);
-    const [total, calls, meetings, scheduled] = results.map((r) => r.TotalRowCount ?? 0);
-    return { Total: total, Calls: calls, Meetings: meetings, Scheduled: scheduled };
+    assertFeedResults(results, legs.map((leg) => leg.name));
+    const counted = new Map(legs.map((leg, i) => [leg.name, results[i].TotalRowCount ?? 0]));
+    const total = counted.get('total count') ?? 0;
+    const resolve = (leg: TypeLeg, name: string): number => (leg.Kind === 'none' ? 0 : leg.Kind === 'all' ? total : counted.get(name) ?? 0);
+    return { Total: total, Calls: resolve(calls, 'call count'), Meetings: resolve(meetings, 'meeting count'), Scheduled: counted.get('scheduled count') ?? 0 };
+}
+
+/** How a call or meeting count relates to the chosen chip: none of it, all of it, or a query. */
+type TypeLeg = { Kind: 'none' } | { Kind: 'all' } | { Kind: 'query'; Clause: string };
+
+function typeLeg(chosen: ActivityFeedTypeKey, leg: 'call' | 'meeting'): TypeLeg {
+    const legIDs = activityTypeIDs(leg);
+    const chosenIDs = chosen === 'all' ? null : new Set(activityTypeIDs(chosen));
+    const ids = chosenIDs ? legIDs.filter((id) => chosenIDs.has(id)) : legIDs;
+    if (ids.length === 0) return { Kind: 'none' };
+    if (chosenIDs && ids.length === chosenIDs.size) return { Kind: 'all' };
+    return { Kind: 'query', Clause: typeIDClause(ids) };
 }
 
 function assertFeedResults(results: ReadonlyArray<{ Success: boolean; ErrorMessage?: string }>, names: readonly string[]): void {
@@ -176,17 +201,27 @@ export function BuildActivityFeedFilter(query: Pick<ActivityFeedQuery, 'TypeKey'
  * from before (a type named "Phone call" counts as a call) without a query per chip.
  */
 export function ActivityTypeClause(key: Exclude<ActivityFeedTypeKey, 'all'>): string | null {
-    const ids = CommonEngine.Instance.ActivityTypes
+    const ids = activityTypeIDs(key);
+    return ids.length ? typeIDClause(ids) : null;
+}
+
+/** The normalized IDs of the Activity Types whose name or code contains `key`. */
+function activityTypeIDs(key: Exclude<ActivityFeedTypeKey, 'all'>): string[] {
+    return CommonEngine.Instance.ActivityTypes
         .filter((t) => `${t.Name ?? ''} ${t.Code ?? ''}`.toLowerCase().includes(key))
-        .map((t) => `'${EscapeFilterValue(t.ID)}'`);
-    return ids.length ? `ActivityTypeID IN (${ids.join(', ')})` : null;
+        .map((t) => NormalizeUUID(t.ID));
+}
+
+function typeIDClause(ids: readonly string[]): string {
+    return `ActivityTypeID IN (${ids.map((id) => `'${EscapeFilterValue(id)}'`).join(', ')})`;
 }
 
 function windowClauses(window: PeriodWindow): string[] {
     const parts: string[] = [];
     if (window.Start) parts.push(`StartedAt >= '${EscapeFilterValue(window.Start)}'`);
-    // End is an inclusive day, so the bound is the start of the next day.
-    if (window.End) parts.push(`StartedAt < DATEADD(day, 1, CAST('${EscapeFilterValue(window.End)}' AS date))`);
+    // End is an inclusive day, so the bound is the start of the next day: a plain date literal,
+    // which every database reads the same way.
+    if (window.End) parts.push(`StartedAt < '${EscapeFilterValue(AddDays(window.End, 1))}'`);
     return parts;
 }
 
@@ -223,40 +258,59 @@ export async function FindLinkedActivityIDs(raw: string, cap: number, provider: 
         return { IDs: [], Capped: false };
     }
     const rv = RunView.FromMetadataProvider(provider);
-    const parties = await rv.RunViews<{ ID?: string; ActivityID?: string }>(partyLookupBatch(term, isEmail, cap), provider.CurrentUser);
+    const parties = await rv.RunViews<PartyRow>(partyLookupBatch(term, isEmail, cap), provider.CurrentUser);
     assertFeedResults(parties, ['people lookup', 'organization lookup', 'email identity lookup']);
     const [people, orgs, identities] = parties.map((r) => r.Results ?? []);
-    const ids = new Set(identities.map((r) => r.ActivityID).filter((id): id is string => !!id).map((id) => NormalizeUUID(id)));
-    let linkRows = 0;
-    const recordFilter = linkedRecordFilter(provider, people.map((p) => p.ID), orgs.map((o) => o.ID));
+    let links: PartyRow[] = [];
+    const recordFilter = linkedRecordFilter(provider, people.slice(0, cap).map((p) => p.ID), orgs.slice(0, cap).map((o) => o.ID));
     if (recordFilter) {
-        const links = await rv.RunView<{ ActivityID: string }>({
-            EntityName: COMMON_ENTITIES.ActivityLink, Fields: ['ActivityID'], ExtraFilter: recordFilter,
-            // One over the cap tells "exactly cap" from "more than cap".
+        const read = await rv.RunView<PartyRow>({
+            EntityName: COMMON_ENTITIES.ActivityLink, Fields: [...LINK_ROW_FIELDS], ExtraFilter: recordFilter,
             OrderBy: '__mj_CreatedAt DESC', MaxRows: cap + 1, SkipTotalRowCount: true, ResultType: 'simple', CacheLocal: false,
         }, provider.CurrentUser);
-        assertFeedResults([links], ['linked record lookup']);
-        linkRows = (links.Results ?? []).length;
-        for (const l of links.Results ?? []) ids.add(NormalizeUUID(l.ActivityID));
+        assertFeedResults([read], ['linked record lookup']);
+        links = read.Results ?? [];
     }
-    const all = [...ids];
-    // Judged on rows read, not distinct IDs: one activity linked twice (To and Cc) must not hide a cut list.
-    // A full party lookup may also have dropped people or organizations past the cap.
-    const lookupFull = [people, orgs, identities].some((rows) => rows.length >= cap);
-    return { IDs: all.slice(0, cap), Capped: all.length > cap || linkRows > cap || lookupFull };
+    const ids = NewestActivityIDs([...identities, ...links]);
+    // Every read asks for one row past the cap, so a full read means rows were left out. Judged on
+    // rows read, not distinct IDs: one activity linked twice (To and Cc) must not hide a cut list.
+    const cut = [people, orgs, identities, links].some((rows) => rows.length > cap);
+    return { IDs: ids.slice(0, cap), Capped: cut || ids.length > cap };
+}
+
+/** A row of the party lookups: a person or organization (`ID`) or a link (`ActivityID`). */
+interface PartyRow { ID?: string; ActivityID?: string; __mj_CreatedAt?: string | Date }
+
+const LINK_ROW_FIELDS = ['ActivityID', '__mj_CreatedAt'] as const;
+
+/**
+ * The distinct activity IDs of link rows, newest link first. Unresolved-address links and record
+ * links come from two reads; merged by creation time, the cap keeps the newest of both, so "the
+ * most recently linked" stays true whichever kind of link is newer.
+ */
+export function NewestActivityIDs(rows: readonly PartyRow[]): string[] {
+    // A simple-result date arrives as a Date or an ISO string; compare instants, missing ones last.
+    const time = (row: PartyRow): number => (row.__mj_CreatedAt ? new Date(row.__mj_CreatedAt).getTime() || 0 : 0);
+    const sorted = [...rows].sort((a, b) => time(b) - time(a));
+    const ids = new Set<string>();
+    for (const row of sorted) {
+        if (row.ActivityID) ids.add(NormalizeUUID(row.ActivityID));
+    }
+    return [...ids];
 }
 
 function partyLookupBatch(term: string, isEmail: boolean, cap: number): RunViewParams[] {
     const value = EscapeFilterValue(term);
     const domain = isEmail ? term.slice(term.indexOf('@') + 1) : term;
-    // SkipTotalRowCount: a full page would otherwise make MJ count every match, which nothing reads.
-    const simple = { ResultType: 'simple' as const, CacheLocal: false, MaxRows: cap, SkipTotalRowCount: true };
+    // One past the cap tells "exactly cap" from "more". SkipTotalRowCount: a full page would
+    // otherwise make MJ count every match, which nothing reads.
+    const simple = { ResultType: 'simple' as const, CacheLocal: false, MaxRows: cap + 1, SkipTotalRowCount: true };
     return [
         { ...simple, EntityName: COMMON_ENTITIES.Person, Fields: ['ID'], ExtraFilter: isEmail ? `Email = '${value}'` : `EmailDomain = '${value}'` },
         // An address names one person, not their whole organization.
         { ...simple, EntityName: COMMON_ENTITIES.Organization, Fields: ['ID'], ExtraFilter: isEmail ? '1 = 0' : `WebsiteDomain = '${EscapeFilterValue(domain)}'` },
         {
-            ...simple, EntityName: COMMON_ENTITIES.ActivityLink, Fields: ['ActivityID'], OrderBy: '__mj_CreatedAt DESC',
+            ...simple, EntityName: COMMON_ENTITIES.ActivityLink, Fields: [...LINK_ROW_FIELDS], OrderBy: '__mj_CreatedAt DESC',
             ExtraFilter: isEmail
                 ? `IdentityKind = 'Email' AND IdentityValue = '${value}'`
                 : `IdentityKind = 'Email' AND IdentityValue LIKE N'%@${EscapeLikeValue(domain)}'`,
