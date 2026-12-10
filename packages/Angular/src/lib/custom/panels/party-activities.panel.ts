@@ -63,9 +63,12 @@ const PAGE_SIZE = 25;
                 <span class="mjc-pa__muted">
                     Showing {{ Rows.length | number }} of {{ Total | number }}@if (Capped) {, from the {{ Cap | number }} most recently linked}
                 </span>
+                @if (LoadMoreError) {
+                    <span class="mjc-pa__more-error" role="alert">Couldn't load more: {{ LoadMoreError }}</span>
+                }
                 @if (Rows.length < Total) {
                     <button type="button" class="mjc-pa__btn" [disabled]="IsLoadingMore" (click)="LoadMore()">
-                        {{ IsLoadingMore ? 'Loading…' : 'Load more' }}
+                        {{ IsLoadingMore ? 'Loading…' : (LoadMoreError ? 'Try again' : 'Load more') }}
                     </button>
                 }
             </div>
@@ -101,6 +104,7 @@ const PAGE_SIZE = 25;
             color: var(--mj-text-secondary);
         }
         .mjc-pa__meta, .mjc-pa__date, .mjc-pa__muted { color: var(--mj-text-muted); font-size: 12px; white-space: nowrap; }
+        .mjc-pa__more-error { color: var(--mj-status-error-text); font-size: 12px; }
         .mjc-pa__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 10px; }
         .mjc-pa__error { display: flex; align-items: center; gap: 12px; color: var(--mj-status-error-text); font-size: 13px; }
         .mjc-pa__btn {
@@ -131,6 +135,8 @@ export class PartyActivitiesComponent implements OnChanges {
     public Capped = false;
     public IsLoading = false;
     public IsLoadingMore = false;
+    /** A failed Load more keeps the rows already shown; only the next page is reported as failed. */
+    public LoadMoreError: string | null = null;
     public LoadError: string | null = null;
     private ids: string[] = [];
     private loadSequence = 0;
@@ -148,6 +154,7 @@ export class PartyActivitiesComponent implements OnChanges {
         this.Rows = [];
         this.Total = 0;
         this.LoadError = null;
+        this.LoadMoreError = null;
         if (!this.EntityName || !this.RecordID || !IsValidUUID(this.RecordID)) {
             this.cdr?.markForCheck();
             return;
@@ -180,6 +187,7 @@ export class PartyActivitiesComponent implements OnChanges {
         if (this.IsLoadingMore) return;
         const sequence = this.loadSequence;
         this.IsLoadingMore = true;
+        this.LoadMoreError = null;
         this.cdr?.markForCheck();
         try {
             const page = await LoadPartyActivityPage(this.ids, this.Rows.length, PAGE_SIZE, this.provider);
@@ -187,7 +195,7 @@ export class PartyActivitiesComponent implements OnChanges {
             this.Rows = [...this.Rows, ...page.Rows];
         } catch (err) {
             if (sequence !== this.loadSequence) return;
-            this.LoadError = err instanceof Error ? err.message : String(err);
+            this.LoadMoreError = err instanceof Error ? err.message : String(err);
             LogError(`PartyActivities.LoadMore: failed for ${this.EntityName} '${this.RecordID}'`, undefined, err);
         } finally {
             this.IsLoadingMore = false;

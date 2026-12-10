@@ -227,17 +227,23 @@ export async function FindLinkedActivityIDs(raw: string, cap: number, provider: 
     assertFeedResults(parties, ['people lookup', 'organization lookup', 'email identity lookup']);
     const [people, orgs, identities] = parties.map((r) => r.Results ?? []);
     const ids = new Set(identities.map((r) => r.ActivityID).filter((id): id is string => !!id).map((id) => NormalizeUUID(id)));
+    let linkRows = 0;
     const recordFilter = linkedRecordFilter(provider, people.map((p) => p.ID), orgs.map((o) => o.ID));
     if (recordFilter) {
         const links = await rv.RunView<{ ActivityID: string }>({
             EntityName: COMMON_ENTITIES.ActivityLink, Fields: ['ActivityID'], ExtraFilter: recordFilter,
-            OrderBy: '__mj_CreatedAt DESC', MaxRows: cap, SkipTotalRowCount: true, ResultType: 'simple', CacheLocal: false,
+            // One over the cap tells "exactly cap" from "more than cap".
+            OrderBy: '__mj_CreatedAt DESC', MaxRows: cap + 1, SkipTotalRowCount: true, ResultType: 'simple', CacheLocal: false,
         }, provider.CurrentUser);
         assertFeedResults([links], ['linked record lookup']);
+        linkRows = (links.Results ?? []).length;
         for (const l of links.Results ?? []) ids.add(NormalizeUUID(l.ActivityID));
     }
     const all = [...ids];
-    return { IDs: all.slice(0, cap), Capped: all.length >= cap };
+    // Judged on rows read, not distinct IDs: one activity linked twice (To and Cc) must not hide a cut list.
+    // A full party lookup may also have dropped people or organizations past the cap.
+    const lookupFull = [people, orgs, identities].some((rows) => rows.length >= cap);
+    return { IDs: all.slice(0, cap), Capped: all.length > cap || linkRows > cap || lookupFull };
 }
 
 function partyLookupBatch(term: string, isEmail: boolean, cap: number): RunViewParams[] {

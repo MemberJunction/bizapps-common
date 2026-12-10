@@ -267,9 +267,12 @@ export interface ActivityKPIs {
                                 <span>of {{ KPIs.Total | number }}{{ LinkedMatchesCapped ? '+' : '' }}</span>
                             }
                         </span>
+                        @if (LoadMoreError) {
+                            <span class="mja-more__error" role="alert">Couldn't load more: {{ LoadMoreError }}</span>
+                        }
                         @if (HasMore) {
                             <button mjButton variant="outline" size="sm" type="button" [disabled]="IsLoadingMore" (click)="LoadMoreActivities()">
-                                {{ IsLoadingMore ? 'Loading…' : 'Load more' }}
+                                {{ IsLoadingMore ? 'Loading…' : (LoadMoreError ? 'Try again' : 'Load more') }}
                             </button>
                         }
                     </div>
@@ -474,6 +477,7 @@ export interface ActivityKPIs {
         }
 
         .mja-more__count, .mja-muted { color: var(--mj-text-muted); font-size: 12px; }
+        .mja-more__error { color: var(--mj-status-error-text); font-size: 12px; }
         .mja-counts-error { margin: 0; display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--mj-status-error-text); }
 
         .mja-empty--error i { color: var(--mj-status-error-text); }
@@ -963,6 +967,10 @@ export class CommonActivitiesPageComponent implements OnInit {
     /** Set when the KPI counts fail; the timeline still shows. */
     public CountsError: string | null = null;
     public IsLoadingMore = false;
+    /** A failed Load more keeps the rows already shown; only the next page is reported as failed. */
+    public LoadMoreError: string | null = null;
+    /** Only the newest hydration may write: an older one resolving late would mark newer rows' docs unavailable. */
+    private hydrationSequence = 0;
     /** True while the last page came back full. */
     private mayHaveMore = false;
     /** The filter the loaded rows came from; Load more pages through the same one. */
@@ -1035,6 +1043,7 @@ export class CommonActivitiesPageComponent implements OnInit {
         const sequence = ++this.loadSequence;
         this.IsLoading = true;
         this.LoadError = null;
+        this.LoadMoreError = null;
         this.CountsError = null;
         this.KPIs = null;
         this.ArtifactsHydrated = false;
@@ -1070,6 +1079,7 @@ export class CommonActivitiesPageComponent implements OnInit {
         if (this.IsLoadingMore || this.IsLoading || !this.HasMore || !filter) return;
         const sequence = this.loadSequence;
         this.IsLoadingMore = true;
+        this.LoadMoreError = null;
         this.cdr?.markForCheck();
         try {
             const page = await LoadActivityFeedPage(filter, this.Activities.length, this.pageSize, this.activeProvider);
@@ -1079,8 +1089,8 @@ export class CommonActivitiesPageComponent implements OnInit {
             await this.HydrateLinkedArtifacts(this.Activities);
         } catch (err) {
             if (sequence !== this.loadSequence) return;
-            this.LoadError = err instanceof Error ? err.message : String(err);
-            LogError('CommonActivitiesPage.LoadMoreActivities failed', undefined, err);
+            this.LoadMoreError = err instanceof Error ? err.message : String(err);
+            LogError(`CommonActivitiesPage.LoadMoreActivities failed at row ${this.Activities.length}`, undefined, err);
         } finally {
             this.IsLoadingMore = false;
             this.cdr?.markForCheck();
@@ -1132,10 +1142,13 @@ export class CommonActivitiesPageComponent implements OnInit {
      * Short-circuits completely with zero `RunView` calls when zero visible rows have a non-null `ArtifactID`.
      */
     public async HydrateLinkedArtifacts(rows: ReadonlyArray<ActivityDashboardRow>): Promise<void> {
-        this.HydratedArtifacts = await LoadActivityArtifactsByIDs(
+        const sequence = ++this.hydrationSequence;
+        const artifacts = await LoadActivityArtifactsByIDs(
             rows.map((r) => r.ArtifactID),
             this.activeProvider,
         );
+        if (sequence !== this.hydrationSequence) return;
+        this.HydratedArtifacts = artifacts;
         this.ArtifactsHydrated = true;
         this.cdr?.markForCheck();
     }

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 import { RunView, type IMetadataProvider } from '@memberjunction/core';
+import { NormalizeUUID } from '@memberjunction/global';
 import { NotWithdrawnActivityFilter } from '@mj-biz-apps/common-entities';
 import { COMMON_ENTITIES } from './entity-names';
 import { EscapeFilterValue } from './directory-stats';
@@ -50,9 +51,11 @@ export async function LoadPartyActivityIDs(entityName: string, recordID: string,
     if (!result.Success) {
         throw new Error(`Could not load the activities linked to this record: ${result.ErrorMessage ?? 'unknown error'}`);
     }
-    // A participant can hold two roles on one activity (To and Cc); list the activity once.
-    const ids = [...new Set((result.Results ?? []).map((r) => r.ActivityID.toUpperCase()))];
-    return { IDs: ids.slice(0, cap), Capped: ids.length > cap };
+    // A participant can hold two roles on one activity (To and Cc); list the activity once. The cap
+    // is judged on the link rows read, not on the distinct IDs: duplicates must not hide a cut list.
+    const links = result.Results ?? [];
+    const ids = [...new Set(links.map((r) => NormalizeUUID(r.ActivityID)))];
+    return { IDs: ids.slice(0, cap), Capped: links.length > cap };
 }
 
 /**

@@ -169,8 +169,24 @@ describe('FindLinkedActivityIDs', () => {
         expect(singles[0].ExtraFilter).toContain(`(EntityID = '${ORG_ENTITY_ID}' AND RecordID IN ('O-1'))`);
     });
 
+    it('reads one link past the cap, and exactly cap matches are not capped', async () => {
+        const { singles } = mockViews(() => [result([{ ID: 'P-1' }]), result([]), result([])], () => result([{ ActivityID: 'A-1' }, { ActivityID: 'A-2' }]));
+        expect(await FindLinkedActivityIDs('contoso.example', 2, provider())).toEqual({ IDs: ['a-1', 'a-2'], Capped: false });
+        expect(singles[0].MaxRows).toBe(3);
+    });
+
     it('says when the cap bound', async () => {
-        mockViews(() => [result([{ ID: 'P-1' }]), result([]), result([])], () => result([{ ActivityID: 'A-1' }, { ActivityID: 'A-2' }]));
+        mockViews(() => [result([{ ID: 'P-1' }]), result([]), result([])], () => result([{ ActivityID: 'A-1' }, { ActivityID: 'A-2' }, { ActivityID: 'A-3' }]));
         expect(await FindLinkedActivityIDs('contoso.example', 2, provider())).toEqual({ IDs: ['a-1', 'a-2'], Capped: true });
+    });
+
+    it('stays capped when duplicate links (To and Cc) shrink a cut list below the cap', async () => {
+        mockViews(() => [result([{ ID: 'P-1' }]), result([]), result([])], () => result([{ ActivityID: 'A-1' }, { ActivityID: 'a-1' }, { ActivityID: 'A-2' }]));
+        expect(await FindLinkedActivityIDs('contoso.example', 2, provider())).toEqual({ IDs: ['a-1', 'a-2'], Capped: true });
+    });
+
+    it('is capped when a party lookup came back full', async () => {
+        mockViews(() => [result([{ ID: 'P-1' }, { ID: 'P-2' }]), result([]), result([])], () => result([{ ActivityID: 'A-1' }]));
+        expect((await FindLinkedActivityIDs('contoso.example', 2, provider())).Capped).toBe(true);
     });
 });

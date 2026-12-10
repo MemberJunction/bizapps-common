@@ -879,3 +879,62 @@ describe('Common.Activity Hybrid MJ Doc UI & Fast-Path Capture', () => {
         });
     });
 });
+
+describe('CommonActivitiesPage: late results and a failed Load more (#542 review)', () => {
+    function feedRow(id: string, artifactID: string | null): ActivityDashboardRow {
+        return {
+            ID: id, Title: 'Row ' + id.slice(-1), Description: null, StartedAt: '2026-11-26T15:00:00Z', EndedAt: null,
+            Direction: 'Internal', Status: 'Logged', Outcome: null, Location: null, Visibility: 'Internal',
+            ActivitySyncConnectionID: null, ActivityTypeID: ACTIVITY_TYPE_NOTE_ID, ActivityType: 'Note', Source: 'Manual',
+            SourceSystem: null, LoggedByUser: 'Alex Rivera', ArtifactID: artifactID, Artifact: null, __mj_CreatedAt: '2026-11-26T15:00:00Z',
+        };
+    }
+
+    beforeEach(() => {
+        vi.restoreAllMocks();
+        vi.spyOn(UserInfoEngine.Instance, 'GetSetting').mockReturnValue(undefined);
+        vi.spyOn(UserInfoEngine.Instance, 'SetSettingDebounced').mockImplementation(() => undefined);
+    });
+
+    it('ignores an older doc hydration that resolves after a newer one', async () => {
+        const harness = createProviderHarness();
+        const pending: Array<(r: RunViewResult<FeedOrArtifact>[]) => void> = [];
+        vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue({
+            RunViews: vi.fn(() => new Promise<RunViewResult<FeedOrArtifact>[]>((resolve) => pending.push(resolve))),
+        } as Partial<RunView> as RunView);
+        const page = new CommonActivitiesPageComponent(undefined, null, undefined);
+        page.Provider = harness.provider;
+
+        const older = page.HydrateLinkedArtifacts([feedRow('A0000000-0000-4000-8000-000000000001', ARTIFACT_ID_1)]);
+        const newer = page.HydrateLinkedArtifacts([feedRow('A0000000-0000-4000-8000-000000000002', ARTIFACT_ID_2)]);
+        await vi.waitFor(() => expect(pending).toHaveLength(2));
+        pending[1]([viewResult<FeedOrArtifact>([{ ID: ARTIFACT_ID_2, Name: 'Newer doc', Type: 'Markdown Document' }])]);
+        await newer;
+        pending[0]([viewResult<FeedOrArtifact>([{ ID: ARTIFACT_ID_1, Name: 'Older doc', Type: 'Markdown Document' }])]);
+        await older;
+
+        expect(page.HydratedArtifacts.get(NormalizeUUID(ARTIFACT_ID_2))?.Name).toBe('Newer doc');
+        expect(page.HydratedArtifacts.has(NormalizeUUID(ARTIFACT_ID_1))).toBe(false);
+    });
+
+    it('keeps the loaded rows when Load more fails, and reports only the next page', async () => {
+        const rows = [feedRow('A0000000-0000-4000-8000-000000000001', null), feedRow('A0000000-0000-4000-8000-000000000002', null)];
+        let pageReads = 0;
+        const harness = createProviderHarness({
+            runViewHandler: (): RunViewResult<FeedOrArtifact> => (++pageReads === 1
+                ? viewResult<FeedOrArtifact>(rows)
+                : { ...viewResult<FeedOrArtifact>([]), Success: false, ErrorMessage: 'timeout' }),
+            runViewsHandler: (paramsList: RunViewParams[]) => paramsList.map(() => viewResult<FeedOrArtifact>([], 10)),
+        });
+        const page = new CommonActivitiesPageComponent(undefined, null, undefined);
+        page.Provider = harness.provider;
+        await page.LoadActivities();
+        expect(page.HasMore).toBe(true);
+
+        await page.LoadMoreActivities();
+
+        expect(page.Activities).toHaveLength(2);
+        expect(page.LoadError).toBeNull();
+        expect(page.LoadMoreError).toContain('timeout');
+    });
+});
