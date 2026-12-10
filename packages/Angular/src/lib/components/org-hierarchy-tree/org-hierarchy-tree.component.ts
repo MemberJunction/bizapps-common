@@ -1,11 +1,11 @@
 import { Component, Input, Output, EventEmitter, inject, ChangeDetectorRef, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { CompositeKey, LogError, Metadata, RunView } from '@memberjunction/core';
+import { CompositeKey, LogError, Metadata, RunView, type IMetadataProvider, type RunViewParams } from '@memberjunction/core';
 import { BaseFormsModule, FormNavigationEvent, RecordNavigationEvent } from '@memberjunction/ng-base-forms';
 import { UserInfoEngine } from '@memberjunction/core-entities';
 import { HierarchyTreeComponent, HierarchyTreeConfig } from '@memberjunction/ng-hierarchy-tree';
 import { SharedGenericModule } from '@memberjunction/ng-shared-generic';
-import { CommonEngine, type CommonOrganizationSummary } from '@mj-biz-apps/common-entities';
+import { type CommonOrganizationSummary } from '@mj-biz-apps/common-entities';
 import { EscapeFilterValue } from '../../data/directory-stats';
 
 /**
@@ -24,10 +24,44 @@ export interface OrgTreeNode {
     Children: OrgTreeNode[];
 }
 
-/** Most direct subsidiaries one view shows; past it the view says so. */
+// ResourceGuard: most direct subsidiaries one view shows; past it the view says so.
 export const ORG_HIERARCHY_CHILD_CAP = 200;
 
 export type OrgHierarchyRow = Pick<CommonOrganizationSummary, 'ID' | 'Name' | 'OrganizationType' | 'ParentID'>;
+
+const ORGANIZATIONS = 'MJ_BizApps_Common: Organizations';
+const ORG_FIELDS: ReadonlyArray<keyof OrgHierarchyRow> = ['ID', 'Name', 'OrganizationType', 'ParentID'];
+
+function orgQuery(filter: string, extra: Partial<RunViewParams> = {}): RunViewParams {
+    return { EntityName: ORGANIZATIONS, ExtraFilter: filter, Fields: [...ORG_FIELDS], ResultType: 'simple', CacheLocal: false, ...extra };
+}
+
+/**
+ * The organization, its direct subsidiaries (one past the cap) and its parent. Throws on any failed
+ * read, so the view says "couldn't load" instead of "no parent". A parent the user cannot read
+ * (RLS) comes back empty and counts as no parent.
+ */
+export async function ReadOrgHierarchy(orgID: string, provider: IMetadataProvider): Promise<{ current: OrgHierarchyRow; children: OrgHierarchyRow[]; parent: OrgHierarchyRow | null }> {
+    if (!orgID) throw new Error('ReadOrgHierarchy: an organization ID is required');
+    const rv = RunView.FromMetadataProvider(provider);
+    const id = EscapeFilterValue(orgID);
+    const [currentResult, childrenResult] = await rv.RunViews<OrgHierarchyRow>([
+        orgQuery(`ID='${id}'`, { MaxRows: 1 }),
+        orgQuery(`ParentID='${id}'`, { OrderBy: 'Name ASC', MaxRows: ORG_HIERARCHY_CHILD_CAP + 1, SkipTotalRowCount: true }),
+    ], provider.CurrentUser);
+    if (!currentResult?.Success) throw new Error(`the organization could not be read: ${currentResult?.ErrorMessage ?? 'no result'}`);
+    if (!childrenResult?.Success) throw new Error(`its subsidiaries could not be read: ${childrenResult?.ErrorMessage ?? 'no result'}`);
+    const current = currentResult.Results[0];
+    if (!current) throw new Error('the organization was not found, or you cannot read it');
+    // The parent's ID is known only now, so it is a second read; not a subquery over the RLS view.
+    let parent: OrgHierarchyRow | null = null;
+    if (current.ParentID) {
+        const parentResult = await rv.RunView<OrgHierarchyRow>(orgQuery(`ID='${EscapeFilterValue(current.ParentID)}'`, { MaxRows: 1 }), provider.CurrentUser);
+        if (!parentResult.Success) throw new Error(`its parent organization could not be read: ${parentResult.ErrorMessage ?? 'no result'}`);
+        parent = parentResult.Results[0] ?? null;
+    }
+    return { current, children: childrenResult.Results, parent };
+}
 
 /**
  * The org chart's rows: the parent (as the root), the organization and up to `cap` subsidiaries.
@@ -87,6 +121,12 @@ export class OrgHierarchyTreeComponent implements OnInit {
         }
     }
     get OrganizationID(): string { return this._organizationID; }
+
+    private _provider: IMetadataProvider | undefined;
+    /** The form's provider; ambient `Metadata.Provider` when the host passes none. Bind it before `OrganizationID`, whose setter starts the load. */
+    @Input()
+    set Provider(value: IMetadataProvider | undefined) { this._provider = value; }
+    get Provider(): IMetadataProvider | undefined { return this._provider; }
 
     @Output() Navigate = new EventEmitter<FormNavigationEvent>();
 
@@ -164,7 +204,7 @@ export class OrgHierarchyTreeComponent implements OnInit {
         this.cdr.detectChanges();
 
         try {
-            const { current, children, parent } = await this.readHierarchy(this._organizationID);
+            const { current, children, parent } = await ReadOrgHierarchy(this._organizationID, this.Provider ?? Metadata.Provider);
             if (sequence !== this.loadSequence) return;
             this.CurrentNode = this.buildTreeNode(current, true);
             this.TreeRoot = this.CurrentNode;
@@ -183,28 +223,6 @@ export class OrgHierarchyTreeComponent implements OnInit {
                 this.cdr.detectChanges();
             }
         }
-    }
-
-    /** The organization, its direct subsidiaries (one past the cap) and its parent. Throws on any failure. */
-    private async readHierarchy(orgID: string): Promise<{ current: OrgHierarchyRow; children: OrgHierarchyRow[]; parent: OrgHierarchyRow | null }> {
-        const provider = Metadata.Provider;
-        const escapedOrgID = EscapeFilterValue(orgID);
-        const fields = ['ID', 'Name', 'OrganizationType', 'ParentID'];
-        const [currentResult, childrenResult] = await RunView.FromMetadataProvider(provider).RunViews<OrgHierarchyRow>([
-            { EntityName: 'MJ_BizApps_Common: Organizations', ExtraFilter: `ID='${escapedOrgID}'`, Fields: fields, MaxRows: 1, ResultType: 'simple' },
-            {
-                EntityName: 'MJ_BizApps_Common: Organizations', ExtraFilter: `ParentID='${escapedOrgID}'`, Fields: fields,
-                OrderBy: 'Name ASC', MaxRows: ORG_HIERARCHY_CHILD_CAP + 1, SkipTotalRowCount: true, ResultType: 'simple'
-            }
-        ], provider.CurrentUser);
-        if (!currentResult?.Success) throw new Error(`the organization could not be read: ${currentResult?.ErrorMessage ?? 'no result'}`);
-        if (!childrenResult?.Success) throw new Error(`its subsidiaries could not be read: ${childrenResult?.ErrorMessage ?? 'no result'}`);
-        const current = currentResult.Results[0];
-        if (!current) throw new Error('the organization was not found, or you cannot read it');
-        const parent = current.ParentID
-            ? await CommonEngine.Instance.GetOrganizationByID(current.ParentID, { provider, contextUser: provider.CurrentUser })
-            : null;
-        return { current, children: childrenResult.Results, parent: parent ?? null };
     }
 
     private buildTreeNode(

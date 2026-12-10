@@ -3,8 +3,9 @@
  * `SELECT TOP 1000 * FROM vwOrganizations ORDER BY Name` and drew unrelated organizations.
  */
 import '@angular/compiler';
-import { describe, expect, it } from 'vitest';
-import { BuildOrgChartRows, type OrgHierarchyRow } from '../org-hierarchy-tree.component';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RunView, type IMetadataProvider, type RunViewParams, type RunViewResult, type UserInfo } from '@memberjunction/core';
+import { BuildOrgChartRows, ReadOrgHierarchy, type OrgHierarchyRow } from '../org-hierarchy-tree.component';
 
 const org = (ID: string, ParentID: string | null): OrgHierarchyRow => ({ ID, Name: ID, OrganizationType: 'Corporation', ParentID });
 
@@ -26,5 +27,50 @@ describe('BuildOrgChartRows', () => {
         expect(chart.Children.map((c) => c.ID)).toEqual(['A', 'B']);
         expect(chart.Rows).toHaveLength(3);
         expect(chart.Capped).toBe(true);
+    });
+});
+
+describe('ReadOrgHierarchy', () => {
+    const prov = { CurrentUser: { ID: 'u' } as UserInfo } as IMetadataProvider;
+    const ok = <T,>(rows: T[]): RunViewResult<T> => ({ Success: true, Results: rows, UserView: null, RowCount: rows.length, TotalRowCount: rows.length, ExecutionTime: 1, ErrorMessage: '' });
+    const failed = <T,>(): RunViewResult<T> => ({ ...ok<T>([]), Success: false, ErrorMessage: 'boom' });
+
+    function fake(parent: RunViewResult<OrgHierarchyRow>, seen: RunViewParams[] = []): void {
+        vi.spyOn(RunView, 'FromMetadataProvider').mockImplementation((p) => {
+            expect(p).toBe(prov);
+            return {
+                RunViews: vi.fn(async (batch: RunViewParams[]) => {
+                    seen.push(...batch);
+                    return [ok([org('ME', 'UP')]), ok([org('KID', 'ME')])];
+                }),
+                RunView: vi.fn(async (params: RunViewParams) => {
+                    seen.push(params);
+                    return parent;
+                }),
+            } as Partial<RunView> as RunView;
+        });
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('fails when the parent read fails, instead of showing "no parent"', async () => {
+        fake(failed());
+        await expect(ReadOrgHierarchy('ME', prov)).rejects.toThrow('its parent organization could not be read: boom');
+    });
+
+    it('treats a parent the user cannot see as no parent', async () => {
+        fake(ok([]));
+        const h = await ReadOrgHierarchy('ME', prov);
+        expect(h.parent).toBeNull();
+        expect(h.children.map((c) => c.ID)).toEqual(['KID']);
+    });
+
+    it('reads through the given provider and never from the local cache', async () => {
+        const seen: RunViewParams[] = [];
+        fake(ok([org('UP', null)]), seen);
+        const h = await ReadOrgHierarchy('ME', prov);
+        expect(h.parent?.ID).toBe('UP');
+        expect(seen).toHaveLength(3);
+        for (const p of seen) expect(p.CacheLocal).toBe(false);
     });
 });
