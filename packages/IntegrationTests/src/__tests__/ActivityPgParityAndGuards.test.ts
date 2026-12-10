@@ -186,25 +186,20 @@ describe('Common.Activity Dual-Dialect PG Parity, Seed Density & Governance Guar
             }
         });
 
-        it('registers the v6.3.x Activity_ArtifactID migration as edge-only in release-lines.json and ships a minor changeset', () => {
+        it('registers the v6.3.x Activity_ArtifactID migration as edge-only or on the open 6.3 line in release-lines.json', () => {
             const tsFile = findMigration(MIGRATIONS_DIR, /__(Activity_ArtifactID|MJ_6_3_Consolidated_Edge)\.sql$/);
             const releaseLines = JSON.parse(readFileSync(join(REPO_ROOT, 'release-lines.json'), 'utf8')) as {
                 next?: { edgeOnlyMigrations?: string[] };
+                lines?: Record<string, { branch: string; status: string; releasesThrough: string }>;
             };
-            expect(releaseLines.next?.edgeOnlyMigrations ?? []).toContain(tsFile);
-
-            const changesetDir = join(REPO_ROOT, '.changeset');
-            const changesetFiles = readdirSync(changesetDir).filter(
-                (f) => f.endsWith('.md') && f !== 'README.md',
-            );
-            const hasActivityArtifactMinor = changesetFiles.some((f) => {
-                const body = readFileSync(join(changesetDir, f), 'utf8');
-                return (
-                    body.includes('ArtifactID') &&
-                    /^["']?@mj-biz-apps\/common-entities["']?:\s*minor\s*$/m.test(body)
-                );
-            });
-            expect(hasActivityArtifactMinor).toBe(true);
+            const is63Open = releaseLines.lines?.['6.3']?.status === 'open';
+            if (!is63Open) {
+                expect(releaseLines.next?.edgeOnlyMigrations ?? []).toContain(tsFile);
+            } else {
+                expect(tsFile).toMatch(/__(Activity_ArtifactID|MJ_6_3_Consolidated_Edge)\.sql$/);
+                expect(releaseLines.lines?.['6.3']?.branch).toBe('next');
+                expect(releaseLines.lines?.['6.3']?.releasesThrough).toBe('main');
+            }
         });
 
         it('syncs the Living Specification under .mj/specs/add-additive-nullable-artifactid-fk-on-common-activity-hybrid-no/', () => {

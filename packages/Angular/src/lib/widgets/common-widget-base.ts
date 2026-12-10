@@ -168,7 +168,7 @@ export abstract class BaseCommonWidgetComponent
 {
     @Input() public WidgetHostProps: CommonWidgetHostProps | null = null;
     @Input() public UserStateScope: string | null = null;
-    @Output() public UserSettingsChanged = new EventEmitter<CommonWidgetJsonObject>();
+    @Output() public UserSettingsChanged: EventEmitter<CommonWidgetJsonObject> = new EventEmitter<CommonWidgetJsonObject>();
 
     protected readonly navigationService = inject(NavigationService, { optional: true });
     protected isDestroyed = false;
