@@ -43,10 +43,22 @@ function findMigration(dir: string, pattern: RegExp): string {
 
 describe('Common.Activity Dual-Dialect PG Parity, Seed Density & Governance Guards', () => {
     describe('6-category SQL Server <-> PostgreSQL schema parity & split-bake v1 provenance', () => {
-        const tsFile = findMigration(MIGRATIONS_DIR, /__Activity_ArtifactID\.sql$/);
-        const pgFile = findMigration(MIGRATIONS_PG_DIR, /__Activity_ArtifactID\.pg\.sql$/);
-        const tsRaw = readFileSync(join(MIGRATIONS_DIR, tsFile), 'utf8');
-        const pgRaw = readFileSync(join(MIGRATIONS_PG_DIR, pgFile), 'utf8');
+        const tsFile = findMigration(MIGRATIONS_DIR, /__(Activity_ArtifactID|MJ_6_3_Consolidated_Edge)\.sql$/);
+        const pgFile = findMigration(MIGRATIONS_PG_DIR, /__(Activity_ArtifactID|MJ_6_3_Consolidated_Edge)\.pg\.sql$/);
+        const tsFull = readFileSync(join(MIGRATIONS_DIR, tsFile), 'utf8');
+        const tsRaw = tsFile.includes('MJ_6_3_Consolidated_Edge')
+            ? tsFull.slice(
+                  tsFull.indexOf('-- Section 2: Activity ArtifactID'),
+                  tsFull.indexOf('-- Section 3: RecordAccess Common Closures'),
+              )
+            : tsFull;
+        const pgFull = readFileSync(join(MIGRATIONS_PG_DIR, pgFile), 'utf8');
+        const pgRaw = pgFile.includes('MJ_6_3_Consolidated_Edge')
+            ? pgFull.slice(
+                  pgFull.indexOf('-- Section 2: Activity ArtifactID'),
+                  pgFull.indexOf('-- Section 3: RecordAccess Common Closures'),
+              )
+            : pgFull;
         const tsFlat = tsRaw.replace(/\s+/g, ' ');
         const pgFlat = pgRaw.replace(/\s+/g, ' ');
 
@@ -175,7 +187,7 @@ describe('Common.Activity Dual-Dialect PG Parity, Seed Density & Governance Guar
         });
 
         it('registers the v6.3.x Activity_ArtifactID migration as edge-only in release-lines.json and ships a minor changeset', () => {
-            const tsFile = findMigration(MIGRATIONS_DIR, /__Activity_ArtifactID\.sql$/);
+            const tsFile = findMigration(MIGRATIONS_DIR, /__(Activity_ArtifactID|MJ_6_3_Consolidated_Edge)\.sql$/);
             const releaseLines = JSON.parse(readFileSync(join(REPO_ROOT, 'release-lines.json'), 'utf8')) as {
                 next?: { edgeOnlyMigrations?: string[] };
             };

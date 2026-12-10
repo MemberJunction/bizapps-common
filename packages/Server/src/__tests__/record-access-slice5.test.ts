@@ -6,12 +6,12 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..', '..');
 const TSQL_MIGRATION = path.join(
     REPO_ROOT,
     'migrations',
-    'V202612080900__v6.3.x__RecordAccess_Common_Closures_Projections_And_RLS.sql',
+    'V202612170000__v7.0.x__MJ_6_3_Consolidated_Edge.sql',
 );
 const PG_MIGRATION = path.join(
     REPO_ROOT,
     'migrations-pg',
-    'V202612080900__v6.3.x__RecordAccess_Common_Closures_Projections_And_RLS.pg.sql',
+    'V202612170000__v7.0.x__MJ_6_3_Consolidated_Edge.pg.sql',
 );
 const HIERARCHY_META = path.join(REPO_ROOT, 'metadata', 'entities', '.entity-field-hierarchy-configurations.json');
 const POLICY_META = path.join(REPO_ROOT, 'metadata', 'entity-access-policies', '.entity-access-policies.json');
