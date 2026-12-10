@@ -1,5 +1,5 @@
 -- =============================================================================
--- PostgreSQL counterpart of V202612170000__v6.0.x__MJ_6_3_Consolidated_Edge.sql
+-- PostgreSQL counterpart of V202612170000__v7.0.x__MJ_6_3_Consolidated_Edge.sql
 -- Description: Consolidated MJ 6.3 edge-only migration for BizApps Common (v6.0.x).
 --
 -- Consolidated sources (verified 0-diff schema + __mj metadata parity on
