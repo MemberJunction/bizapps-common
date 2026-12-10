@@ -16,6 +16,7 @@ import {
 import type { PrimitiveTone } from '@memberjunction/ui-primitives-core/core';
 import type { mjBizAppsCommonActivityEntity } from '@mj-biz-apps/common-entities';
 import { DisplayEntityName, LoadActivityContext, type ActivityParticipant } from '../../data/activity-participants';
+import { MJButtonDirective } from '@memberjunction/ng-ui-components';
 
 /**
  * Activity Links & Participants Panel.
@@ -39,6 +40,7 @@ import { DisplayEntityName, LoadActivityContext, type ActivityParticipant } from
     selector: 'bizapps-activity-links-panel',
     standalone: true,
     imports: [
+        MJButtonDirective,
         CommonModule,
         BaseFormsModule,
         MJSurfaceComponent,
@@ -80,7 +82,7 @@ import { DisplayEntityName, LoadActivityContext, type ActivityParticipant } from
                             <mj-icon Name="alert-triangle" Size="sm" Tone="error" [Decorative]="true" />
                         </span>
                         <span mjRowContent class="mja-error" role="alert">Couldn't load participants. {{ LoadError }}</span>
-                        <button mjRowTrailing type="button" class="mja-retry" (click)="loadLinks()">Retry</button>
+                        <button mjRowTrailing mjButton variant="outline" size="sm" type="button" (click)="loadLinks()">Retry</button>
                     </mj-row>
                 } @else if (Links.length === 0) {
                     <mj-row Density="sm" Tone="neutral">
@@ -140,10 +142,6 @@ import { DisplayEntityName, LoadActivityContext, type ActivityParticipant } from
         :host { display: block; width: 100%; margin-bottom: var(--mj-space-4, 16px); }
 
         .mja-error { color: var(--mj-status-error-text); font-size: 13px; }
-        .mja-retry {
-            border: 1px solid var(--mj-border-default); background: var(--mj-bg-surface); color: var(--mj-text-primary);
-            border-radius: 6px; padding: 2px 10px; font-size: 12px; cursor: pointer;
-        }
 
         .mja-empty-sub,
         .mja-loading-strip {

@@ -8,6 +8,7 @@ import { UserInfoEngine } from '@memberjunction/core-entities';
 import { SharedGenericModule } from '@memberjunction/ng-shared-generic';
 import type { mjBizAppsCommonActivityEntity } from '@mj-biz-apps/common-entities';
 import { IsActivityInThread, LoadActivityThread, MAX_THREAD_NODES, ToThreadChartRows } from '../../data/activity-thread';
+import { MJButtonDirective } from '@memberjunction/ng-ui-components';
 
 const THREAD_DATE_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -37,7 +38,7 @@ function formatThreadDate(when: Date): string {
 @Component({
     selector: 'bizapps-activity-hierarchy-panel',
     standalone: true,
-    imports: [CommonModule, BaseFormsModule, HierarchyTreeComponent, SharedGenericModule],
+    imports: [CommonModule, BaseFormsModule, HierarchyTreeComponent, SharedGenericModule, MJButtonDirective],
     changeDetection: ChangeDetectionStrategy.OnPush,
     // Only an activity that is part of a thread gets the section. Most activities (every synced
     // mail without replies) have none, and an empty one-node tree there was noise (#542 item D).
@@ -56,7 +57,7 @@ function formatThreadDate(when: Date): string {
                 } @else if (LoadError) {
                     <div class="mja-thread-error" role="alert">
                         <span>Couldn't load this thread. {{ LoadError }}</span>
-                        <button type="button" class="mja-retry" (click)="LoadThread()">Retry</button>
+                        <button mjButton variant="outline" size="sm" type="button" (click)="LoadThread()">Retry</button>
                     </div>
                 } @else if (Nodes) {
                     @if (Truncated) {
@@ -78,10 +79,6 @@ function formatThreadDate(when: Date): string {
         mj-hierarchy-tree { display: block; height: 480px; }
         .mja-thread-error { display: flex; align-items: center; gap: 12px; color: var(--mj-status-error-text); font-size: 13px; }
         .mja-thread-note { margin: 0 0 8px; color: var(--mj-text-muted); font-size: 12px; }
-        .mja-retry {
-            border: 1px solid var(--mj-border-default); background: var(--mj-bg-surface); color: var(--mj-text-primary);
-            border-radius: 6px; padding: 2px 10px; font-size: 12px; cursor: pointer;
-        }
     `]
 })
 export class ActivityHierarchyPanel extends BaseFormPanel<mjBizAppsCommonActivityEntity> implements OnInit, OnChanges {

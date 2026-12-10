@@ -17,6 +17,7 @@ import { SharedGenericModule } from '@memberjunction/ng-shared-generic';
 import type { mjBizAppsCommonOrganizationEntity, mjBizAppsCommonPersonEntity } from '@mj-biz-apps/common-entities';
 import { COMMON_ENTITIES } from '../../data/entity-names';
 import { LoadPartyActivityIDs, LoadPartyActivityPage, type PartyActivityRow } from '../../data/party-activities';
+import { MJButtonDirective } from '@memberjunction/ng-ui-components';
 
 // ResourceGuard: most linked activities listed for one record; the newest links win. Bounds the `ID IN (...)` read.
 export const PARTY_ACTIVITY_LINK_CAP = 500;
@@ -31,7 +32,7 @@ const PAGE_SIZE = 25;
 @Component({
     selector: 'bizapps-party-activities',
     standalone: true,
-    imports: [CommonModule, SharedGenericModule],
+    imports: [CommonModule, SharedGenericModule, MJButtonDirective],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
         @if (IsLoading) {
@@ -39,7 +40,7 @@ const PAGE_SIZE = 25;
         } @else if (LoadError) {
             <div class="mjc-pa__error" role="alert">
                 <span>Couldn't load activities. {{ LoadError }}</span>
-                <button type="button" class="mjc-pa__btn" (click)="Reload()">Retry</button>
+                <button mjButton variant="outline" size="sm" type="button" (click)="Reload()">Retry</button>
             </div>
         } @else if (Rows.length === 0) {
             <p class="mjc-pa__muted">No activities are linked to this record yet.</p>
@@ -67,7 +68,7 @@ const PAGE_SIZE = 25;
                     <span class="mjc-pa__more-error" role="alert">Couldn't load more: {{ LoadMoreError }}</span>
                 }
                 @if (Rows.length < Total) {
-                    <button type="button" class="mjc-pa__btn" [disabled]="IsLoadingMore" (click)="LoadMore()">
+                    <button mjButton variant="outline" size="sm" type="button" [disabled]="IsLoadingMore" (click)="LoadMore()">
                         {{ IsLoadingMore ? 'Loading…' : (LoadMoreError ? 'Try again' : 'Load more') }}
                     </button>
                 }
@@ -107,15 +108,6 @@ const PAGE_SIZE = 25;
         .mjc-pa__more-error { color: var(--mj-status-error-text); font-size: 12px; }
         .mjc-pa__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 10px; }
         .mjc-pa__error { display: flex; align-items: center; gap: 12px; color: var(--mj-status-error-text); font-size: 13px; }
-        .mjc-pa__btn {
-            border: 1px solid var(--mj-border-default);
-            background: var(--mj-bg-surface);
-            color: var(--mj-text-primary);
-            border-radius: 6px;
-            padding: 3px 12px;
-            font-size: 12px;
-            cursor: pointer;
-        }
         @media (max-width: 640px) {
             .mjc-pa__row { grid-template-columns: 20px minmax(0, 1fr) auto; }
             .mjc-pa__meta, .mjc-pa__tag { display: none; }

@@ -7,6 +7,7 @@ import { HierarchyTreeComponent, HierarchyTreeConfig } from '@memberjunction/ng-
 import { SharedGenericModule } from '@memberjunction/ng-shared-generic';
 import { type CommonOrganizationSummary } from '@mj-biz-apps/common-entities';
 import { EscapeFilterValue } from '../../data/directory-stats';
+import { MJButtonDirective } from '@memberjunction/ng-ui-components';
 
 /**
  * Represents a single node in the organization hierarchy tree outline.
@@ -99,7 +100,7 @@ export function BuildOrgChartRows(
  */
 @Component({
     standalone: true,
-    imports: [CommonModule, BaseFormsModule, HierarchyTreeComponent, SharedGenericModule],
+    imports: [CommonModule, BaseFormsModule, HierarchyTreeComponent, SharedGenericModule, MJButtonDirective],
     selector: 'bizapps-org-hierarchy-tree',
     templateUrl: './org-hierarchy-tree.component.html',
     styleUrls: ['./org-hierarchy-tree.component.css']

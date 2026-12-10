@@ -26,7 +26,7 @@
     <div class="error-state" role="alert">
         <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
         <span>The hierarchy could not be loaded: {{ LoadError }}</span>
-        <button type="button" class="retry-btn" (click)="Retry()">Retry</button>
+        <button mjButton variant="outline" size="sm" type="button" (click)="Retry()">Retry</button>
     </div>
 } @else if (!HasHierarchy) {
     <div class="empty-state">
