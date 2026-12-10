@@ -7,6 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as core from '@memberjunction/core';
 import { RunView, type EntityRecordNameResult, type IMetadataProvider, type RunViewParams, type RunViewResult, type UserInfo } from '@memberjunction/core';
 import { LoadActivityContext, type ActivityLinkRow } from '../activity-participants';
+// LogError is mocked, not spied on: the published @memberjunction/core is native ESM, whose
+// namespace cannot be patched (vi.spyOn passes only against MJ source in the dev workspace).
+vi.mock('@memberjunction/core', async (importOriginal) => ({ ...(await importOriginal<typeof import('@memberjunction/core')>()), LogError: vi.fn() }));
 
 const ACTIVITY_ID = 'A0000000-0000-4000-8000-000000000001';
 const CONNECTION_ID = 'C0000000-0000-4000-8000-000000000001';
@@ -57,7 +60,8 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('LoadActivityContext', () => {
     it('keeps the participants when the mailbox read fails, and logs the failure', async () => {
-        const logged = vi.spyOn(core, 'LogError').mockImplementation(() => undefined);
+        const logged = vi.mocked(core.LogError);
+        vi.mocked(core.LogError).mockClear();
         mockBatch(() => [result([personLink]), result([], false, 'permission denied')]);
 
         const context = await LoadActivityContext(ACTIVITY_ID, CONNECTION_ID, provider());
@@ -82,7 +86,8 @@ describe('LoadActivityContext', () => {
     });
 
     it('falls back to the address when the name lookup fails, and logs it', async () => {
-        const logged = vi.spyOn(core, 'LogError').mockImplementation(() => undefined);
+        const logged = vi.mocked(core.LogError);
+        vi.mocked(core.LogError).mockClear();
         mockBatch(() => [result([personLink])]);
 
         const context = await LoadActivityContext(ACTIVITY_ID, null, provider({ names: async () => { throw new Error('network'); } }));
