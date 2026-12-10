@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 import { RunView, type IMetadataProvider, type RunViewParams } from '@memberjunction/core';
+import { NormalizeUUID, UUIDsEqual } from '@memberjunction/global';
 import { COMMON_ENTITIES } from './entity-names';
 import { EscapeFilterValue } from './directory-stats';
 
@@ -32,9 +33,12 @@ export interface ActivityThreadChartRow {
  * (#542 item D).
  */
 export function ToThreadChartRows(nodes: readonly ActivityThreadNode[], formatDate: (when: Date) => string): ActivityThreadChartRow[] {
+    // A parent the user cannot see (RLS) is not in the list; the tree would drop the child, so it
+    // becomes a root instead. LoadActivityThread already re-points the open record's own chain.
+    const present = new Set(nodes.map((n) => NormalizeUUID(n.ID)));
     return nodes.map((n) => ({
         ID: n.ID,
-        ParentID: n.ParentActivityID,
+        ParentID: n.ParentActivityID && present.has(NormalizeUUID(n.ParentActivityID)) ? n.ParentActivityID : null,
         Name: n.Title,
         ActivityType: n.ActivityType,
         Started: startedText(n.StartedAt, formatDate),
@@ -63,9 +67,9 @@ export interface ActivityThread {
     Truncated: boolean;
 }
 
-/** Deepest reply chain loaded. Mail threads rarely pass 10; the cap keeps a cycle or a bad import finite. */
+// ResourceGuard: deepest reply chain loaded. Mail threads rarely pass 10; the cap keeps a bad import finite.
 export const MAX_THREAD_DEPTH = 25;
-/** Most nodes loaded for one thread; past this the tree is unreadable anyway. */
+// ResourceGuard: most nodes loaded for one thread; past this the tree is unreadable anyway.
 export const MAX_THREAD_NODES = 500;
 
 const NODE_FIELDS: ReadonlyArray<keyof ActivityThreadNode> = ['ID', 'ParentActivityID', 'Title', 'ActivityType', 'StartedAt'];
@@ -77,8 +81,13 @@ export function IsActivityInThread(anchor: ActivityThreadAnchor | null | undefin
 
 /** The thread's root: the first ID in the record's own hierarchy path, or the record itself. */
 export function ThreadRootID(anchor: ActivityThreadAnchor): string {
-    const first = (anchor.ParentActivityIDPath ?? '').split('/').find((part) => part.length > 0);
-    return first ?? anchor.ID;
+    return threadPathIDs(anchor)[0];
+}
+
+/** The record's chain from the root down to the record itself (`/root/…/parent/self/`). */
+function threadPathIDs(anchor: ActivityThreadAnchor): string[] {
+    const ids = (anchor.ParentActivityIDPath ?? '').split('/').filter((part) => part.length > 0);
+    return ids.some((id) => UUIDsEqual(id, anchor.ID)) ? ids : [...ids, anchor.ID];
 }
 
 /**
@@ -89,44 +98,100 @@ export function ThreadRootID(anchor: ActivityThreadAnchor): string {
  * could filter: 17 s and 68M logical reads at 350k activities, for a record with no thread at all
  * (#542 items 6/7). Here every query filters on `ID` or `ParentActivityID`, both indexed: one
  * query per level, which for a mail thread is a handful.
+ *
+ * The walk starts from every activity on the record's own path, not only the root: when RLS hides
+ * an ancestor in the middle, a walk from the root alone would never reach the open record. Each
+ * activity is listed once, so a parent cycle in bad data neither repeats nodes nor runs away.
  */
 export async function LoadActivityThread(anchor: ActivityThreadAnchor, provider: IMetadataProvider): Promise<ActivityThread> {
     const rv = RunView.FromMetadataProvider(provider);
-    const rootID = ThreadRootID(anchor);
-    const first = await rv.RunViews<ActivityThreadNode>([nodeQuery(`ID = '${EscapeFilterValue(rootID)}'`), childrenQuery([rootID])], provider.CurrentUser);
-    assertLevel(first, rootID, 0);
-    const nodes = [...(first[0].Results ?? []), ...(first[1].Results ?? [])];
-    let frontier = (first[1].Results ?? []).map((n) => n.ID);
-    for (let depth = 2; frontier.length > 0; depth++) {
-        if (depth > MAX_THREAD_DEPTH || nodes.length >= MAX_THREAD_NODES) {
-            return { Nodes: nodes.slice(0, MAX_THREAD_NODES), Truncated: true };
-        }
-        const level = await rv.RunViews<ActivityThreadNode>([childrenQuery(frontier)], provider.CurrentUser);
-        assertLevel(level, rootID, depth);
-        const children = level[0].Results ?? [];
-        nodes.push(...children);
-        frontier = children.map((n) => n.ID);
+    const path = threadPathIDs(anchor);
+    const rootID = path[0];
+    const walk = new ThreadWalk();
+    const first = await rv.RunViews<ActivityThreadNode>([nodeQuery(`ID IN (${idList(path)})`, path.length), childrenQuery(path, walk.Budget)], provider.CurrentUser);
+    assertLevel(first, rootID, 0, 2);
+    walk.Add(first[0].Results ?? []);
+    let frontier = walk.Add(first[1].Results ?? []);
+    for (let depth = 2; frontier.length > 0 && !walk.Full; depth++) {
+        if (depth > MAX_THREAD_DEPTH) return { Nodes: walk.Nodes(path), Truncated: true };
+        const level = await rv.RunViews<ActivityThreadNode>([childrenQuery(frontier, walk.Budget)], provider.CurrentUser);
+        assertLevel(level, rootID, depth, 1);
+        frontier = walk.Add(level[0].Results ?? []);
     }
-    return { Nodes: nodes.slice(0, MAX_THREAD_NODES), Truncated: nodes.length > MAX_THREAD_NODES };
+    return { Nodes: walk.Nodes(path), Truncated: walk.Full };
 }
 
-function nodeQuery(filter: string): RunViewParams {
+/** The nodes read so far, each once, with room for one past the cap to tell "exactly full" from "more". */
+class ThreadWalk {
+    private readonly seen = new Set<string>();
+    private readonly nodes: ActivityThreadNode[] = [];
+
+    /** Rows to ask for next: what still fits, plus one to see whether there is more. */
+    public get Budget(): number {
+        return Math.max(MAX_THREAD_NODES - this.nodes.length, 0) + 1;
+    }
+
+    /** True once more than the cap has been read. */
+    public get Full(): boolean {
+        return this.nodes.length > MAX_THREAD_NODES;
+    }
+
+    /** Adds the rows not seen yet and returns their IDs (the next frontier). */
+    public Add(rows: readonly ActivityThreadNode[]): string[] {
+        const added: string[] = [];
+        for (const row of rows) {
+            const key = NormalizeUUID(row.ID);
+            if (this.seen.has(key)) continue;
+            this.seen.add(key);
+            this.nodes.push(row);
+            added.push(row.ID);
+        }
+        return added;
+    }
+
+    /**
+     * The nodes, capped, with the record's own chain re-pointed past hidden ancestors: a path node
+     * whose parent the user cannot see hangs off the nearest ancestor they can.
+     */
+    public Nodes(path: readonly string[]): ActivityThreadNode[] {
+        const kept = this.nodes.slice(0, MAX_THREAD_NODES);
+        const visible = new Set(kept.map((n) => NormalizeUUID(n.ID)));
+        const onPath = path.map((id) => NormalizeUUID(id));
+        return kept.map((node) => {
+            const at = onPath.indexOf(NormalizeUUID(node.ID));
+            if (at <= 0 || !node.ParentActivityID || visible.has(NormalizeUUID(node.ParentActivityID))) return node;
+            const ancestor = path.slice(0, at).reverse().find((id) => visible.has(NormalizeUUID(id)));
+            return { ...node, ParentActivityID: ancestor ?? null };
+        });
+    }
+}
+
+function nodeQuery(filter: string, maxRows: number): RunViewParams {
     return {
         EntityName: COMMON_ENTITIES.Activity,
         Fields: [...NODE_FIELDS],
         ExtraFilter: filter,
         OrderBy: 'StartedAt ASC, ID ASC',
-        MaxRows: MAX_THREAD_NODES,
+        MaxRows: maxRows,
+        // A full page would otherwise make MJ count every match, which nothing reads.
+        SkipTotalRowCount: true,
         ResultType: 'simple',
         CacheLocal: false,
     };
 }
 
-function childrenQuery(parentIDs: readonly string[]): RunViewParams {
-    return nodeQuery(`ParentActivityID IN (${parentIDs.map((id) => `'${EscapeFilterValue(id)}'`).join(', ')})`);
+function childrenQuery(parentIDs: readonly string[], maxRows: number): RunViewParams {
+    return nodeQuery(`ParentActivityID IN (${idList(parentIDs)})`, maxRows);
 }
 
-function assertLevel(results: ReadonlyArray<{ Success: boolean; ErrorMessage?: string }>, rootID: string, depth: number): void {
+function idList(ids: readonly string[]): string {
+    return ids.map((id) => `'${EscapeFilterValue(id)}'`).join(', ');
+}
+
+function assertLevel(results: ReadonlyArray<{ Success: boolean; ErrorMessage?: string }>, rootID: string, depth: number, expected: number): void {
+    if (results.length !== expected) {
+        throw new Error(`Could not load the thread rooted at ${rootID} (level ${depth}): expected ${expected} results, got ${results.length}`);
+    }
     const failed = results.find((r) => !r.Success);
     if (failed) {
         throw new Error(`Could not load the thread rooted at ${rootID} (level ${depth}): ${failed.ErrorMessage ?? 'unknown error'}`);

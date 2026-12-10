@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RunView, type IMetadataProvider, type RunViewParams, type RunViewResult, type UserInfo } from '@memberjunction/core';
-import { IsActivityInThread, LoadActivityThread, MAX_THREAD_DEPTH, ThreadRootID, ToThreadChartRows, type ActivityThreadAnchor } from '../activity-thread';
+import { IsActivityInThread, LoadActivityThread, MAX_THREAD_DEPTH, MAX_THREAD_NODES, ThreadRootID, ToThreadChartRows, type ActivityThreadAnchor } from '../activity-thread';
 
 const prov = { CurrentUser: { ID: 'u' } as UserInfo } as IMetadataProvider;
 
@@ -39,7 +39,7 @@ describe('LoadActivityThread', () => {
         vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue({
             RunViews: vi.fn(async (batch: RunViewParams[]) => batch.map((p) => {
                 filters.push(p.ExtraFilter ?? '');
-                if (p.ExtraFilter === `ID = 'ROOT'`) return result([{ ID: 'ROOT', ParentActivityID: null }]);
+                if (p.ExtraFilter === `ID IN ('ROOT', 'MID')`) return result([{ ID: 'ROOT', ParentActivityID: null }, { ID: 'MID', ParentActivityID: 'ROOT' }]);
                 const parents = [...(p.ExtraFilter ?? '').matchAll(/'([A-Z]+)'/g)].map((m) => m[1]);
                 return result(parents.flatMap((parent) => (levels[parent] ?? []).map((ID) => ({ ID, ParentActivityID: parent }))));
             })),
@@ -50,7 +50,7 @@ describe('LoadActivityThread', () => {
         expect(thread.Truncated).toBe(false);
         for (const filter of filters) {
             expect(filter).not.toContain('RootParentActivityID');
-            expect(filter).toMatch(/^(ID = |ParentActivityID IN \()/);
+            expect(filter).toMatch(/^(ID IN \(|ParentActivityID IN \()/);
         }
     });
 
@@ -62,6 +62,64 @@ describe('LoadActivityThread', () => {
         const thread = await LoadActivityThread(anchor(), prov);
         expect(thread.Truncated).toBe(true);
         expect(thread.Nodes.length).toBeLessThanOrEqual(MAX_THREAD_DEPTH + 1);
+    });
+
+    /** A fake provider: `visible` rows answer `ID IN`, `children` answers `ParentActivityID IN`. */
+    function fakeThread(visible: Record<string, string | null>, children: Record<string, string[]>, batches: RunViewParams[][] = []): void {
+        vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue({
+            RunViews: vi.fn(async (batch: RunViewParams[]) => {
+                batches.push(batch);
+                return batch.map((p) => {
+                    const filter = p.ExtraFilter ?? '';
+                    const ids = [...filter.matchAll(/'([A-Z0-9_]+)'/g)].map((m) => m[1]);
+                    if (filter.startsWith('ID IN')) {
+                        return result(ids.filter((id) => id in visible).map((ID) => ({ ID, ParentActivityID: visible[ID] })));
+                    }
+                    const rows = ids.flatMap((parent) => (children[parent] ?? []).map((ID) => ({ ID, ParentActivityID: parent })));
+                    return result(rows.slice(0, p.MaxRows ?? rows.length));
+                });
+            }),
+        } as Partial<RunView> as RunView);
+    }
+
+    it('keeps the open record and its replies when an ancestor between it and the root is hidden by RLS', async () => {
+        // A -> B -> C -> D; B is private to someone else, so neither ID IN nor ParentActivityID IN returns it.
+        fakeThread({ A: null, C: 'B', D: 'C' }, { C: ['D'] });
+        const thread = await LoadActivityThread(anchor({ ID: 'C', ParentActivityID: 'B', ParentActivityIDPath: '/A/B/C/' }), prov);
+        expect(thread.Nodes.map((n) => n.ID)).toEqual(['A', 'C', 'D']);
+        // C hangs off the nearest ancestor the user can see, so the chart draws it under A.
+        expect(ToThreadChartRows(thread.Nodes, () => '').map((r) => [r.ID, r.ParentID])).toEqual([['A', null], ['C', 'A'], ['D', 'C']]);
+    });
+
+    it('lists each activity once when the parent links form a cycle', async () => {
+        fakeThread({ A: 'B', B: 'A' }, { A: ['B'], B: ['A'] });
+        const thread = await LoadActivityThread(anchor({ ID: 'B', ParentActivityID: 'A', ParentActivityIDPath: '/A/B/' }), prov);
+        expect(thread.Nodes.map((n) => n.ID)).toEqual(['A', 'B']);
+        expect(thread.Truncated).toBe(false);
+    });
+
+    it('is not truncated when the thread holds exactly the node cap', async () => {
+        const replies = Array.from({ length: MAX_THREAD_NODES - 1 }, (_, i) => `R${i}`);
+        fakeThread({ ROOT: null }, { ROOT: replies });
+        const thread = await LoadActivityThread(anchor({ ID: 'ROOT', ParentActivityID: null, ParentActivityIDPath: '/ROOT/' }), prov);
+        expect(thread.Nodes).toHaveLength(MAX_THREAD_NODES);
+        expect(thread.Truncated).toBe(false);
+    });
+
+    it('is truncated when the thread holds one node past the cap', async () => {
+        const replies = Array.from({ length: MAX_THREAD_NODES }, (_, i) => `R${i}`);
+        fakeThread({ ROOT: null }, { ROOT: replies });
+        const thread = await LoadActivityThread(anchor({ ID: 'ROOT', ParentActivityID: null, ParentActivityIDPath: '/ROOT/' }), prov);
+        expect(thread.Nodes).toHaveLength(MAX_THREAD_NODES);
+        expect(thread.Truncated).toBe(true);
+    });
+
+    it('never asks MJ for a total row count', async () => {
+        const batches: RunViewParams[][] = [];
+        fakeThread({ ROOT: null, MID: 'ROOT' }, { ROOT: ['MID'], MID: ['LEAF'] }, batches);
+        await LoadActivityThread(anchor(), prov);
+        expect(batches.flat().length).toBeGreaterThan(0);
+        for (const p of batches.flat()) expect(p.SkipTotalRowCount).toBe(true);
     });
 
     it('throws with the root and level when a query fails', async () => {
