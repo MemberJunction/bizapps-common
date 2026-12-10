@@ -11,7 +11,7 @@ import {
     ViewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subject, debounceTime } from 'rxjs';
+import { Subject, debounceTime, filter as rxFilter } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { IMetadataProvider, LogError, Metadata } from '@memberjunction/core';
@@ -69,7 +69,7 @@ const COMPOSER_OPEN_SETTING_KEY = 'mj.common.activities.quickComposerOpen';
 /** One timeline row. The shape lives with the feed query that selects it. */
 export type ActivityDashboardRow = ActivityFeedRow;
 
-/** Debounce for the search box: one query per pause in typing, not one per keystroke. */
+// UX: debounce for the search box: one query per pause in typing, not one per keystroke.
 const SEARCH_DEBOUNCE_MS = 350;
 
 /** The KPI bar. Every figure is a database count for the current filter, never a count of loaded rows. */
@@ -80,7 +80,7 @@ export interface ActivityKPIs {
     ScheduledCount: number;
 }
 
-/** Longest the KPI tiles wait for their counts before they report a failure instead of "…". */
+// ResourceGuard: longest the KPI tiles wait for their counts before they report a failure instead of "…".
 export const ACTIVITY_COUNTS_MAX_WAIT_MS = 45_000;
 
 @Component({
@@ -131,15 +131,15 @@ export const ACTIVITY_COUNTS_MAX_WAIT_MS = 45_000;
                     </div>
                     <div class="mja-kpi">
                         <span class="mja-kpi__label">Calls Logged</span>
-                        <span class="mja-kpi__val mja-val--green">{{ KPIs ? (KPIs.CallsCount | number) : '…' }}</span>
+                        <span class="mja-kpi__val mja-val--green">{{ KPIs ? (KPIs.CallsCount | number) + (LinkedMatchesCapped ? '+' : '') : '…' }}</span>
                     </div>
                     <div class="mja-kpi">
                         <span class="mja-kpi__label">Meetings</span>
-                        <span class="mja-kpi__val mja-val--blue">{{ KPIs ? (KPIs.MeetingsCount | number) : '…' }}</span>
+                        <span class="mja-kpi__val mja-val--blue">{{ KPIs ? (KPIs.MeetingsCount | number) + (LinkedMatchesCapped ? '+' : '') : '…' }}</span>
                     </div>
                     <div class="mja-kpi">
                         <span class="mja-kpi__label">Scheduled</span>
-                        <span class="mja-kpi__val mja-val--amber">{{ KPIs ? (KPIs.ScheduledCount | number) : '…' }}</span>
+                        <span class="mja-kpi__val mja-val--amber">{{ KPIs ? (KPIs.ScheduledCount | number) + (LinkedMatchesCapped ? '+' : '') : '…' }}</span>
                     </div>
                 </div>
                 @if (CountsError) {
@@ -202,18 +202,19 @@ export const ACTIVITY_COUNTS_MAX_WAIT_MS = 45_000;
                             <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Try again
                         </button>
                     </div>
-                } @else if (Activities.length === 0) {
-                    <div class="mja-empty">
-                        <i class="fa-solid fa-bolt-slash" aria-hidden="true"></i>
-                        <h3>No activities found</h3>
-                        <p>{{ HasActiveFilter ? 'No activities match the selected filters.' : 'No activities have been logged yet.' }}</p>
-                    </div>
                 } @else {
                     @if (LinkedMatchesCapped) {
                         <p class="mja-note" role="status">
                             This search matches more linked activities than one search returns. Showing the {{ LinkedMatchCap | number }} most recently linked; use a full email address to narrow it.
                         </p>
                     }
+                    @if (Activities.length === 0) {
+                    <div class="mja-empty">
+                        <i class="fa-solid fa-bolt-slash" aria-hidden="true"></i>
+                        <h3>No activities found</h3>
+                        <p>{{ HasActiveFilter ? 'No activities match the selected filters.' : 'No activities have been logged yet.' }}</p>
+                    </div>
+                    } @else {
                     <div class="mja-timeline">
                         @for (act of Activities; track act.ID) {
                             <div class="mja-item" role="button" tabindex="0" [attr.aria-label]="'Open ' + act.Title"
@@ -279,6 +280,7 @@ export const ACTIVITY_COUNTS_MAX_WAIT_MS = 45_000;
                             </button>
                         }
                     </div>
+                    }
                 }
             </main>
 
@@ -978,6 +980,8 @@ export class CommonActivitiesPageComponent implements OnInit {
     private mayHaveMore = false;
     /** The filter the loaded rows came from; Load more pages through the same one. */
     private currentFilter: ActivityFeedFilter | null = null;
+    /** The search text the last load used, so the debounce does not load it a second time. */
+    private loadedSearch = '';
     public LinkedMatchesCapped = false;
     public DrawerParticipantGroups: Array<{ Role: string; People: ActivityParticipant[] }> = [];
     public DrawerMailbox: ActivityMailbox | null = null;
@@ -1016,8 +1020,15 @@ export class CommonActivitiesPageComponent implements OnInit {
         @Optional() destroyRef?: DestroyRef,
     ) {
         this.limits = ResolveCommonAngularLimits(limitsOverride);
-        const search$ = this.searchInput$.pipe(debounceTime(SEARCH_DEBOUNCE_MS));
+        // A chip or period click may already have loaded the typed search; then the debounce has nothing left to do.
+        const search$ = this.searchInput$.pipe(debounceTime(SEARCH_DEBOUNCE_MS), rxFilter(() => this.SearchQuery.trim() !== this.loadedSearch));
         (destroyRef ? search$.pipe(takeUntilDestroyed(destroyRef)) : search$).subscribe(() => void this.LoadActivities());
+        // Requests still running when the page goes away must not report into it (the counts can take 45 s).
+        destroyRef?.onDestroy(() => {
+            this.loadSequence++;
+            this.contextSequence++;
+            this.hydrationSequence++;
+        });
     }
 
     ngOnInit(): void {
@@ -1044,7 +1055,10 @@ export class CommonActivitiesPageComponent implements OnInit {
      */
     public async LoadActivities(): Promise<void> {
         const sequence = ++this.loadSequence;
+        this.loadedSearch = this.SearchQuery.trim();
         this.IsLoading = true;
+        // A Load more of the previous filter may still be in flight; its page is dropped.
+        this.IsLoadingMore = false;
         this.LoadError = null;
         this.LoadMoreError = null;
         this.CountsError = null;
@@ -1064,6 +1078,9 @@ export class CommonActivitiesPageComponent implements OnInit {
         } catch (err) {
             if (sequence !== this.loadSequence) return;
             this.Activities = [];
+            this.currentFilter = null;
+            this.mayHaveMore = false;
+            this.LinkedMatchesCapped = false;
             this.LoadError = err instanceof Error ? err.message : String(err);
             LogError('CommonActivitiesPage.LoadActivities failed', undefined, err);
             this.IsLoading = false;
@@ -1087,7 +1104,10 @@ export class CommonActivitiesPageComponent implements OnInit {
         try {
             const page = await LoadActivityFeedPage(filter, this.Activities.length, this.pageSize, this.activeProvider);
             if (sequence !== this.loadSequence) return;
-            this.Activities = [...this.Activities, ...page.Rows];
+            // Paging is by offset on a feed that sync keeps adding to: a row pushed down from the
+            // previous page comes back here, and must not show twice.
+            const shown = new Set(this.Activities.map((a) => NormalizeUUID(a.ID)));
+            this.Activities = [...this.Activities, ...page.Rows.filter((r) => !shown.has(NormalizeUUID(r.ID)))];
             this.mayHaveMore = page.MayHaveMore;
             await this.HydrateLinkedArtifacts(this.Activities);
         } catch (err) {
@@ -1095,8 +1115,10 @@ export class CommonActivitiesPageComponent implements OnInit {
             this.LoadMoreError = err instanceof Error ? err.message : String(err);
             LogError(`CommonActivitiesPage.LoadMoreActivities failed at row ${this.Activities.length}`, undefined, err);
         } finally {
-            this.IsLoadingMore = false;
-            this.cdr?.markForCheck();
+            if (sequence === this.loadSequence) {
+                this.IsLoadingMore = false;
+                this.cdr?.markForCheck();
+            }
         }
     }
 
@@ -1428,7 +1450,7 @@ export class CommonActivitiesPageComponent implements OnInit {
     }
 
     public OpenParticipant(p: ActivityParticipant): void {
-        if (p.Entity && p.RecordID) {
+        if (p.IsResolved && p.Entity && p.RecordID) {
             OpenLinkedRecord(p.Entity, p.RecordID, this.activeProvider);
         }
     }
@@ -1439,6 +1461,9 @@ export class CommonActivitiesPageComponent implements OnInit {
     }
 
     public CloseDrawer(): void {
+        // A participant read still running belongs to the closed drawer.
+        this.contextSequence++;
+        this.DrawerContextLoading = false;
         this.SelectedActivity = null;
         this.ShowDrawerLinkPicker = false;
         this.DrawerArtifactError = null;

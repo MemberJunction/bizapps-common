@@ -18,6 +18,8 @@ import {
     UserInfoEngine,
 } from '@memberjunction/core-entities';
 import { ACTIVITY_COUNTS_MAX_WAIT_MS } from '../lib/pages/activities-dashboard.page';
+import type { DestroyRef } from '@angular/core';
+import type { ActivityLinkRow } from '../lib/data/activity-participants';
 import { NormalizeUUID } from '@memberjunction/global';
 import type { FormNavigationEvent } from '@memberjunction/ng-base-forms';
 import type { NavigationService } from '@memberjunction/ng-shared';
@@ -961,5 +963,102 @@ describe('CommonActivitiesPage: late results and a failed Load more (#542 review
         expect(page.Activities).toHaveLength(2);
         expect(page.LoadError).toBeNull();
         expect(page.LoadMoreError).toContain('timeout');
+    });
+    describe('paging and stale results (review of #544)', () => {
+        const id = (n: number): string => `A0000000-0000-4000-8000-00000000000${n}`;
+
+        it('drops rows a newer sync pushed into the next page, so no row shows twice', async () => {
+            let reads = 0;
+            const harness = createProviderHarness({
+                runViewHandler: () => viewResult<FeedOrArtifact>(++reads === 1 ? [feedRow(id(1), null), feedRow(id(2), null)] : [feedRow(id(2), null), feedRow(id(3), null)]),
+                runViewsHandler: (paramsList: RunViewParams[]) => paramsList.map(() => viewResult<FeedOrArtifact>([], 10)),
+            });
+            const page = new CommonActivitiesPageComponent(undefined, null, undefined);
+            page.Provider = harness.provider;
+            await page.LoadActivities();
+            await page.LoadMoreActivities();
+            expect(page.Activities.map((a) => a.ID)).toEqual([id(1), id(2), id(3)]);
+        });
+
+        it('does not keep "Loading…" on Load more after a filter change, and drops the old page', async () => {
+            let reads = 0;
+            let releaseOld: (r: RunViewResult<FeedOrArtifact>) => void = () => undefined;
+            const harness = createProviderHarness({ runViewsHandler: (paramsList: RunViewParams[]) => paramsList.map(() => viewResult<FeedOrArtifact>([], 10)) });
+            vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue({
+                RunView: vi.fn(() => {
+                    reads++;
+                    if (reads === 2) return new Promise<RunViewResult<FeedOrArtifact>>((resolve) => { releaseOld = resolve; });
+                    return Promise.resolve(viewResult<FeedOrArtifact>([feedRow(id(reads === 1 ? 1 : 5), null)]));
+                }),
+                RunViews: vi.fn(async (paramsList: RunViewParams[]) => paramsList.map(() => viewResult<FeedOrArtifact>([], 10))),
+            } as Partial<RunView> as RunView);
+            const page = new CommonActivitiesPageComponent(undefined, null, undefined);
+            page.Provider = harness.provider;
+            await page.LoadActivities();
+            const more = page.LoadMoreActivities();
+            await vi.waitFor(() => expect(reads).toBe(2));
+            const reload = page.LoadActivities();
+            expect(page.IsLoadingMore).toBe(false);
+            await reload;
+            releaseOld(viewResult<FeedOrArtifact>([feedRow(id(2), null)]));
+            await more;
+            expect(page.IsLoadingMore).toBe(false);
+            expect(page.Activities.map((a) => a.ID)).toEqual([id(5)]);
+        });
+
+        it('runs the feed once when a chip is clicked while a typed search is still waiting', async () => {
+            vi.useFakeTimers();
+            try {
+                const harness = createProviderHarness({ runViewsHandler: (paramsList: RunViewParams[]) => paramsList.map(() => viewResult<FeedOrArtifact>([], 0)) });
+                const page = new CommonActivitiesPageComponent(undefined, null, undefined);
+                page.Provider = harness.provider;
+                const loads = vi.spyOn(page, 'LoadActivities');
+                page.SearchQuery = 'quarterly';
+                page.OnSearchChanged();
+                page.SetTypeFilter('note');
+                await vi.advanceTimersByTimeAsync(1_000);
+                expect(loads).toHaveBeenCalledTimes(1);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it('reports nothing for counts still running when the page is destroyed', async () => {
+            vi.useFakeTimers();
+            try {
+                const onDestroy: Array<() => void> = [];
+                const destroyRef = { onDestroy: (cb: () => void) => { onDestroy.push(cb); return () => undefined; } } as Partial<DestroyRef> as DestroyRef;
+                const page = new CommonActivitiesPageComponent(undefined, null, undefined, destroyRef);
+                page.Provider = createProviderHarness().provider;
+                vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue({
+                    RunView: vi.fn(async () => viewResult<FeedOrArtifact>([feedRow(id(1), null)])),
+                    RunViews: vi.fn(() => new Promise<RunViewResult<FeedOrArtifact>[]>(() => undefined)),
+                } as Partial<RunView> as RunView);
+                const load = page.LoadActivities();
+                await vi.advanceTimersByTimeAsync(10);
+                onDestroy.forEach((cb) => cb());
+                await vi.advanceTimersByTimeAsync(ACTIVITY_COUNTS_MAX_WAIT_MS);
+                await load;
+                expect(page.CountsError).toBeNull();
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it('drops a participant read that answers after the drawer closed', async () => {
+            let release: (r: RunViewResult<ActivityLinkRow>[]) => void = () => undefined;
+            const page = new CommonActivitiesPageComponent(undefined, null, undefined);
+            page.Provider = createProviderHarness().provider;
+            vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue({
+                RunViews: vi.fn(() => new Promise<RunViewResult<ActivityLinkRow>[]>((resolve) => { release = resolve; })),
+            } as Partial<RunView> as RunView);
+            page.SelectedActivity = feedRow(id(1), null);
+            const context = page.LoadDrawerContext();
+            page.CloseDrawer();
+            release([viewResult<ActivityLinkRow>([{ ID: 'L1', Role: 'From', EntityID: null, RecordID: null, Entity: null, IdentityKind: 'Email', IdentityValue: 'a@b.example' }])]);
+            await context;
+            expect(page.DrawerParticipantGroups).toEqual([]);
+            expect(page.DrawerContextLoading).toBe(false);
+        });
     });
 });
