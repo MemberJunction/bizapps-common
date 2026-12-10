@@ -79,7 +79,7 @@ Before every push: `git branch -vv`, confirm `origin/<same-branch-name>`, fix wi
 ### Branching model: `next`, release lines, `main`
 bizapps-common follows MJ's release-line model ([guides/RELEASE_LINES.md](guides/RELEASE_LINES.md)):
 
-- **`next`** — integration branch, built on MJ Edge. All work merges here first. It never publishes.
+- **`next`** — integration branch, built on MJ Edge. All work merges here first. By default it never publishes; as a documented exception, the newest line may publish from `next` through `main` when `release-lines.json` sets `branch: "next"` and `releasesThrough: "main"` (see [guides/RELEASE_LINES.md](guides/RELEASE_LINES.md)).
 - **`lts/<MJ major.minor>`** — a release line (listed in `release-lines.json`), built on that MJ version. It only receives backports from `next`.
 - **`main`** — release branch for the newest line. Only updated by that line's **Version Packages** PR (`changeset-release/main` → `main`). A merge to `main` triggers the publish workflow.
 

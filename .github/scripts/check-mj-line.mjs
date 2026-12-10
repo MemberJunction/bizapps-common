@@ -35,45 +35,14 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LoadRecordFromFile, LoadRecordFromRef, Lines, MainLine, MjRange, ResolveBranch } from './release-lines.mjs';
+import { CompareSemver, LoadRecordFromFile, LoadRecordFromRef, Lines, MainLine, MjRange, ResolveBranch } from './release-lines.mjs';
 
 const MJ_SCOPE = '@memberjunction/';
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
 const LOCK_ENTRY = /^ {2}'?(@memberjunction\/[^@'\s]+)@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/;
 
 /** -1 / 0 / 1. A prerelease sorts before its release. */
-export function CompareVersions(a, b) {
-  const pa = SEMVER.exec(a);
-  const pb = SEMVER.exec(b);
-  for (let i = 1; i <= 3; i++) {
-    const d = Number(pa[i]) - Number(pb[i]);
-    if (d !== 0) {
-      return Math.sign(d);
-    }
-  }
-  if (pa[4] && !pb[4]) return -1;
-  if (!pa[4] && pb[4]) return 1;
-  if (pa[4] && pb[4]) {
-    const ia = pa[4].slice(1).split('.');
-    const ib = pb[4].slice(1).split('.');
-    for (let i = 0; i < Math.max(ia.length, ib.length); i++) {
-      if (i >= ia.length) return -1;
-      if (i >= ib.length) return 1;
-      const na = /^\d+$/.test(ia[i]) ? Number(ia[i]) : null;
-      const nb = /^\d+$/.test(ib[i]) ? Number(ib[i]) : null;
-      if (na !== null && nb !== null) {
-        if (na !== nb) return Math.sign(na - nb);
-      } else if (na !== null) {
-        return -1;
-      } else if (nb !== null) {
-        return 1;
-      } else if (ia[i] !== ib[i]) {
-        return ia[i] < ib[i] ? -1 : 1;
-      }
-    }
-  }
-  return 0;
-}
+export const CompareVersions = CompareSemver;
 
 /** True when a spec names a 0.x version: a scope package versioned on its own, not with MJ. */
 export function OwnVersioned(spec) {
@@ -124,7 +93,7 @@ export function CheckManifest(json, line, fix = false) {
         continue;
       }
       const ok = section === 'peerDependencies'
-        ? value === range || caretInLine(value, line)
+        ? value === range
         : value === range || InLine(value.replace(/^=/, ''), line) || caretInLine(value, line);
       if (ok) {
         continue;
@@ -141,7 +110,7 @@ export function CheckManifest(json, line, fix = false) {
 
 /** True when an override value keeps MJ inside the line: the line range or an exact in-line version. */
 function overrideOk(value, line) {
-  return value === MjRange(line) || InLine(value.replace(/^=/, ''), line) || caretInLine(value, line);
+  return value === MjRange(line) || InLine(value.replace(/^=/, ''), line);
 }
 
 function overrideProblem(where, name, value, line) {

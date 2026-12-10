@@ -13,7 +13,7 @@
   },
   "repository": "https://github.com/MemberJunction/bizapps-common",
   "line": "6.3",
-  "mjVersionRange": ">=6.3.0-edge.3 <6.4.0",
+  "mjVersionRange": ">=6.3.0-edge.4 <6.4.0",
   "schema": {
     "name": "__mj_BizAppsCommon",
     "createIfNotExists": true

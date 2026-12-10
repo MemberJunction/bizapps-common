@@ -74,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags --tags origin next
-          OPEN_LINES=$(node .github/scripts/release-lines.mjs open-lines --file release-lines.json | jq -r '.[].branch' | tr '\n' ',' | sed 's/,$//')
+          OPEN_LINES=$(node .github/scripts/release-lines.mjs open-lines --file release-lines.json | jq -r '.[] | select(.branch != "next") | .branch' | tr '\n' ',' | sed 's/,$//')
 
           if [ -z "$INPUT_LINE" ] || [ "$INPUT_LINE" = "next" ]; then
             KEY="next"
