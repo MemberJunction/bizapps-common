@@ -55,11 +55,15 @@ test('a PR touching only ordinary source or the integration harness does not sta
 
 // ── sqlcmd install steps: fail loudly, and the same in both workflows (issue #320) ──────────────
 
-const SQLCMD_INSTALL_WORKFLOWS = ['.github/workflows/changes.yml', '.github/workflows/clean-room-gate.yml'];
+const SQLCMD_INSTALL_WORKFLOWS = [
+    '.github/workflows/changes.yml',
+    '.github/workflows/clean-room-gate.yml',
+    '.github/workflows/prepare-metadata-sync.yml',
+];
 
 /** The command lines of a workflow's `Install sqlcmd` step that do the installing. */
 function sqlcmdInstallCommands(workflow) {
-    const match = readRepoFile(workflow).match(/- name: Install sqlcmd[^\n]*\n\s+run: \|\n((?:[ \t]+[^\n]*\n)+?)\s*\n/);
+    const match = readRepoFile(workflow).match(/- name: Install sqlcmd[^\n]*\n(?:\s+if:[^\n]*\n)?\s+run: \|\n((?:[ \t]+[^\n]*\n)+?)\s*\n/);
     assert.ok(match, `${workflow} has no "Install sqlcmd" step; update this spec`);
     return match[1]
         .split('\n')
@@ -81,7 +85,9 @@ test('no sqlcmd install command hides its failure', () => {
     }
 });
 
-test('changes.yml and clean-room-gate.yml install sqlcmd with the same commands', () => {
-    const [first, second] = SQLCMD_INSTALL_WORKFLOWS.map(sqlcmdInstallCommands);
-    assert.deepEqual(first, second);
+test('all workflows install sqlcmd with the same commands', () => {
+    const [first, ...rest] = SQLCMD_INSTALL_WORKFLOWS.map(sqlcmdInstallCommands);
+    for (const other of rest) {
+        assert.deepEqual(first, other);
+    }
 });

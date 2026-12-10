@@ -166,6 +166,13 @@ jobs:
             .map((p) => basename(p.trim()))
             .filter((f) => f.endsWith('.sql') && tsOf(f));
 
+          const headFiles = new Set(
+            git(['ls-tree', '-r', '--name-only', 'HEAD', '--', 'migrations/'])
+              .split('\n')
+              .map((p) => basename(p.trim()))
+              .filter((f) => f.endsWith('.sql') && tsOf(f)),
+          );
+
           let maxAll = '0';
           let maxNonEdge = '0';
           let minEdge = null;
@@ -173,13 +180,15 @@ jobs:
             const ts = tsOf(f);
             if (ts > maxAll) maxAll = ts;
             if (baseEdge.has(f)) {
-              if (minEdge === null || ts < minEdge) minEdge = ts;
+              if (headEdge.has(f) && headFiles.has(f)) {
+                if (minEdge === null || ts < minEdge) minEdge = ts;
+              }
             } else if (ts > maxNonEdge) {
               maxNonEdge = ts;
             }
           }
 
-          const newFiles = git(['diff', '--diff-filter=A', '--name-only', mergeBase, 'HEAD', '--', 'migrations/'])
+          const newFiles = git(['diff', '--no-renames', '--diff-filter=A', '--name-only', mergeBase, 'HEAD', '--', 'migrations/'])
             .split('\n')
             .map((p) => p.trim())
             .filter((p) => p.endsWith('.sql'));

@@ -100,7 +100,7 @@ For parallel SQL Server + PostgreSQL schema parity, multi-entity domain seeding 
 node ../bizapps-software-factory/scripts/sf-workspace-db-broker.mjs rehearse-dual-db \
   --repo . \
   --schema __mj_BizAppsCommon \
-  --migrations migrations/V202611261245__v6.3.x__Activity_ArtifactID.sql \
+  --migrations migrations/V202612170000__v7.0.x__MJ_6_3_Consolidated_Edge.sql \
   --sync-metadata \
   --integration-cmd "node packages/IntegrationTests/checks/activity-hybrid-artifact.check.mjs"
 ```
