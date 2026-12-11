@@ -1,5 +1,22 @@
 # @mj-biz-apps/common-core-entities-server
 
+## 7.0.0
+
+### Patch Changes
+
+- Updated dependencies [415b383]
+- Updated dependencies [10178ae]
+- Updated dependencies [47f3d0a]
+- Updated dependencies [2ab211b]
+- Updated dependencies [67cd036]
+- Updated dependencies [3309e4b]
+- Updated dependencies [5e792b3]
+- Updated dependencies [f31dcf3]
+- Updated dependencies [7ca8d3e]
+- Updated dependencies [4cd9a6a]
+- Updated dependencies [394a851]
+  - @mj-biz-apps/common-entities@7.0.0
+
 ## 5.67.0
 
 ### Patch Changes

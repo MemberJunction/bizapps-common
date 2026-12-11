@@ -1,5 +1,45 @@
 # @mj-biz-apps/common-ng
 
+## 7.0.0
+
+### Minor Changes
+
+- 415b383: Fix the Activities, Organizations and People screens on large hosts (#542).
+
+  - Activities page: the page scrolls; the timeline is a server-side feed paged with Load more; the KPI figures are database counts for the current filter; search runs in the database over the text columns, and an email address or domain finds the activities linked to those people, organizations or addresses; withdrawn activities are left out; a failed load shows an error with Try again instead of an empty list. The page query follows `IX_Activity_StartedAt` so it stops after one page, and the counts load after the timeline.
+  - Activity drawer: shows Visibility, the mailbox, the people and records grouped by role (by record name), and the full body.
+  - Activity record: the Thread panel shows only for an activity in a thread and walks the thread on indexed columns (the old panel filtered on the computed `RootParentActivityID`: 17 s per record at 350k activities); Participants shows record names and an error state instead of "none" when it fails.
+  - Organization and Person records gain an Activities section. The org chart draws the organization's own parent and subsidiaries instead of the first 1,000 organizations by name.
+  - Organizations and People lists have one search box; hierarchy bookkeeping fields are hidden from the generated forms.
+  - Directory: the people-per-day query no longer reads a table function in FROM, which MJ 6.3's query relation gate refused.
+  - `@mj-biz-apps/common-entities` exports the withdrawal marker (`ACTIVITY_WITHDRAWN_EXTERNAL_ID_PREFIX`, `IsWithdrawnActivity`, `NotWithdrawnActivityFilter`).
+
+- 10178ae: Add additive, nullable `Activity.ArtifactID` foreign key referencing `[__mj].[Artifact]([ID])` with filtered nonclustered index `IDX_AUTO_MJ_FKEY_Activity_ArtifactID` (`WHERE [ArtifactID] IS NOT NULL`) and deterministic PostgreSQL `.pg.sql` parity (`split-bake v1`), establishing `Common.Activity` as a Category B Hybrid Spine. Preserves `<2s` frictionless quick capture (`ArtifactID = NULL`, zero auto-created Artifacts) while adding opt-in linked MJ Doc hydration, badges, picker/expand/unlink UI components (`<bizapps-activity-composer>`, `<bizapps-activity-artifact-badge>`, `<bizapps-activity-artifact-section>`), OpenApp v3 `<mj-page-layout>` resource parity, dual-DBMS cross-stack integration tests, and the MJ Docs vs. MJ: Comments vs. Quick Notes rubric.
+- 8002ddb: Set `Common` application to `DefaultForNewUser: false` and `DefaultSequence: 400`, and add declarative metadata disablement for the generated `__mj_BizAppsCommon` schema application.
+- b036921: Register the compiled `CommonRecentActivityWidget` and `CommonPeopleDirectoryWidget` dashboard parts in `metadata/applications/.common-application.json` under `relatedEntities["MJ: Components"]` for central Part Gallery discovery and lazy loading.
+- 7222661: Add pluggable compiled Angular dashboard widgets (`CommonRecentActivityWidgetComponent` and `CommonPeopleDirectoryWidgetComponent`) with `@RegisterClass(BaseDashboardPart, ...)` discovery metadata, batched `ResultType: 'simple'` `RunView`/`RunViews` data loading, and `@memberjunction/ui-primitives-core/angular` composition.
+- 8c32228: Adopt `@memberjunction/ui-primitives-core` and `@memberjunction/ng-dashboard-viewer` (`^6.3.0-edge.1` peer and dev dependencies) in `@mj-biz-apps/common-ng`, and migrate `StatTileComponent`, `StatRowComponent`, `RelatedChipsComponent`, and `ActivityArtifactBadgeComponent` to compose `<mj-stat-tile>`, `<mj-surface>`, `<mj-badge>`, and `<mj-icon>` from `@memberjunction/ui-primitives-core/angular` with full backward compatibility and Vitest coverage.
+
+### Patch Changes
+
+- 2ab211b: Add `CommonEngine` (`BaseEngine` / `BaseSingleton`) caching all bounded reference/taxonomy tables with O(1) lookup maps, multi-provider & impersonation safety, permission gating (`GetUserPermisions`), and incremental bounded `People`/`Organizations` ID batching with `BaseEntity` event invalidation. Collapse sequential and `Promise.all` `RunView` calls into batched `rv.RunViews([...])` calls with `RunView.FromMetadataProvider(...)`, narrow `Fields`, and RLS-safe two-step entity reads across `Entities`, `Angular`, and `ActivitySync`. Document the Canonical 5-Rule Performance Standard in `CLAUDE.md` and `AGENTS.md`.
+- 3309e4b: Complete Epic 1b limits sweep, typed limits configuration resolvers (`limits.config.ts`) across Angular, ActivitySync, Entities, and Server, inline `ProtocolLimit` rationale annotations, CI static gate updates, and unit + Playwright verification.
+- d84ec8b: Relationship list: switching the Add form's relationship type clears the target's name as well as its key, and rows are labelled with the name that goes with the key that's set. Party field: a search that settles after `ClearSearch()` or destroy is no longer shown or logged (#387).
+- f2187df: Remove the standalone overview-panels visual harness script and its before/after screenshots from `@mj-biz-apps/common-ng`. Visual verification is performed only in the live running MJ Explorer app.
+- 05b79b3: Migrate 6 audited read-only header/overview `BaseFormPanel` panels (`ActivityHeaderPanel`, `OrganizationHeaderPanel`, `PersonHeaderPanel`, `ActivityContentPanel`, `ActivityFilesPanel`, `ActivityLinksPanel`) and their identity strips to compose `@memberjunction/ui-primitives-core/angular` (`mj-surface`, `mj-card`, `mj-badge`, `mj-row`, `mj-icon`), harden `RunView` scope/UUID/`CurrentUser` guards and `LogError` reporting, and preserve all `ClassFactory` registrations. Audited and skipped 6 interactive/specialized panels untouched (`ActivityHierarchyPanel`, `ActivityTypeHierarchyPanel`, `CompanySenderIdentitiesPanel`, `OrganizationAddressesPanel`, `OrganizationContactMethodsPanel`, `OrganizationHierarchyPanel`).
+- Updated dependencies [415b383]
+- Updated dependencies [10178ae]
+- Updated dependencies [47f3d0a]
+- Updated dependencies [2ab211b]
+- Updated dependencies [67cd036]
+- Updated dependencies [3309e4b]
+- Updated dependencies [5e792b3]
+- Updated dependencies [f31dcf3]
+- Updated dependencies [7ca8d3e]
+- Updated dependencies [4cd9a6a]
+- Updated dependencies [394a851]
+  - @mj-biz-apps/common-entities@7.0.0
+
 ## 5.67.0
 
 ### Minor Changes
