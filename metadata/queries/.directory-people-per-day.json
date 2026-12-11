@@ -5,7 +5,7 @@
       "CategoryID": "@lookup:MJ: Query Categories.Name=Common",
       "UserQuestion": "How many people were added on each of the last seven business days?",
       "Description": "The directory dashboard's \"people added\" bars: one row with a count for each of the last seven business days, today first.",
-      "TechnicalDescription": "Grain: one row. PeopleAddedD0 (today) to PeopleAddedD6: vwPeople rows whose __mj_CreatedAt falls on that business day, by fnBusinessDayOf against fnBusinessToday().Today (the BizApps business time zone). fnBusinessDayOf runs only on rows created in the last eight days. Separate from Common: Directory Dashboard Summary because fnBusinessDayOf cannot be inlined, which makes any statement that calls it single-threaded. No template parameters.",
+      "TechnicalDescription": "Grain: one row. PeopleAddedD0 (today) to PeopleAddedD6: vwPeople rows whose __mj_CreatedAt falls on that business day, by fnBusinessDayOf, against today taken as fnBusinessDayOf(SYSDATETIMEOFFSET()) (the BizApps business time zone). Not FROM fnBusinessToday(): a saved query may read only registered entities, so a table function in FROM returned no rows to non-admin users. fnBusinessDayOf runs only on rows created in the last eight days. Separate from Common: Directory Dashboard Summary because fnBusinessDayOf cannot be inlined, which makes any statement that calls it single-threaded. No template parameters.",
       "SQL": "@file:SQL/directory-people-per-day.sql",
       "Status": "Approved",
       "QualityRank": 9,

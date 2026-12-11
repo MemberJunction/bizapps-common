@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import type { EntityInfo } from '@memberjunction/core';
 import type { MJUserViewEntityExtended } from '@memberjunction/core-entities';
-import { EntityViewerModule, type RecordOpenedEvent } from '@memberjunction/ng-entity-viewer';
+import { EntityViewerModule, type EntityViewerConfig, type RecordOpenedEvent } from '@memberjunction/ng-entity-viewer';
 import { MJButtonDirective } from '@memberjunction/ng-ui-components';
 import { COMMON_ENTITIES } from '../data/entity-names';
 import { PersonEmail, PersonPhone } from '../data/directory-stats';
@@ -31,7 +31,8 @@ import { OpenCommonRecord, OpenNewCommonRecord } from '../open-record';
                 <input
                     class="mj-input"
                     type="search"
-                    placeholder="Search name, email, or organization"
+                    placeholder="Search by name, last name, title, or exact email"
+                    aria-label="Search"
                     [ngModel]="Search"
                     (ngModelChange)="Search = $event" />
             </div>
@@ -41,6 +42,7 @@ import { OpenCommonRecord, OpenNewCommonRecord } from '../open-record';
                         [Entity]="EntityInfo"
                         [ViewEntity]="View"
                         [FilterText]="Search"
+                        [Config]="ViewerConfig"
                         [ShowRecycleBin]="false"
                         (RecordOpened)="OnOpened($event)">
                     </mj-entity-viewer>
@@ -68,6 +70,11 @@ export class CommonPeoplePageComponent implements OnInit {
     private readonly cdr = inject(ChangeDetectorRef);
 
     public Search = '';
+    /**
+     * The page has its own search box, so the viewer's built-in filter box is hidden: two boxes
+     * that both filter the same grid read as two different searches (#542 item 11).
+     */
+    public readonly ViewerConfig: Partial<EntityViewerConfig> = { showFilter: false };
     public EntityInfo: EntityInfo | null = null;
     public View: MJUserViewEntityExtended | null = null;
     public EmptyText = 'Loading people…';

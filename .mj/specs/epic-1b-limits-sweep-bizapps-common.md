@@ -41,11 +41,11 @@ Every discovered bounding numeric literal is classified into one of the five can
 | Category | `packages/Angular` Hits | Other Packages & `scripts/` Hits | Total Hits | Slice 2 Resolution Status |
 |---|---:|---:|---:|---|
 | **`RunawayGuard`** | **0** | **0** | **0** | **Zero hits repository-wide.** Explicit `RunawayGuards` schema anchors (`ZeroHitsConfirmed: true`) exposed & unit-tested across all 4 resolver modules. |
-| **`ResourceGuard`** | 5 | 11 | 16 | 5 Angular + 7 Entities/ActivitySync guards routed through typed resolvers with finite bounds & upper-ceiling clamping; 1 test wait guard annotated `// ResourceGuard:`; 3 script/buffer bounds retained (`NoChange`). |
+| **`ResourceGuard`** | 10 | 11 | 21 | 5 Angular + 7 Entities/ActivitySync guards routed through typed resolvers with finite bounds & upper-ceiling clamping; 5 Angular caps from #542 (`ORG_HIERARCHY_CHILD_CAP`, `PARTY_ACTIVITY_LINK_CAP`, `MAX_THREAD_DEPTH`, `MAX_THREAD_NODES`, `ACTIVITY_COUNTS_MAX_WAIT_MS`) and 1 test wait guard annotated `// ResourceGuard:`; 3 script/buffer bounds retained (`NoChange`). |
 | **`ProtocolLimit`** | **0** | 5 | 5 | **Zero hits in `packages/Angular`.** All 5 sites in `packages/ActivitySync` (`SWEEP_WIDE_PAGE`, `MIN_SWEEP_WINDOW_MS`, `MIN_MAIL_WINDOW_MS`, `writer.ts` `Activity.Title` slices) annotated with inline `// ProtocolLimit:` comments. |
-| **`UX`** | 27 | 1 | 28 | 3 configurable Angular UX bounds (`PartySearchDebounceMs`, `PartyLookupMinTermLength`, `DirectoryLatestTakeCount`) routed through `ResolveCommonAngularLimits()`; 10 local thresholds annotated `// UX:`; 14 CSS/layout/single-row sites in Angular + 1 ActivitySync diagnostic slice retained (`NoChange`). |
-| **`Tuning`** | 5 | 16 | 21 | 5 Angular + 7 ActivitySync + 1 Server tuning constants routed through typed resolvers; 8 single-row `MaxRows: 1` lookup caps retained (`NoChange`). |
-| **Total** | **37** | **33** | **70** | **All 70 classified bounding literals accounted for and verified.** |
+| **`UX`** | 29 | 1 | 30 | 3 configurable Angular UX bounds (`PartySearchDebounceMs`, `PartyLookupMinTermLength`, `DirectoryLatestTakeCount`) routed through `ResolveCommonAngularLimits()`; 12 local thresholds annotated `// UX:` (2 from #542: the record Activities page size and the Activities search debounce); 14 CSS/layout/single-row sites in Angular + 1 ActivitySync diagnostic slice retained (`NoChange`). |
+| **`Tuning`** | 6 | 16 | 22 | 6 Angular (incl. `ActivitiesSearchLinkedMaxRows`, #542) + 7 ActivitySync + 1 Server tuning constants routed through typed resolvers; 8 single-row `MaxRows: 1` lookup caps retained (`NoChange`). |
+| **Total** | **45** | **33** | **78** | **All 78 classified bounding literals accounted for and verified.** |
 
 *(Note: In Slice 2, `LoadDirectorySnapshot` has 3 `MaxRows: 1000` `ResourceGuard` bounds — People, Organizations, Relationships — and 5 `Tuning` bounds in `packages/Angular`, plus 3 `UX` `LatestByCreated`/`PartyLookupMinTermLength`/`DEBOUNCE_MS` bounds routed to `limits.config.ts`.)*
 

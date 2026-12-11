@@ -83,6 +83,9 @@ export const DEFAULT_WITHDRAW_WINDOW_DAYS = DEFAULT_ACTIVITY_SYNC_LIMITS.Tuning.
 export const MAX_WITHDRAW_CHECKS = DEFAULT_ACTIVITY_SYNC_LIMITS.ResourceGuards.MaxWithdrawChecks;
 
 /** A withdrawn activity keeps its row (deal links, notes, holds) but gives up its dedupe key. */
+// Intentional copy of ACTIVITY_WITHDRAWN_* in common-entities, which the readers (the Angular feed)
+// use. This package imports common-entities for types only, so it keeps its own value;
+// withdrawal-marker.test.ts fails if the two drift.
 export const WITHDRAWN_PREFIX = 'withdrawn:';
 export const WITHDRAWN_TITLE = '(withdrawn by the mailbox owner)';
 

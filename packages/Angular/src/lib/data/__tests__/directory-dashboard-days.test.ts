@@ -1,6 +1,6 @@
 /**
  * The directory dashboard's "people added" bars are business days (golive #168): the per-day query
- * buckets __mj_CreatedAt by fnBusinessDayOf against fnBusinessToday(), and the labels name the same
+ * buckets __mj_CreatedAt by fnBusinessDayOf against the business today, and the labels name the same
  * days by the business zone. Bucketing or labelling by UTC put Thursday evening in Chicago under "Fri".
  *
  * The bars come from their own query, apart from the summary, because fnBusinessDayOf cannot be
@@ -97,7 +97,9 @@ describe('the directory people-per-day query', () => {
     const sql = stripComments(PER_DAY_SQL);
 
     it('buckets people by business day, against the business today', () => {
-        expect(sql).toContain('FROM [__mj_BizAppsCommon].[fnBusinessToday]() AS bt');
+        // Today is the scalar fnBusinessDayOf(now): MJ's query relation gate refuses a table function in FROM (#542).
+        expect(sql).toContain('FROM (SELECT [__mj_BizAppsCommon].[fnBusinessDayOf](SYSDATETIMEOFFSET()) AS Today) AS bt');
+        expect(sql).not.toContain('fnBusinessToday');
         expect(sql).toContain('SELECT [__mj_BizAppsCommon].[fnBusinessDayOf](x.__mj_CreatedAt) AS CreatedDay');
         for (let ago = 0; ago <= 6; ago++) {
             const day = ago === 0 ? 'bt.Today' : `DATEADD(DAY, -${ago}, bt.Today)`;

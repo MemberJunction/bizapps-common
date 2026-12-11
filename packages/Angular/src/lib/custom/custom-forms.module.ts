@@ -36,6 +36,7 @@ import { ActivityLinksPanel } from './panels/activity-links.panel';
 import { ActivityFilesPanel } from './panels/activity-files.panel';
 import { OrganizationStaffPanel } from './panels/organization-staff.panel';
 import { ActivityContentPanel } from './panels/activity-content.panel';
+import { OrganizationActivitiesPanel, PersonActivitiesPanel } from './panels/party-activities.panel';
 
 const PANELS = [
     PersonHeaderPanel,
@@ -85,6 +86,8 @@ const PANELS = [
         ActivityFilesPanel,
         ActivityContentPanel,
         OrganizationStaffPanel,
+        OrganizationActivitiesPanel,
+        PersonActivitiesPanel,
     ],
     exports: [
         ...PANELS,
@@ -102,6 +105,8 @@ const PANELS = [
         ActivityFilesPanel,
         ActivityContentPanel,
         OrganizationStaffPanel,
+        OrganizationActivitiesPanel,
+        PersonActivitiesPanel,
     ],
 })
 export class CustomFormsModule {}

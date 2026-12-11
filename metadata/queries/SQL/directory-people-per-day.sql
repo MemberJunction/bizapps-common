@@ -12,6 +12,11 @@
 -- No inline AT TIME ZONE: MJ's SQL parser cannot read it.
 --
 -- Single SELECT (no DECLARE / temp tables) so RunQuery can wrap it.
+--
+-- Today comes from the scalar fnBusinessDayOf(now), not FROM fnBusinessToday(): a saved query may
+-- read only registered entities, and MJ 6.3's relation gate refuses a table function in FROM, so
+-- the bars came back empty for every non-admin user (#542 item A). fnBusinessDayOf reads the zone
+-- from fnBusinessToday itself, so the two name the same day.
 SELECT
     ISNULL(SUM(CASE WHEN d.CreatedDay = bt.Today THEN 1 ELSE 0 END), 0) AS PeopleAddedD0,
     ISNULL(SUM(CASE WHEN d.CreatedDay = DATEADD(DAY, -1, bt.Today) THEN 1 ELSE 0 END), 0) AS PeopleAddedD1,
@@ -20,7 +25,7 @@ SELECT
     ISNULL(SUM(CASE WHEN d.CreatedDay = DATEADD(DAY, -4, bt.Today) THEN 1 ELSE 0 END), 0) AS PeopleAddedD4,
     ISNULL(SUM(CASE WHEN d.CreatedDay = DATEADD(DAY, -5, bt.Today) THEN 1 ELSE 0 END), 0) AS PeopleAddedD5,
     ISNULL(SUM(CASE WHEN d.CreatedDay = DATEADD(DAY, -6, bt.Today) THEN 1 ELSE 0 END), 0) AS PeopleAddedD6
-FROM [__mj_BizAppsCommon].[fnBusinessToday]() AS bt
+FROM (SELECT [__mj_BizAppsCommon].[fnBusinessDayOf](SYSDATETIMEOFFSET()) AS Today) AS bt
 LEFT JOIN
 (
     SELECT [__mj_BizAppsCommon].[fnBusinessDayOf](x.__mj_CreatedAt) AS CreatedDay
