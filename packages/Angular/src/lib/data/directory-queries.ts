@@ -31,6 +31,8 @@ export interface DirectoryDashboardSummary {
     OrganizationsMissingType: number;
     OrganizationsMissingWebsite: number;
     PeoplePerDay: DirectoryDayBar[];
+    /** True when the per-day query failed: the bars are unknown, not seven zeros. */
+    PeoplePerDayReadFailed: boolean;
     OrganizationTypeMix: DirectoryBarRow[];
     WorthALook: DirectoryAttentionItem[];
     Queues: DirectoryQueue[];
@@ -184,6 +186,7 @@ export async function LoadDirectoryDashboardSummary(): Promise<DirectoryDashboar
                   Current: ago === 0,
               }))
             : [],
+        PeoplePerDayReadFailed: !days,
         OrganizationTypeMix: mix,
         WorthALook: worth,
         Queues: queues.filter((q) => q.Count > 0),

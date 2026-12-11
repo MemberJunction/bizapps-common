@@ -15,6 +15,7 @@
 import {
     CompositeKey,
     IMetadataProvider,
+    LogError,
     Metadata,
     RunView,
     RunViewParams,
@@ -233,6 +234,7 @@ export async function LoadActivityArtifactsByIDs(
         const batchResults = await rv.RunViews<ActivityArtifactSummary>(paramsList, activeUser);
         for (const res of batchResults) {
             if (!res?.Success || !Array.isArray(res.Results)) {
+                LogError(`LoadActivityArtifactsByIDs: a linked-doc lookup failed: ${res?.ErrorMessage ?? 'no result'}`);
                 continue;
             }
             for (const row of res.Results) {
@@ -241,8 +243,9 @@ export async function LoadActivityArtifactsByIDs(
                 }
             }
         }
-    } catch {
-        // Degrade gracefully without emitting console errors; callers render the fallback badge state.
+    } catch (err) {
+        // Callers still render the fallback badge, but the failure is recorded, not hidden.
+        LogError('LoadActivityArtifactsByIDs: linked-doc lookup threw', undefined, err);
     }
 
     return result;
@@ -511,8 +514,8 @@ async function resolveArtifactTypeId(
         if (res.Success && res.Results.length > 0 && res.Results[0].ID) {
             return res.Results[0].ID;
         }
-    } catch {
-        // Fall through to null.
+    } catch (err) {
+        LogError(`Artifact type lookup failed for '${artifactTypeName}'`, undefined, err);
     }
     return null;
 }
@@ -520,8 +523,9 @@ async function resolveArtifactTypeId(
 async function deleteQuietly(entity: MJArtifactEntity | MJArtifactVersionEntity): Promise<void> {
     try {
         await entity.Delete();
-    } catch {
-        // Best-effort compensating cleanup; never mask the primary save failure.
+    } catch (err) {
+        // Best-effort compensating cleanup: log it, but never mask the primary save failure.
+        LogError('Compensating delete of a half-created MJ Doc failed', undefined, err);
     }
 }
 

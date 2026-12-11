@@ -22,6 +22,7 @@ import type { mjBizAppsCommonActivityEntity } from '@mj-biz-apps/common-entities
 
 const H = vi.hoisted(() => ({
     runView: vi.fn(),
+    runViews: vi.fn(),
     logError: vi.fn(),
 }));
 
@@ -29,6 +30,7 @@ vi.mock('@memberjunction/core', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@memberjunction/core')>();
     class MockRunView {
         public RunView = H.runView;
+        public RunViews = H.runViews;
         public static FromMetadataProvider(): MockRunView {
             return new MockRunView();
         }
@@ -41,7 +43,8 @@ vi.mock('@memberjunction/core', async (importOriginal) => {
 });
 
 import { LoadBizAppsCommonClient } from '../../../public-api';
-import { ActivityLinksPanel, type ActivityLinkRow } from './activity-links.panel';
+import { ActivityLinksPanel } from './activity-links.panel';
+import type { ActivityLinkRow } from '../../data/activity-participants';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LIB_ROOT = resolve(HERE, '..', '..');
@@ -82,6 +85,11 @@ function createTypedProvider(withUser = true): IMetadataProvider {
     const providerStub: Partial<IMetadataProvider> = {
         CurrentUser: withUser ? (userStub as UserInfo) : undefined,
         Entities: [],
+        // Linked entities are in metadata (a link is openable only then), but the name lookup finds
+        // nothing: resolved links fall back to the identity value for their name.
+        EntityByName: (name: string) =>
+            ({ ID: 'E-' + name, Name: name, PrimaryKeys: [{ Name: 'ID', NeedsQuotes: true }] }) as Partial<ReturnType<IMetadataProvider['EntityByName']>> as ReturnType<IMetadataProvider['EntityByName']>,
+        GetEntityRecordNames: async () => [],
     };
     return providerStub as IMetadataProvider;
 }
@@ -106,6 +114,7 @@ function createCdrStub(): ChangeDetectorRef {
 describe('ActivityLinksPanel (ui-primitives-core migration)', () => {
     beforeEach(() => {
         H.runView.mockReset();
+        H.runViews.mockReset();
         H.logError.mockReset();
         LoadBizAppsCommonClient();
     });
@@ -171,20 +180,23 @@ describe('ActivityLinksPanel (ui-primitives-core migration)', () => {
                 IdentityValue: 'Northwind Dairy Holdings',
             },
         ];
-        H.runView.mockResolvedValueOnce({ Success: true, Results: rows });
+        H.runViews.mockResolvedValueOnce([{ Success: true, Results: rows }]);
 
         const panel = new ActivityLinksPanel(createCdrStub());
         panel.Provider = createTypedProvider(true);
         panel.Record = createActivityRecord();
 
         await panel.loadLinks();
-        expect(H.runView).toHaveBeenCalledTimes(1);
-        expect(H.runView.mock.calls[0]?.[0]).toMatchObject({
+        expect(H.runViews).toHaveBeenCalledTimes(1);
+        expect(H.runViews.mock.calls[0]?.[0]?.[0]).toMatchObject({
             EntityName: 'MJ_BizApps_Common: Activity Links',
             ResultType: 'simple',
             CacheLocal: false,
         });
         expect(panel.Links).toHaveLength(1);
+        expect(panel.Links[0].DisplayName).toBe('Northwind Dairy Holdings');
+        expect(panel.DescribeLink(panel.Links[0])).toBe('Organizations');
+        expect(panel.LoadError).toBeNull();
         expect(panel.getRoleTone('Regarding')).toBe('info');
         expect(panel.getRoleTone('Organizer')).toBe('warning');
         expect(panel.getRoleTone('Attendee')).toBe('success');
@@ -197,28 +209,28 @@ describe('ActivityLinksPanel (ui-primitives-core migration)', () => {
         unsaved.Provider = createTypedProvider(true);
         unsaved.Record = createActivityRecord({ IsSaved: false });
         await unsaved.loadLinks();
-        expect(H.runView).not.toHaveBeenCalled();
+        expect(H.runViews).not.toHaveBeenCalled();
         expect(unsaved.Links).toEqual([]);
 
         const blankId = new ActivityLinksPanel(createCdrStub());
         blankId.Provider = createTypedProvider(true);
         blankId.Record = createActivityRecord({ ID: '' });
         await blankId.loadLinks();
-        expect(H.runView).not.toHaveBeenCalled();
+        expect(H.runViews).not.toHaveBeenCalled();
 
         const nonUuid = new ActivityLinksPanel(createCdrStub());
         nonUuid.Provider = createTypedProvider(true);
         nonUuid.Record = createActivityRecord({ ID: 'not-a-uuid' });
         await nonUuid.loadLinks();
-        expect(H.runView).not.toHaveBeenCalled();
+        expect(H.runViews).not.toHaveBeenCalled();
 
         const noUser = new ActivityLinksPanel(createCdrStub());
         noUser.Provider = createTypedProvider(false);
         noUser.Record = createActivityRecord();
         await noUser.loadLinks();
-        expect(H.runView).not.toHaveBeenCalled();
+        expect(H.runViews).not.toHaveBeenCalled();
 
-        H.runView.mockResolvedValueOnce({ Success: false, ErrorMessage: 'RLS denied', Results: [] });
+        H.runViews.mockResolvedValueOnce([{ Success: false, ErrorMessage: 'RLS denied', Results: [] }]);
         const denied = new ActivityLinksPanel(createCdrStub());
         denied.Provider = createTypedProvider(true);
         denied.Record = createActivityRecord();
@@ -226,12 +238,15 @@ describe('ActivityLinksPanel (ui-primitives-core migration)', () => {
         expect(H.logError).toHaveBeenCalled();
         expect(String(H.logError.mock.calls[0]?.[0])).toContain('ActivityLinksPanel.loadLinks');
         expect(denied.Links).toEqual([]);
+        // A failed load is an error state, never "no participants" (#542 item 6).
+        expect(denied.LoadError).toContain('RLS denied');
 
         H.logError.mockReset();
-        H.runView.mockRejectedValueOnce(new Error('Query timeout'));
+        H.runViews.mockRejectedValueOnce(new Error('Query timeout'));
         await denied.loadLinks();
         expect(H.logError).toHaveBeenCalled();
         expect(String(H.logError.mock.calls[0]?.[0])).toContain('ActivityLinksPanel.loadLinks');
         expect(denied.IsLoading).toBe(false);
+        expect(denied.LoadError).toBe('Query timeout');
     });
 });

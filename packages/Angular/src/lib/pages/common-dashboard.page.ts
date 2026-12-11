@@ -137,7 +137,7 @@ import { OpenCommonRecord, OpenNewCommonRecord } from '../open-record';
                                 <span class="mjc-card__meta">last 7 days</span>
                             </header>
                             <div class="mjc-card__body">
-                                @if (Headline.ReadFailed) {
+                                @if (Headline.ReadFailed || PeoplePerDayReadFailed) {
                                     <mj-empty-state
                                         Variant="warning"
                                         Title="Could not be read"
@@ -554,6 +554,7 @@ export class CommonDashboardPageComponent implements OnInit, OnDestroy {
     private destroyed = false;
     public Queues: DirectoryQueue[] = [];
     public PeoplePerDay: DirectoryDayBar[] = [];
+    public PeoplePerDayReadFailed = false;
     public OrganizationTypeMix: DirectoryBarRow[] = [];
     public PersonEntity: EntityInfo | null = null;
     public RelationshipEntity: EntityInfo | null = null;
@@ -594,6 +595,7 @@ export class CommonDashboardPageComponent implements OnInit, OnDestroy {
             if (summary) {
                 this.Queues = summary.Queues;
                 this.PeoplePerDay = summary.PeoplePerDay;
+                this.PeoplePerDayReadFailed = summary.PeoplePerDayReadFailed;
                 this.OrganizationTypeMix = summary.OrganizationTypeMix;
                 this.WorthALook = summary.WorthALook;
             }

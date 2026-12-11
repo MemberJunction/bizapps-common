@@ -14,7 +14,7 @@
     <mj-collapsible-panel
         SectionKey="organizationIdentity"
         SectionName="Organization Identity"
-        Icon="fa fa-info-circle"
+        Icon="fa-solid fa-circle-info"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
@@ -98,7 +98,7 @@
     <mj-collapsible-panel
         SectionKey="hierarchyAndStructure"
         SectionName="Hierarchy and Structure"
-        Icon="fa fa-info-circle"
+        Icon="fa-solid fa-circle-info"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
@@ -109,46 +109,6 @@
             [EditMode]="EditMode"
             [FormContext]="formContext"
             LinkType="Record"
-        ></mj-form-field>
-        <mj-form-field 
-            [Record]="record"
-            [ShowLabel]="true"
-            FieldName="RootParentID"
-            Type="textbox"
-            [EditMode]="EditMode"
-            [FormContext]="formContext"
-        ></mj-form-field>
-        <mj-form-field 
-            [Record]="record"
-            [ShowLabel]="true"
-            FieldName="ParentIDDepth"
-            Type="textbox"
-            [EditMode]="EditMode"
-            [FormContext]="formContext"
-        ></mj-form-field>
-        <mj-form-field 
-            [Record]="record"
-            [ShowLabel]="true"
-            FieldName="ParentIDPath"
-            Type="textbox"
-            [EditMode]="EditMode"
-            [FormContext]="formContext"
-        ></mj-form-field>
-        <mj-form-field 
-            [Record]="record"
-            [ShowLabel]="true"
-            FieldName="ParentIDIsLeaf"
-            Type="textbox"
-            [EditMode]="EditMode"
-            [FormContext]="formContext"
-        ></mj-form-field>
-        <mj-form-field 
-            [Record]="record"
-            [ShowLabel]="true"
-            FieldName="ParentIDChildCount"
-            Type="textbox"
-            [EditMode]="EditMode"
-            [FormContext]="formContext"
         ></mj-form-field>
         <mj-form-field 
             [Record]="record"
@@ -165,7 +125,7 @@
     <mj-collapsible-panel
         SectionKey="contactInformation"
         SectionName="Contact Information"
-        Icon="fa fa-address-card"
+        Icon="fa-solid fa-address-card"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
@@ -233,7 +193,7 @@
     <mj-collapsible-panel
         SectionKey="locationAndAddress"
         SectionName="Location and Address"
-        Icon="fa fa-map-marker-alt"
+        Icon="fa-solid fa-location-dot"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
@@ -315,7 +275,7 @@
     <mj-collapsible-panel
         SectionKey="organizationMetrics"
         SectionName="Organization Metrics"
-        Icon="fa fa-chart-line"
+        Icon="fa-solid fa-chart-line"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
@@ -333,7 +293,7 @@
     <mj-collapsible-panel
         SectionKey="systemMetadata"
         SectionName="System Metadata"
-        Icon="fa fa-cog"
+        Icon="fa-solid fa-gear"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
@@ -365,7 +325,7 @@
     <mj-collapsible-panel
         SectionKey="mJBizAppsCommonOrganizations"
         SectionName="MJ_BizApps_Common: Organizations"
-        Icon="fa fa-building"
+        Icon="fa-solid fa-building"
         Variant="related-entity"
         [Form]="this"
         [FormContext]="formContext"
@@ -390,7 +350,7 @@
     <mj-collapsible-panel
         SectionKey="mJBizAppsCommonRelationshipsToOrganizationID"
         SectionName="MJ_BizApps_Common: Relationships"
-        Icon="fa fa-handshake"
+        Icon="fa-solid fa-handshake"
         Variant="related-entity"
         [Form]="this"
         [FormContext]="formContext"
@@ -415,7 +375,7 @@
     <mj-collapsible-panel
         SectionKey="mJBizAppsCommonContactMethods"
         SectionName="MJ_BizApps_Common: Contact Methods"
-        Icon="fa fa-address-book"
+        Icon="fa-solid fa-address-book"
         Variant="related-entity"
         [Form]="this"
         [FormContext]="formContext"
@@ -440,7 +400,7 @@
     <mj-collapsible-panel
         SectionKey="mJBizAppsCommonRelationshipsFromOrganizationID"
         SectionName="MJ_BizApps_Common: Relationships"
-        Icon="fa fa-handshake"
+        Icon="fa-solid fa-handshake"
         Variant="related-entity"
         [Form]="this"
         [FormContext]="formContext"
@@ -465,7 +425,7 @@
     <mj-collapsible-panel
         SectionKey="mJBizAppsCommonContactMethodConsents"
         SectionName="Contact Method Consents"
-        Icon="fa fa-shield-alt"
+        Icon="fa-solid fa-shield-alt"
         Variant="related-entity"
         [Form]="this"
         [FormContext]="formContext"

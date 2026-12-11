@@ -752,7 +752,8 @@
     },
     "fields": {
       "AllowUserSearchAPI": false,
-      "AutoUpdateAllowUserSearchAPI": false
+      "AutoUpdateAllowUserSearchAPI": false,
+      "Icon": "fa-solid fa-paperclip"
     },
     "sync": {
       "lastModified": "2026-09-17T23:07:00.419Z",
@@ -765,7 +766,8 @@
     },
     "fields": {
       "AllowUserSearchAPI": false,
-      "AutoUpdateAllowUserSearchAPI": false
+      "AutoUpdateAllowUserSearchAPI": false,
+      "Icon": "fa-solid fa-link"
     },
     "sync": {
       "lastModified": "2026-09-17T23:07:00.417Z",

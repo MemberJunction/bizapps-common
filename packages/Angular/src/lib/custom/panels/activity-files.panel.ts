@@ -86,6 +86,13 @@ export interface ActivityFileRow {
                         </span>
                         <span mjRowContent class="mja-files-loading">Loading attachments...</span>
                     </mj-row>
+                } @else if (LoadError) {
+                    <mj-row Density="sm" Tone="error">
+                        <span mjRowLeading aria-hidden="true">
+                            <mj-icon Name="alert-triangle" Size="sm" Tone="error" [Decorative]="true" />
+                        </span>
+                        <span mjRowContent class="mja-files-error" role="alert">Couldn't load attachments. {{ LoadError }}</span>
+                    </mj-row>
                 } @else if (Files.length === 0) {
                     <mj-row Density="sm" Tone="neutral">
                         <span mjRowLeading aria-hidden="true">
@@ -139,6 +146,8 @@ export interface ActivityFileRow {
     `,
     styles: [`
         :host { display: block; width: 100%; margin-bottom: var(--mj-space-4, 16px); }
+
+        .mja-files-error { color: var(--mj-status-error-text); font-size: 13px; }
 
         .mja-files-empty,
         .mja-files-loading {
@@ -235,6 +244,10 @@ export class ActivityFilesPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
     @Input() public Provider?: IMetadataProvider;
     public Files: ActivityFileRow[] = [];
     public IsLoading = false;
+    /** Why the last load failed, or null. A failed load is never shown as "no attachments". */
+    public LoadError: string | null = null;
+    /** Bumped per load, so a slow answer for the previous record cannot overwrite this one's. */
+    private loadSequence = 0;
 
     constructor(@Optional() private readonly cdr?: ChangeDetectorRef) {
         super();
@@ -251,6 +264,7 @@ export class ActivityFilesPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
     }
 
     public async loadFiles(): Promise<void> {
+        const sequence = ++this.loadSequence;
         const recordId = this.Record?.ID?.trim() ?? '';
         if (!recordId || !this.Record?.IsSaved || !IsValidUUID(recordId)) {
             this.Files = [];
@@ -269,6 +283,7 @@ export class ActivityFilesPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
         }
 
         this.IsLoading = true;
+        this.LoadError = null;
         this.cdr?.markForCheck();
 
         try {
@@ -281,18 +296,24 @@ export class ActivityFilesPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
                 ResultType: 'simple',
                 CacheLocal: false,
             });
+            if (sequence !== this.loadSequence) return;
             if (res.Success && res.Results) {
                 this.Files = res.Results;
             } else {
                 this.Files = [];
-                LogError(`ActivityFilesPanel.loadFiles: failed to load files for activity '${recordId}': ${res.ErrorMessage ?? 'unknown error'}`);
+                this.LoadError = res.ErrorMessage ?? 'unknown error';
+                LogError(`ActivityFilesPanel.loadFiles: failed to load files for activity '${recordId}': ${this.LoadError}`);
             }
         } catch (err) {
+            if (sequence !== this.loadSequence) return;
             this.Files = [];
-            LogError('ActivityFilesPanel.loadFiles failed', undefined, err);
+            this.LoadError = err instanceof Error ? err.message : String(err);
+            LogError(`ActivityFilesPanel.loadFiles failed for activity '${recordId}'`, undefined, err);
         } finally {
-            this.IsLoading = false;
-            this.cdr?.markForCheck();
+            if (sequence === this.loadSequence) {
+                this.IsLoading = false;
+                this.cdr?.markForCheck();
+            }
         }
     }
 

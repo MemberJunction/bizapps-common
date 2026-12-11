@@ -11,7 +11,8 @@ import {
     inject
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { CompositeKey, Metadata, RunView } from '@memberjunction/core';
+import { CompositeKey, LogError, Metadata, RunView } from '@memberjunction/core';
+import { SharedGenericModule } from '@memberjunction/ng-shared-generic';
 import { NormalizeUUID, UUIDsEqual } from '@memberjunction/global';
 import { UserInfoEngine } from '@memberjunction/core-entities';
 import type { FormNavigationEvent } from '@memberjunction/ng-base-forms';
@@ -51,14 +52,18 @@ function partyNodeKey(prefix: 'person' | 'org', id: string): string {
 @Component({
     selector: 'bizapps-relationship-graph',
     standalone: true,
-    imports: [CommonModule, GraphViewComponent],
+    imports: [CommonModule, GraphViewComponent, SharedGenericModule],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
         <div class="bizapps-rel-graph-container" [style.height]="Height">
             @if (IsLoading) {
                 <div class="bizapps-rel-graph-loading">
-                    <i class="fa-solid fa-spinner fa-spin" style="font-size: 24px; color: var(--mj-brand-primary);"></i>
-                    <span>Loading relationship graph...</span>
+                    <mj-loading text="Loading relationship graph…" size="medium"></mj-loading>
+                </div>
+            } @else if (LoadError) {
+                <div class="bizapps-rel-graph-empty" role="alert">
+                    <i class="fa-solid fa-triangle-exclamation" style="font-size: 32px; color: var(--mj-status-error-text);"></i>
+                    <p>Couldn't load relationships. {{ LoadError }}</p>
                 </div>
             } @else if (Nodes.length === 0) {
                 <div class="bizapps-rel-graph-empty">
@@ -129,6 +134,8 @@ export class CommonRelationshipGraphComponent implements OnInit, OnChanges {
     public FocalNodeID?: string;
     public LayoutMode: GraphLayoutMode = 'force';
     public IsLoading = false;
+    /** Why the graph failed to load, or null. A failed load is never shown as "no relationships". */
+    public LoadError: string | null = null;
 
     public readonly GraphCategories: GraphCategoryConfig[] = [
         { Category: 'person', Label: 'Person', Color: 'var(--mj-status-success)', IconClass: 'fa-solid fa-user' },
@@ -197,6 +204,7 @@ export class CommonRelationshipGraphComponent implements OnInit, OnChanges {
         }
 
         this.IsLoading = true;
+        this.LoadError = null;
         this.cdr.markForCheck();
 
         try {
@@ -220,17 +228,19 @@ export class CommonRelationshipGraphComponent implements OnInit, OnChanges {
                 ResultType: 'simple'
             });
 
-            if (result.Success && result.Results) {
-                this.BuildGraphFromRelationships(result.Results);
-                if (cacheKey) {
-                    CommonRelationshipGraphComponent.graphCache.set(cacheKey, {
-                        nodes: [...this.Nodes],
-                        edges: [...this.Edges]
-                    });
-                }
+            if (!result.Success) {
+                throw new Error(result.ErrorMessage ?? 'unknown error');
+            }
+            this.BuildGraphFromRelationships(result.Results ?? []);
+            if (cacheKey) {
+                CommonRelationshipGraphComponent.graphCache.set(cacheKey, {
+                    nodes: [...this.Nodes],
+                    edges: [...this.Edges]
+                });
             }
         } catch (e) {
-            console.error('Failed to load relationship graph:', e);
+            this.LoadError = e instanceof Error ? e.message : String(e);
+            LogError(`CommonRelationshipGraph: failed to load relationships for '${this.FocalNodeID}'`, undefined, e);
         } finally {
             this.IsLoading = false;
             this.cdr.markForCheck();
@@ -362,11 +372,13 @@ export class CommonRelationshipGraphComponent implements OnInit, OnChanges {
                 ResultType: 'simple'
             });
 
-            if (result.Success && result.Results) {
-                this.AppendIncrementalRelationships(result.Results, event.CurrentDepth);
+            if (!result.Success) {
+                throw new Error(result.ErrorMessage ?? 'unknown error');
             }
+            this.AppendIncrementalRelationships(result.Results ?? [], event.CurrentDepth);
         } catch (e) {
-            console.error('Failed to expand graph hops:', e);
+            // The graph already drawn stays; only this hop is missing, so it is logged, not shown.
+            LogError(`CommonRelationshipGraph: failed to expand '${event.Node.ID}'`, undefined, e);
         }
     }
 

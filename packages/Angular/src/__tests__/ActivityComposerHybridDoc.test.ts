@@ -17,6 +17,9 @@ import {
     MJArtifactVersionEntity,
     UserInfoEngine,
 } from '@memberjunction/core-entities';
+import { ACTIVITY_COUNTS_MAX_WAIT_MS } from '../lib/pages/activities-dashboard.page';
+import type { DestroyRef } from '@angular/core';
+import type { ActivityLinkRow } from '../lib/data/activity-participants';
 import { NormalizeUUID } from '@memberjunction/global';
 import type { FormNavigationEvent } from '@memberjunction/ng-base-forms';
 import type { NavigationService } from '@memberjunction/ng-shared';
@@ -196,7 +199,7 @@ function createProviderHarness(options?: {
     supportsTransactionGroup?: boolean;
     tgSubmitResult?: boolean;
     runViewHandler?: (params: RunViewParams) => RunViewResult<ActivityArtifactSummary | ActivityDashboardRow>;
-    runViewsHandler?: (paramsList: RunViewParams[]) => RunViewResult<ActivityArtifactSummary>[];
+    runViewsHandler?: (paramsList: RunViewParams[]) => RunViewResult<ActivityArtifactSummary | ActivityDashboardRow>[];
     canReadArtifacts?: boolean;
 }): MockProviderHarness {
     const requestedEntities: string[] = [];
@@ -219,7 +222,7 @@ function createProviderHarness(options?: {
 
     const providerObj: Partial<IMetadataProvider> & {
         RunView: (params: RunViewParams) => Promise<RunViewResult<ActivityArtifactSummary | ActivityDashboardRow>>;
-        RunViews: (paramsList: RunViewParams[]) => Promise<RunViewResult<ActivityArtifactSummary>[]>;
+        RunViews: (paramsList: RunViewParams[]) => Promise<RunViewResult<ActivityArtifactSummary | ActivityDashboardRow>[]>;
     } = {
         CurrentUser: mockUser,
         EntityByName: (name: string) =>
@@ -283,6 +286,9 @@ function createProviderHarness(options?: {
 
     const provider = providerObj as IMetadataProvider;
 
+    // The feed resolves type chips from the taxonomy cache; nothing to load in a unit test.
+    vi.spyOn(CommonEngine.Instance, 'Config').mockResolvedValue(undefined);
+
     vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue({
         RunView: providerObj.RunView,
         RunViews: providerObj.RunViews,
@@ -298,6 +304,27 @@ function createProviderHarness(options?: {
         versionRecord,
         tgVariables,
         tgSubmit,
+    };
+}
+
+
+function viewResult<T>(results: T[], total = results.length): RunViewResult<T> {
+    return { Success: true, Results: results, UserView: null, RowCount: results.length, TotalRowCount: total, ExecutionTime: 1, ErrorMessage: '' };
+}
+
+type FeedOrArtifact = ActivityArtifactSummary | ActivityDashboardRow;
+
+/**
+ * Serves the Activities page: the timeline page (one RunView), then in one batch each the KPI
+ * counts (Activities, count_only) and the linked-doc hydration (MJ: Artifacts).
+ */
+function feedHandlers(rows: ActivityDashboardRow[], artifacts: ActivityArtifactSummary[] = []) {
+    return {
+        runViewHandler: (): RunViewResult<FeedOrArtifact> => viewResult<FeedOrArtifact>(rows),
+        runViewsHandler: (paramsList: RunViewParams[]): RunViewResult<FeedOrArtifact>[] =>
+            paramsList[0]?.EntityName === 'MJ_BizApps_Common: Activities'
+                ? paramsList.map(() => viewResult<FeedOrArtifact>([], rows.length))
+                : paramsList.map(() => viewResult<FeedOrArtifact>(artifacts)),
     };
 }
 
@@ -389,6 +416,8 @@ describe('Common.Activity Hybrid MJ Doc UI & Fast-Path Capture', () => {
                     Status: 'Logged',
                     Outcome: null,
                     Location: null,
+                    Visibility: 'Internal',
+                    ActivitySyncConnectionID: null,
                     ActivityTypeID: ACTIVITY_TYPE_NOTE_ID,
                     ActivityType: 'Note',
                     Source: 'Manual',
@@ -408,6 +437,8 @@ describe('Common.Activity Hybrid MJ Doc UI & Fast-Path Capture', () => {
                     Status: 'Logged',
                     Outcome: 'Connected',
                     Location: null,
+                    Visibility: 'Internal',
+                    ActivitySyncConnectionID: null,
                     ActivityTypeID: ACTIVITY_TYPE_CALL_ID,
                     ActivityType: 'Call',
                     Source: 'Manual',
@@ -419,26 +450,19 @@ describe('Common.Activity Hybrid MJ Doc UI & Fast-Path Capture', () => {
                 },
             ];
 
-            const harness = createProviderHarness({
-                runViewHandler: () => ({
-                    Success: true,
-                    Results: rows,
-                    UserView: null,
-                    RowCount: rows.length,
-                    TotalRowCount: rows.length,
-                    ExecutionTime: 2,
-                    ErrorMessage: '',
-                }),
-            });
+            const harness = createProviderHarness(feedHandlers(rows));
 
             const page = new CommonActivitiesPageComponent(undefined, null, undefined);
             page.Provider = harness.provider;
             await page.LoadActivities();
 
-            // Exactly 1 RunView for Activities, ZERO RunViews for MJ: Artifacts
+            // The timeline page, then one batch of Activities counts; ZERO queries for MJ: Artifacts
             expect(harness.runViewCalls).toHaveLength(1);
-            expect(harness.runViewCalls[0].EntityName).toBe('MJ_BizApps_Common: Activities');
-            expect(harness.runViewsCalls).toHaveLength(0);
+            expect(harness.runViewCalls[0]).toMatchObject({ EntityName: 'MJ_BizApps_Common: Activities', SkipTotalRowCount: true });
+            expect(harness.runViewsCalls).toHaveLength(1);
+            expect(harness.runViewsCalls[0].every((p) => p.EntityName === 'MJ_BizApps_Common: Activities' && p.ResultType === 'count_only')).toBe(true);
+            expect(page.KPIs?.Total).toBe(rows.length);
+            expect(page.LoadError).toBeNull();
             expect(page.GetArtifactBadge(rows[0])).toEqual({ Status: 'none' });
         });
     });
@@ -506,7 +530,7 @@ describe('Common.Activity Hybrid MJ Doc UI & Fast-Path Capture', () => {
             });
         });
 
-        it('degrades gracefully with zero console.error calls when RunViews fails or user lacks read permission', async () => {
+        it('falls back to the unavailable badge, and logs the failure, when RunViews fails or the user lacks read permission', async () => {
             const consoleErrSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
             const deniedHarness = createProviderHarness({ canReadArtifacts: false });
@@ -526,7 +550,8 @@ describe('Common.Activity Hybrid MJ Doc UI & Fast-Path Capture', () => {
                 ArtifactID: ARTIFACT_ID_1,
                 FallbackLabel: 'Linked MJ Doc (Unavailable)',
             });
-            expect(consoleErrSpy).not.toHaveBeenCalled();
+            // A failed lookup is recorded, never swallowed (#542). A permission gap is not an error.
+            expect(consoleErrSpy).toHaveBeenCalled();
         });
     });
 
@@ -739,6 +764,8 @@ describe('Common.Activity Hybrid MJ Doc UI & Fast-Path Capture', () => {
                     Status: 'Completed',
                     Outcome: 'Interested',
                     Location: 'Zoom',
+                    Visibility: 'Internal',
+                    ActivitySyncConnectionID: null,
                     ActivityTypeID: ACTIVITY_TYPE_MEETING_ID,
                     ActivityType: 'Meeting',
                     Source: 'Manual',
@@ -758,6 +785,8 @@ describe('Common.Activity Hybrid MJ Doc UI & Fast-Path Capture', () => {
                     Status: 'Logged',
                     Outcome: null,
                     Location: null,
+                    Visibility: 'Internal',
+                    ActivitySyncConnectionID: null,
                     ActivityTypeID: ACTIVITY_TYPE_CALL_ID,
                     ActivityType: 'Call',
                     Source: 'Manual',
@@ -777,6 +806,8 @@ describe('Common.Activity Hybrid MJ Doc UI & Fast-Path Capture', () => {
                     Status: 'Logged',
                     Outcome: null,
                     Location: null,
+                    Visibility: 'Internal',
+                    ActivitySyncConnectionID: null,
                     ActivityTypeID: ACTIVITY_TYPE_NOTE_ID,
                     ActivityType: 'Note',
                     Source: 'Manual',
@@ -788,28 +819,9 @@ describe('Common.Activity Hybrid MJ Doc UI & Fast-Path Capture', () => {
                 },
             ];
 
-            const harness = createProviderHarness({
-                runViewHandler: () => ({
-                    Success: true,
-                    Results: rows,
-                    UserView: null,
-                    RowCount: rows.length,
-                    TotalRowCount: rows.length,
-                    ExecutionTime: 2,
-                    ErrorMessage: '',
-                }),
-                runViewsHandler: () => [
-                    {
-                        Success: true,
-                        Results: [{ ID: ARTIFACT_ID_1, Name: 'Q4 Executive Brief', Type: 'Markdown Document' }],
-                        UserView: null,
-                        RowCount: 1,
-                        TotalRowCount: 1,
-                        ExecutionTime: 2,
-                        ErrorMessage: '',
-                    },
-                ],
-            });
+            const harness = createProviderHarness(feedHandlers(rows, [
+                { ID: ARTIFACT_ID_1, Name: 'Q4 Executive Brief', Type: 'Markdown Document' },
+            ]));
 
             const openArtifact = vi.fn();
             const page = new CommonActivitiesPageComponent(
@@ -820,7 +832,9 @@ describe('Common.Activity Hybrid MJ Doc UI & Fast-Path Capture', () => {
             page.Provider = harness.provider;
 
             await page.LoadActivities();
-            expect(harness.runViewsCalls).toHaveLength(1);
+            // One batch for the counts, one for the linked docs.
+            expect(harness.runViewsCalls).toHaveLength(2);
+            expect(harness.runViewsCalls.some((batch) => batch[0]?.EntityName === MJ_ARTIFACT_ENTITIES.Artifact)).toBe(true);
             expect(page.HydratedArtifacts.get(NormalizeUUID(ARTIFACT_ID_1))?.Name).toBe('Q4 Executive Brief');
 
             expect(page.GetArtifactBadge(rows[0])).toEqual({
@@ -865,6 +879,186 @@ describe('Common.Activity Hybrid MJ Doc UI & Fast-Path Capture', () => {
             } finally {
                 Metadata.Provider = prevProvider;
             }
+        });
+    });
+});
+
+describe('CommonActivitiesPage: late results and a failed Load more (#542 review)', () => {
+    function feedRow(id: string, artifactID: string | null): ActivityDashboardRow {
+        return {
+            ID: id, Title: 'Row ' + id.slice(-1), Description: null, StartedAt: '2026-11-26T15:00:00Z', EndedAt: null,
+            Direction: 'Internal', Status: 'Logged', Outcome: null, Location: null, Visibility: 'Internal',
+            ActivitySyncConnectionID: null, ActivityTypeID: ACTIVITY_TYPE_NOTE_ID, ActivityType: 'Note', Source: 'Manual',
+            SourceSystem: null, LoggedByUser: 'Alex Rivera', ArtifactID: artifactID, Artifact: null, __mj_CreatedAt: '2026-11-26T15:00:00Z',
+        };
+    }
+
+    beforeEach(() => {
+        vi.restoreAllMocks();
+        vi.spyOn(UserInfoEngine.Instance, 'GetSetting').mockReturnValue(undefined);
+        vi.spyOn(UserInfoEngine.Instance, 'SetSettingDebounced').mockImplementation(() => undefined);
+    });
+
+    it('ignores an older doc hydration that resolves after a newer one', async () => {
+        const harness = createProviderHarness();
+        const pending: Array<(r: RunViewResult<FeedOrArtifact>[]) => void> = [];
+        vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue({
+            RunViews: vi.fn(() => new Promise<RunViewResult<FeedOrArtifact>[]>((resolve) => pending.push(resolve))),
+        } as Partial<RunView> as RunView);
+        const page = new CommonActivitiesPageComponent(undefined, null, undefined);
+        page.Provider = harness.provider;
+
+        const older = page.HydrateLinkedArtifacts([feedRow('A0000000-0000-4000-8000-000000000001', ARTIFACT_ID_1)]);
+        const newer = page.HydrateLinkedArtifacts([feedRow('A0000000-0000-4000-8000-000000000002', ARTIFACT_ID_2)]);
+        await vi.waitFor(() => expect(pending).toHaveLength(2));
+        pending[1]([viewResult<FeedOrArtifact>([{ ID: ARTIFACT_ID_2, Name: 'Newer doc', Type: 'Markdown Document' }])]);
+        await newer;
+        pending[0]([viewResult<FeedOrArtifact>([{ ID: ARTIFACT_ID_1, Name: 'Older doc', Type: 'Markdown Document' }])]);
+        await older;
+
+        expect(page.HydratedArtifacts.get(NormalizeUUID(ARTIFACT_ID_2))?.Name).toBe('Newer doc');
+        expect(page.HydratedArtifacts.has(NormalizeUUID(ARTIFACT_ID_1))).toBe(false);
+    });
+
+    it('reports counts that never answer as a failure, not a stuck "…"', async () => {
+        vi.useFakeTimers();
+        try {
+            const rows = [feedRow('A0000000-0000-4000-8000-000000000001', null)];
+            const page = new CommonActivitiesPageComponent(undefined, null, undefined);
+            page.Provider = createProviderHarness().provider;
+            // Override the harness's factory: the page reads, the counts never answer.
+            vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue({
+                RunView: vi.fn(async () => viewResult<FeedOrArtifact>(rows)),
+                RunViews: vi.fn(() => new Promise<RunViewResult<FeedOrArtifact>[]>(() => undefined)),
+            } as Partial<RunView> as RunView);
+
+            const load = page.LoadActivities();
+            await vi.advanceTimersByTimeAsync(ACTIVITY_COUNTS_MAX_WAIT_MS);
+            await load;
+
+            expect(page.Activities).toHaveLength(1);
+            expect(page.KPIs).toBeNull();
+            expect(page.CountsError).toContain('counting took longer than 45 s');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('keeps the loaded rows when Load more fails, and reports only the next page', async () => {
+        const rows = [feedRow('A0000000-0000-4000-8000-000000000001', null), feedRow('A0000000-0000-4000-8000-000000000002', null)];
+        let pageReads = 0;
+        const harness = createProviderHarness({
+            runViewHandler: (): RunViewResult<FeedOrArtifact> => (++pageReads === 1
+                ? viewResult<FeedOrArtifact>(rows)
+                : { ...viewResult<FeedOrArtifact>([]), Success: false, ErrorMessage: 'timeout' }),
+            runViewsHandler: (paramsList: RunViewParams[]) => paramsList.map(() => viewResult<FeedOrArtifact>([], 10)),
+        });
+        const page = new CommonActivitiesPageComponent(undefined, null, undefined);
+        page.Provider = harness.provider;
+        await page.LoadActivities();
+        expect(page.HasMore).toBe(true);
+
+        await page.LoadMoreActivities();
+
+        expect(page.Activities).toHaveLength(2);
+        expect(page.LoadError).toBeNull();
+        expect(page.LoadMoreError).toContain('timeout');
+    });
+    describe('paging and stale results (review of #544)', () => {
+        const id = (n: number): string => `A0000000-0000-4000-8000-00000000000${n}`;
+
+        it('drops rows a newer sync pushed into the next page, so no row shows twice', async () => {
+            let reads = 0;
+            const harness = createProviderHarness({
+                runViewHandler: () => viewResult<FeedOrArtifact>(++reads === 1 ? [feedRow(id(1), null), feedRow(id(2), null)] : [feedRow(id(2), null), feedRow(id(3), null)]),
+                runViewsHandler: (paramsList: RunViewParams[]) => paramsList.map(() => viewResult<FeedOrArtifact>([], 10)),
+            });
+            const page = new CommonActivitiesPageComponent(undefined, null, undefined);
+            page.Provider = harness.provider;
+            await page.LoadActivities();
+            await page.LoadMoreActivities();
+            expect(page.Activities.map((a) => a.ID)).toEqual([id(1), id(2), id(3)]);
+        });
+
+        it('does not keep "Loading…" on Load more after a filter change, and drops the old page', async () => {
+            let reads = 0;
+            let releaseOld: (r: RunViewResult<FeedOrArtifact>) => void = () => undefined;
+            const harness = createProviderHarness({ runViewsHandler: (paramsList: RunViewParams[]) => paramsList.map(() => viewResult<FeedOrArtifact>([], 10)) });
+            vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue({
+                RunView: vi.fn(() => {
+                    reads++;
+                    if (reads === 2) return new Promise<RunViewResult<FeedOrArtifact>>((resolve) => { releaseOld = resolve; });
+                    return Promise.resolve(viewResult<FeedOrArtifact>([feedRow(id(reads === 1 ? 1 : 5), null)]));
+                }),
+                RunViews: vi.fn(async (paramsList: RunViewParams[]) => paramsList.map(() => viewResult<FeedOrArtifact>([], 10))),
+            } as Partial<RunView> as RunView);
+            const page = new CommonActivitiesPageComponent(undefined, null, undefined);
+            page.Provider = harness.provider;
+            await page.LoadActivities();
+            const more = page.LoadMoreActivities();
+            await vi.waitFor(() => expect(reads).toBe(2));
+            const reload = page.LoadActivities();
+            expect(page.IsLoadingMore).toBe(false);
+            await reload;
+            releaseOld(viewResult<FeedOrArtifact>([feedRow(id(2), null)]));
+            await more;
+            expect(page.IsLoadingMore).toBe(false);
+            expect(page.Activities.map((a) => a.ID)).toEqual([id(5)]);
+        });
+
+        it('runs the feed once when a chip is clicked while a typed search is still waiting', async () => {
+            vi.useFakeTimers();
+            try {
+                const harness = createProviderHarness({ runViewsHandler: (paramsList: RunViewParams[]) => paramsList.map(() => viewResult<FeedOrArtifact>([], 0)) });
+                const page = new CommonActivitiesPageComponent(undefined, null, undefined);
+                page.Provider = harness.provider;
+                const loads = vi.spyOn(page, 'LoadActivities');
+                page.SearchQuery = 'quarterly';
+                page.OnSearchChanged();
+                page.SetTypeFilter('note');
+                await vi.advanceTimersByTimeAsync(1_000);
+                expect(loads).toHaveBeenCalledTimes(1);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it('reports nothing for counts still running when the page is destroyed', async () => {
+            vi.useFakeTimers();
+            try {
+                const onDestroy: Array<() => void> = [];
+                const destroyRef = { onDestroy: (cb: () => void) => { onDestroy.push(cb); return () => undefined; } } as Partial<DestroyRef> as DestroyRef;
+                const page = new CommonActivitiesPageComponent(undefined, null, undefined, destroyRef);
+                page.Provider = createProviderHarness().provider;
+                vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue({
+                    RunView: vi.fn(async () => viewResult<FeedOrArtifact>([feedRow(id(1), null)])),
+                    RunViews: vi.fn(() => new Promise<RunViewResult<FeedOrArtifact>[]>(() => undefined)),
+                } as Partial<RunView> as RunView);
+                const load = page.LoadActivities();
+                await vi.advanceTimersByTimeAsync(10);
+                onDestroy.forEach((cb) => cb());
+                await vi.advanceTimersByTimeAsync(ACTIVITY_COUNTS_MAX_WAIT_MS);
+                await load;
+                expect(page.CountsError).toBeNull();
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it('drops a participant read that answers after the drawer closed', async () => {
+            let release: (r: RunViewResult<ActivityLinkRow>[]) => void = () => undefined;
+            const page = new CommonActivitiesPageComponent(undefined, null, undefined);
+            page.Provider = createProviderHarness().provider;
+            vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue({
+                RunViews: vi.fn(() => new Promise<RunViewResult<ActivityLinkRow>[]>((resolve) => { release = resolve; })),
+            } as Partial<RunView> as RunView);
+            page.SelectedActivity = feedRow(id(1), null);
+            const context = page.LoadDrawerContext();
+            page.CloseDrawer();
+            release([viewResult<ActivityLinkRow>([{ ID: 'L1', Role: 'From', EntityID: null, RecordID: null, Entity: null, IdentityKind: 'Email', IdentityValue: 'a@b.example' }])]);
+            await context;
+            expect(page.DrawerParticipantGroups).toEqual([]);
+            expect(page.DrawerContextLoading).toBe(false);
         });
     });
 });
