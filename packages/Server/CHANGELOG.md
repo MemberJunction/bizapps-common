@@ -1,5 +1,35 @@
 # @mj-biz-apps/common-server
 
+## 7.0.0
+
+### Minor Changes
+
+- 10178ae: Add additive, nullable `Activity.ArtifactID` foreign key referencing `[__mj].[Artifact]([ID])` with filtered nonclustered index `IDX_AUTO_MJ_FKEY_Activity_ArtifactID` (`WHERE [ArtifactID] IS NOT NULL`) and deterministic PostgreSQL `.pg.sql` parity (`split-bake v1`), establishing `Common.Activity` as a Category B Hybrid Spine. Preserves `<2s` frictionless quick capture (`ArtifactID = NULL`, zero auto-created Artifacts) while adding opt-in linked MJ Doc hydration, badges, picker/expand/unlink UI components (`<bizapps-activity-composer>`, `<bizapps-activity-artifact-badge>`, `<bizapps-activity-artifact-section>`), OpenApp v3 `<mj-page-layout>` resource parity, dual-DBMS cross-stack integration tests, and the MJ Docs vs. MJ: Comments vs. Quick Notes rubric.
+- 28c2964: Add the `Common Directory & Activity` Chief of Staff skill under `metadata/chief-of-staff-skills/`, granted to `@lookup:MJ: AI Agents.Name=Chief of Staff` and bound to `Common.GetPartySignals` and `Common.LogActivity`, along with metadata integrity and two-user RLS isolation tests.
+- 47f3d0a: Bind RLS-safe core `Get Records` and `Get Record` actions to the `Common Directory & Activity` Chief of Staff skill so live executive directory briefings can query `MJ_BizApps_Common` entities under the calling user's permissions.
+- f03d4cf: Fix SQL Server `Msg 10609` in `V202612080900` by filtering `IDX_ActivityLink_EntityID_RecordUUID` on `[EntityID] IS NOT NULL` (and matching PostgreSQL parity on `"EntityID" IS NOT NULL`) instead of the persisted computed `RecordUUID` column, and regenerate `Common: Accessible Activities` RLS filter metadata against MJ's updated `GeneratePolymorphicAttachmentFilter` (`UserEffectivePrincipal` materialization, canonical template hash `92611a7badadd90c26af6dcb205bc5ae0b8914ba5841a761fb96d35c45e73a5a`).
+- fcbf813: Implement Record Access Slice 5A for `bizapps-common`: `MaintainClosure` triggers and backfill on `Person.SupervisorPersonID`, `Organization.ParentID`, and `Activity.ParentActivityID`; persisted/stored computed `RecordUUID` on `ActivityLink`; `User <-> Person <-> Organization` `PrincipalGroupMember` sync; declarative `EntityAccessPolicy` metadata; template-generated `Native / Native` RLS filters on `Activity` and `ActivityLink`; and atomic backfill-before-flip to `RecordAccessModel = 'RecordGrant'`.
+
+### Patch Changes
+
+- 5d31be6: Expose persisted computed `RecordUUID` read-only GraphQL field on `mjBizAppsCommonActivityLink_` matching the `EntityField` metadata added in PR #528.
+- 3309e4b: Complete Epic 1b limits sweep, typed limits configuration resolvers (`limits.config.ts`) across Angular, ActivitySync, Entities, and Server, inline `ProtocolLimit` rationale annotations, CI static gate updates, and unit + Playwright verification.
+- Updated dependencies [415b383]
+- Updated dependencies [10178ae]
+- Updated dependencies [47f3d0a]
+- Updated dependencies [2ab211b]
+- Updated dependencies [67cd036]
+- Updated dependencies [3309e4b]
+- Updated dependencies [5e792b3]
+- Updated dependencies [f31dcf3]
+- Updated dependencies [7ca8d3e]
+- Updated dependencies [4cd9a6a]
+- Updated dependencies [394a851]
+  - @mj-biz-apps/common-entities@7.0.0
+  - @mj-biz-apps/common-activity-sync@7.0.0
+  - @mj-biz-apps/common-core-entities-server@7.0.0
+  - @mj-biz-apps/common-actions@7.0.0
+
 ## 5.67.0
 
 ### Patch Changes
