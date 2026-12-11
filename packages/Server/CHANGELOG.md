@@ -1,101 +1,34 @@
 # @mj-biz-apps/common-server
 
-## 5.72.0
-
-### Patch Changes
-
-- Updated dependencies [4e5d1ec]
-- Updated dependencies [8b08e1d]
-  - @mj-biz-apps/common-entities@5.72.0
-  - @mj-biz-apps/common-actions@5.72.0
-  - @mj-biz-apps/common-activity-sync@5.72.0
-  - @mj-biz-apps/common-core-entities-server@5.72.0
-
-## 5.71.0
-
-### Patch Changes
-
-- Updated dependencies [8b38c4b]
-  - @mj-biz-apps/common-activity-sync@5.71.0
-  - @mj-biz-apps/common-actions@5.71.0
-  - @mj-biz-apps/common-core-entities-server@5.71.0
-  - @mj-biz-apps/common-entities@5.71.0
-
-## 5.70.0
-
-### Patch Changes
-
-- Updated dependencies [58e0f89]
-  - @mj-biz-apps/common-activity-sync@5.70.0
-  - @mj-biz-apps/common-actions@5.70.0
-  - @mj-biz-apps/common-core-entities-server@5.70.0
-  - @mj-biz-apps/common-entities@5.70.0
-
-## 5.69.0
+## 7.0.0
 
 ### Minor Changes
 
-- 84367da: Server-side write guards on Activity data. An Activity's `LoggedByUserID` is always the user who saved it and cannot be changed afterwards (#395). An Activity Link can be saved only by a user who can read the record it links to (#396). Only an Owner-type user (or the System user) may create an Activity Sync Connection or change its `Mailbox`, `CredentialsRef`, `Provider`, provider type, owner, or `Settings` other than the calendar watermark (#392); hosts whose Developer or Integration users create connections need an Owner-type user to do it from this release on.
-
-  Organization search now matches the website domain: `Organizations.WebsiteDomain` is a user-search field with a starts-with predicate on its existing index, so typing "acme" finds `https://www.acme-widgets.example` (#329).
-
-- b90cdaa: Add canonical `MJ: Companies` → `MJ_BizApps_Common: Organizations` mirroring via `Organization.LinkedCompanyID` (filtered unique FK symmetric with `Person.LinkedUserID`), server-side `CompanyOrganizationMirrorEntityServer` auto-sync on `MJ: Companies` saves, and the `BizAppsCommon.SyncCompaniesToOrganizations` Remotable Operation for idempotent backfill and drift reconciliation. Also export sandbox consent source classes from `@mj-biz-apps/common-server` for MJ 6.3 class-manifest compatibility.
-
-### Patch Changes
-
-- 564340a: Consolidated security hardening across server actions, activity sync, entity helpers, Angular filters, and release workflow credentials:
-
-  - Require `ContextUser` in `Common.SyncActivities` (`SyncActivitiesAction`) returning `VALIDATION_ERROR`, matching sibling actions.
-  - Validate `Links[].EntityName` against `provider.EntityByName` in `ActivityWriter.WriteManual` before opening a write transaction.
-  - Enforce UUID validation inside `quoteList` in `person-user-link.ts` as defense-in-depth.
-  - Route `AddressEditorComponent` address IDs and `related-links.ts` through the shared `EscapeFilterValue` helper; document the pre-escaped `filter` contract on `SearchPeople`/`SearchOrganizations`; replace `href="javascript:void(0)"` in `relationship-list` with a `<button type="button">`.
-  - Harden `.github/workflows/publish.yml` with `persist-credentials: false` on checkout and explicit per-step credentials, minting the GitHub App token only after install/build/publish.
-
-- Updated dependencies [84367da]
-- Updated dependencies [35f6953]
-- Updated dependencies [b90cdaa]
-- Updated dependencies [c3801a9]
-- Updated dependencies [d49f6f0]
-- Updated dependencies [564340a]
-- Updated dependencies [7b775a9]
-  - @mj-biz-apps/common-core-entities-server@5.69.0
-  - @mj-biz-apps/common-entities@5.69.0
-  - @mj-biz-apps/common-activity-sync@5.69.0
-  - @mj-biz-apps/common-actions@5.69.0
-
-## 5.68.0
+- 10178ae: Add additive, nullable `Activity.ArtifactID` foreign key referencing `[__mj].[Artifact]([ID])` with filtered nonclustered index `IDX_AUTO_MJ_FKEY_Activity_ArtifactID` (`WHERE [ArtifactID] IS NOT NULL`) and deterministic PostgreSQL `.pg.sql` parity (`split-bake v1`), establishing `Common.Activity` as a Category B Hybrid Spine. Preserves `<2s` frictionless quick capture (`ArtifactID = NULL`, zero auto-created Artifacts) while adding opt-in linked MJ Doc hydration, badges, picker/expand/unlink UI components (`<bizapps-activity-composer>`, `<bizapps-activity-artifact-badge>`, `<bizapps-activity-artifact-section>`), OpenApp v3 `<mj-page-layout>` resource parity, dual-DBMS cross-stack integration tests, and the MJ Docs vs. MJ: Comments vs. Quick Notes rubric.
+- 28c2964: Add the `Common Directory & Activity` Chief of Staff skill under `metadata/chief-of-staff-skills/`, granted to `@lookup:MJ: AI Agents.Name=Chief of Staff` and bound to `Common.GetPartySignals` and `Common.LogActivity`, along with metadata integrity and two-user RLS isolation tests.
+- 47f3d0a: Bind RLS-safe core `Get Records` and `Get Record` actions to the `Common Directory & Activity` Chief of Staff skill so live executive directory briefings can query `MJ_BizApps_Common` entities under the calling user's permissions.
+- f03d4cf: Fix SQL Server `Msg 10609` in `V202612080900` by filtering `IDX_ActivityLink_EntityID_RecordUUID` on `[EntityID] IS NOT NULL` (and matching PostgreSQL parity on `"EntityID" IS NOT NULL`) instead of the persisted computed `RecordUUID` column, and regenerate `Common: Accessible Activities` RLS filter metadata against MJ's updated `GeneratePolymorphicAttachmentFilter` (`UserEffectivePrincipal` materialization, canonical template hash `92611a7badadd90c26af6dcb205bc5ae0b8914ba5841a761fb96d35c45e73a5a`).
+- fcbf813: Implement Record Access Slice 5A for `bizapps-common`: `MaintainClosure` triggers and backfill on `Person.SupervisorPersonID`, `Organization.ParentID`, and `Activity.ParentActivityID`; persisted/stored computed `RecordUUID` on `ActivityLink`; `User <-> Person <-> Organization` `PrincipalGroupMember` sync; declarative `EntityAccessPolicy` metadata; template-generated `Native / Native` RLS filters on `Activity` and `ActivityLink`; and atomic backfill-before-flip to `RecordAccessModel = 'RecordGrant'`.
 
 ### Patch Changes
 
-- Updated dependencies [00ec7d0]
-- Updated dependencies [36db472]
-- Updated dependencies [34d9795]
-  - @mj-biz-apps/common-entities@5.68.0
-  - @mj-biz-apps/common-actions@5.68.0
-  - @mj-biz-apps/common-activity-sync@5.68.0
-  - @mj-biz-apps/common-core-entities-server@5.68.0
-
-## 5.67.2
-
-### Patch Changes
-
-- 2222a7f: Adds standing consent to Activity Sync. A `Tagged` connection whose `Settings.Consent` lists `Sources` (for example `["Sales.OwnedAccounts"]`) captures an email or meeting with no tag when a participant's domain is one a named source grants for the mailbox owner. A source is a class registered on the new `BaseActivityConsentSource`; it returns domains with a label and never sees an item. Common drops free-mail, internal and the mailbox's own domain from the list and reports each one. An item marked Personal, Private or Confidential is not captured automatically, and neither is one whose mark could not be read; the tag still captures it. A new `SkipTag` (for example `"No AIDP"`) blocks an item and withdraws one already captured, with the replies it proved. A source key nobody registered, or a source that throws, fails the run before the mailbox is read. A later change of account ownership does not withdraw what was captured. Connections without `Sources` or `SkipTag` behave exactly as before. Automatic capture of email needs `@memberjunction/communication-ms-graph` with `ContextData.Expand`; without it meetings are captured automatically and email by tag only.
-- Updated dependencies [2222a7f]
-  - @mj-biz-apps/common-activity-sync@5.67.2
-  - @mj-biz-apps/common-actions@5.67.2
-  - @mj-biz-apps/common-core-entities-server@5.67.2
-  - @mj-biz-apps/common-entities@5.67.2
-
-## 5.67.1
-
-### Patch Changes
-
-- 54a26c5: Adds tag-to-log consent to Activity Sync. A connection whose `Settings` hold `{"Consent":{"Mode":"Tagged","Tag":"AIDP"}}` captures only email and meetings the mailbox owner tagged with that Outlook category, plus proven replies to a tagged message and the earlier messages a tagged reply names. Drafts, meeting invitations sent as mail, automatic replies, forwards and outbound replies to new recipients are never captured, internal-only threads stay excluded, and BCC is never written. Late tags are found by a sweep; a removed tag withdraws the capture (content and participant links purged, row kept). Connections without a `Consent` block behave exactly as before; a `Consent` block that cannot be read fails the run before the mailbox is read. Full reply support needs `@memberjunction/communication-ms-graph` with `ContextData.Expand`; without it only tagged items are captured.
-- Updated dependencies [54a26c5]
-  - @mj-biz-apps/common-activity-sync@5.67.1
-  - @mj-biz-apps/common-actions@5.67.1
-  - @mj-biz-apps/common-core-entities-server@5.67.1
-  - @mj-biz-apps/common-entities@5.67.1
+- 5d31be6: Expose persisted computed `RecordUUID` read-only GraphQL field on `mjBizAppsCommonActivityLink_` matching the `EntityField` metadata added in PR #528.
+- 3309e4b: Complete Epic 1b limits sweep, typed limits configuration resolvers (`limits.config.ts`) across Angular, ActivitySync, Entities, and Server, inline `ProtocolLimit` rationale annotations, CI static gate updates, and unit + Playwright verification.
+- Updated dependencies [415b383]
+- Updated dependencies [10178ae]
+- Updated dependencies [47f3d0a]
+- Updated dependencies [2ab211b]
+- Updated dependencies [67cd036]
+- Updated dependencies [3309e4b]
+- Updated dependencies [5e792b3]
+- Updated dependencies [f31dcf3]
+- Updated dependencies [7ca8d3e]
+- Updated dependencies [4cd9a6a]
+- Updated dependencies [394a851]
+  - @mj-biz-apps/common-entities@7.0.0
+  - @mj-biz-apps/common-activity-sync@7.0.0
+  - @mj-biz-apps/common-core-entities-server@7.0.0
+  - @mj-biz-apps/common-actions@7.0.0
 
 ## 5.67.0
 

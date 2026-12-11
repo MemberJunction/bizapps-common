@@ -16,7 +16,8 @@
       "Name": "Common",
       "Description": "People, organizations, addresses, and relationships — the shared party directory every Biz App hangs off.",
       "Icon": "fa-solid fa-address-book",
-      "DefaultForNewUser": true,
+      "DefaultForNewUser": false,
+      "DefaultSequence": 400,
       "DefaultNavItems": [
         {
           "Label": "Directory",
@@ -52,6 +53,83 @@
           "ResourceType": "Custom",
           "DriverClass": "CommonActivitiesResource",
           "isDefault": false
+        }
+      ]
+    },
+    "relatedEntities": {
+      "MJ: Components": [
+        {
+          "fields": {
+            "ApplicationID": "@parent:ID",
+            "Name": "CommonRecentActivityWidget",
+            "Namespace": "Common/Widgets",
+            "Version": "1.0.0",
+            "Title": "Common Recent Activity",
+            "Description": "Latest updates across Common activities, people, organizations, and relationships.",
+            "Type": "Widget",
+            "Status": "Published",
+            "ApprovalStatus": "Approved",
+            "ExecutionMode": "Compiled",
+            "DriverClass": "CommonRecentActivityWidget",
+            "Icon": "fa-solid fa-clock-rotate-left",
+            "Category": "Directory & Activity",
+            "SupportedSurfaces": "home,dashboard,mobile,tray",
+            "Specification": {
+              "name": "CommonRecentActivityWidget",
+              "namespace": "Common/Widgets",
+              "version": "1.0.0",
+              "title": "Common Recent Activity",
+              "description": "Latest updates across Common activities, people, organizations, and relationships.",
+              "type": "widget",
+              "driverClass": "CommonRecentActivityWidget",
+              "defaultColSpan": 6,
+              "supportedSurfaces": [
+                "home",
+                "dashboard",
+                "mobile",
+                "tray"
+              ]
+            }
+          },
+          "primaryKey": {
+            "ID": "2CCFD7AC-9111-4C92-8171-C219229D37E7"
+          }
+        },
+        {
+          "fields": {
+            "ApplicationID": "@parent:ID",
+            "Name": "CommonPeopleDirectoryWidget",
+            "Namespace": "Common/Widgets",
+            "Version": "1.0.0",
+            "Title": "Common People Directory",
+            "Description": "Directory of people with role, organization affiliation, and primary contact status.",
+            "Type": "Widget",
+            "Status": "Published",
+            "ApprovalStatus": "Approved",
+            "ExecutionMode": "Compiled",
+            "DriverClass": "CommonPeopleDirectoryWidget",
+            "Icon": "fa-solid fa-address-book",
+            "Category": "Directory & Activity",
+            "SupportedSurfaces": "home,dashboard,desktop-widget",
+            "Specification": {
+              "name": "CommonPeopleDirectoryWidget",
+              "namespace": "Common/Widgets",
+              "version": "1.0.0",
+              "title": "Common People Directory",
+              "description": "Directory of people with role, organization affiliation, and primary contact status.",
+              "type": "widget",
+              "driverClass": "CommonPeopleDirectoryWidget",
+              "defaultColSpan": 6,
+              "supportedSurfaces": [
+                "home",
+                "dashboard",
+                "desktop-widget"
+              ]
+            }
+          },
+          "primaryKey": {
+            "ID": "0791DB43-E687-40A6-8045-D8CC050D3C44"
+          }
         }
       ]
     },

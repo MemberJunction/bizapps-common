@@ -1,47 +1,35 @@
 # Change Log - mj_generatedentities
 
-## 5.72.0
+## 7.0.0
+
+### Major Changes
+
+- f31dcf3: Release v7.0.0 for MemberJunction 6.3 (`>=6.3.0-edge.4 <6.4.0`), publishing directly from `next` through `main` and transitioning the 6.2 line (`lts/6.2`) to formal LTS.
 
 ### Minor Changes
 
-- 4e5d1ec: `People.CurrentOrganizationID` is now a declared soft foreign key to `Organizations`, so `People` forms render it as a clickable record link and relationship-aware queries and filter pickers can traverse `People -> Organizations` directly.
-- 8b08e1d: Add PostgreSQL migration counterparts for all 31 previously unconverted v5.34.x–v5.52.x migrations (100% T-SQL ↔ PostgreSQL migration parity) and add `V202612091715__v5.72.x__Metadata_Sync.sql` (+ `.pg.sql`) shipping the `People.CurrentOrganizationID` soft-FK metadata.
+- 415b383: Fix the Activities, Organizations and People screens on large hosts (#542).
 
-## 5.71.0
+  - Activities page: the page scrolls; the timeline is a server-side feed paged with Load more; the KPI figures are database counts for the current filter; search runs in the database over the text columns, and an email address or domain finds the activities linked to those people, organizations or addresses; withdrawn activities are left out; a failed load shows an error with Try again instead of an empty list. The page query follows `IX_Activity_StartedAt` so it stops after one page, and the counts load after the timeline.
+  - Activity drawer: shows Visibility, the mailbox, the people and records grouped by role (by record name), and the full body.
+  - Activity record: the Thread panel shows only for an activity in a thread and walks the thread on indexed columns (the old panel filtered on the computed `RootParentActivityID`: 17 s per record at 350k activities); Participants shows record names and an error state instead of "none" when it fails.
+  - Organization and Person records gain an Activities section. The org chart draws the organization's own parent and subsidiaries instead of the first 1,000 organizations by name.
+  - Organizations and People lists have one search box; hierarchy bookkeeping fields are hidden from the generated forms.
+  - Directory: the people-per-day query no longer reads a table function in FROM, which MJ 6.3's query relation gate refused.
+  - `@mj-biz-apps/common-entities` exports the withdrawal marker (`ACTIVITY_WITHDRAWN_EXTERNAL_ID_PREFIX`, `IsWithdrawnActivity`, `NotWithdrawnActivityFilter`).
 
-## 5.70.0
-
-## 5.69.0
-
-### Minor Changes
-
-- b90cdaa: Add canonical `MJ: Companies` → `MJ_BizApps_Common: Organizations` mirroring via `Organization.LinkedCompanyID` (filtered unique FK symmetric with `Person.LinkedUserID`), server-side `CompanyOrganizationMirrorEntityServer` auto-sync on `MJ: Companies` saves, and the `BizAppsCommon.SyncCompaniesToOrganizations` Remotable Operation for idempotent backfill and drift reconciliation. Also export sandbox consent source classes from `@mj-biz-apps/common-server` for MJ 6.3 class-manifest compatibility.
-- c3801a9: Add index `IX_ContactMethod_Value` on `ContactMethod.Value` (SQL Server and PostgreSQL), so Activity Sync's address lookup (`Value IN (...)` on `vwContactMethods`) seeks instead of scanning the table.
-- d49f6f0: Add the PostgreSQL counterpart of the Organization.LinkedCompanyID migration (V202611201420). On PostgreSQL it adds the nullable LinkedCompanyID column with its foreign key to MJ: Companies, the unique index that allows one Organization per Company, the LinkedCompany name in vwOrganizationsGenerated, and the entity field metadata, matching the SQL Server migration.
-- 7b775a9: Installed databases now get organization search by website domain (V202612040000 Metadata_Sync). The Organizations.WebsiteDomain field becomes a user-search field with a starts-with match, pinned so CodeGen keeps it. The update skips a host that pinned the field's search settings itself.
+- 10178ae: Add additive, nullable `Activity.ArtifactID` foreign key referencing `[__mj].[Artifact]([ID])` with filtered nonclustered index `IDX_AUTO_MJ_FKEY_Activity_ArtifactID` (`WHERE [ArtifactID] IS NOT NULL`) and deterministic PostgreSQL `.pg.sql` parity (`split-bake v1`), establishing `Common.Activity` as a Category B Hybrid Spine. Preserves `<2s` frictionless quick capture (`ArtifactID = NULL`, zero auto-created Artifacts) while adding opt-in linked MJ Doc hydration, badges, picker/expand/unlink UI components (`<bizapps-activity-composer>`, `<bizapps-activity-artifact-badge>`, `<bizapps-activity-artifact-section>`), OpenApp v3 `<mj-page-layout>` resource parity, dual-DBMS cross-stack integration tests, and the MJ Docs vs. MJ: Comments vs. Quick Notes rubric.
+- 47f3d0a: Bind RLS-safe core `Get Records` and `Get Record` actions to the `Common Directory & Activity` Chief of Staff skill so live executive directory briefings can query `MJ_BizApps_Common` entities under the calling user's permissions.
+- 67cd036: Distill the four MJ 6.3 edge-only migrations into a single consolidated migration pair (`V202612170000__v7.0.x__MJ_6_3_Consolidated_Edge.sql` and `.pg.sql`), update `changes.yml` with band-aware migration timestamp watermarks, and add the standalone `prepare-metadata-sync.yml` workflow.
+- 5e792b3: Register `EntityField` metadata and refresh `vwActivityLinks` for the persisted computed `ActivityLink.RecordUUID` column added in `V202612080900`.
+- 7ca8d3e: Register `UQ_Organization_LinkedCompanyID` in MJ's `EntityUniqueKey` on hosts that installed the `Organization.LinkedCompanyID` migration on MJ 6.2, where that table did not exist yet. Edge-only: needs MJ 6.3.
+- 4cd9a6a: Add `Person.SupervisorPersonID` (nullable self-referential FK with `IDX_AUTO_MJ_FKEY_Person_SupervisorPersonID`), cycle-safe recursive reporting view `vwPersonReportingChain`, `'Reports To'` relationship type metadata, and `SyncEmployeesToPeople` stored procedure/routine across SQL Server and PostgreSQL.
+- 394a851: Include #542 metadata updates (Activity Files/Links icons, hierarchy bookkeeping form-field flags, and `Common: Directory People Per Day` query) in `V202612170100__v7.0.x__Metadata_Sync`.
 
 ### Patch Changes
 
-- 35f6953: Harden Company → Organization mirror integrity (`LinkedCompanyID`): add pre-create Organization deduplication via `RunView` (`ResultType: 'simple'`), replace silent mirror error swallowing with a strongly typed `CompanyMirrorError` / `CompanyMirrorResult` contract, add deterministic transactional Company delete unlink/archive handling preserving internal Organizations across SQL Server and PostgreSQL, enforce BUSL-1.1 headers and domain-neutral copy across mirror sources/tests/docs, and verify MJ 6.3 edge release-line and CI workflow alignment.
-- 564340a: Consolidated security hardening across server actions, activity sync, entity helpers, Angular filters, and release workflow credentials:
-
-  - Require `ContextUser` in `Common.SyncActivities` (`SyncActivitiesAction`) returning `VALIDATION_ERROR`, matching sibling actions.
-  - Validate `Links[].EntityName` against `provider.EntityByName` in `ActivityWriter.WriteManual` before opening a write transaction.
-  - Enforce UUID validation inside `quoteList` in `person-user-link.ts` as defense-in-depth.
-  - Route `AddressEditorComponent` address IDs and `related-links.ts` through the shared `EscapeFilterValue` helper; document the pre-escaped `filter` contract on `SearchPeople`/`SearchOrganizations`; replace `href="javascript:void(0)"` in `relationship-list` with a `<button type="button">`.
-  - Harden `.github/workflows/publish.yml` with `persist-credentials: false` on checkout and explicit per-step credentials, minting the GitHub App token only after install/build/publish.
-
-## 5.68.0
-
-### Minor Changes
-
-- 00ec7d0: Add the PostgreSQL counterpart of the single-write `spUpdate*` / trigger-guard migration. It changes nothing on PostgreSQL, whose `__mj_UpdatedAt` triggers are already BEFORE UPDATE triggers that stamp the row in one write; it keeps the two migration sets paired for the release gate.
-- 36db472: Re-enable `SaveReturnMode: 'datestamps_only'` (and `TrackRecordChanges: false`) on `MJ_BizApps_Common: Activity Sync Runs` and `MJ_BizApps_Common: Activity Sync Run Details` with paired SQL Server and PostgreSQL migrations now that MJ 6.2.1 ships full runtime and CodeGen support, and restore integration benchmark check `activities.A6`.
-- 34d9795: Export mjBizAppsCommonAddressLinkFormComponent in @mj-biz-apps/common-ng public-api for clean manifest/chunk resolution, and configure @RegisterForStartup({ deferred: typeof window !== 'undefined' }) on BusinessTimeZoneEngine in @mj-biz-apps/common-entities to defer browser startup initialization off the critical first-paint path.
-
-## 5.67.2
-
-## 5.67.1
+- 2ab211b: Add `CommonEngine` (`BaseEngine` / `BaseSingleton`) caching all bounded reference/taxonomy tables with O(1) lookup maps, multi-provider & impersonation safety, permission gating (`GetUserPermisions`), and incremental bounded `People`/`Organizations` ID batching with `BaseEntity` event invalidation. Collapse sequential and `Promise.all` `RunView` calls into batched `rv.RunViews([...])` calls with `RunView.FromMetadataProvider(...)`, narrow `Fields`, and RLS-safe two-step entity reads across `Entities`, `Angular`, and `ActivitySync`. Document the Canonical 5-Rule Performance Standard in `CLAUDE.md` and `AGENTS.md`.
+- 3309e4b: Complete Epic 1b limits sweep, typed limits configuration resolvers (`limits.config.ts`) across Angular, ActivitySync, Entities, and Server, inline `ProtocolLimit` rationale annotations, CI static gate updates, and unit + Playwright verification.
 
 ## 5.67.0
 

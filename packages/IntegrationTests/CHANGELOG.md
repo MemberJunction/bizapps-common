@@ -1,57 +1,21 @@
 # @mj-biz-apps/common-integration-tests
 
-## 5.72.0
+## 7.0.0
 
 ### Patch Changes
 
-- Updated dependencies [4e5d1ec]
-- Updated dependencies [8b08e1d]
-  - @mj-biz-apps/common-entities@5.72.0
-
-## 5.71.0
-
-### Patch Changes
-
-- @mj-biz-apps/common-entities@5.71.0
-
-## 5.70.0
-
-### Patch Changes
-
-- @mj-biz-apps/common-entities@5.70.0
-
-## 5.69.0
-
-### Patch Changes
-
-- Updated dependencies [35f6953]
-- Updated dependencies [b90cdaa]
-- Updated dependencies [c3801a9]
-- Updated dependencies [d49f6f0]
-- Updated dependencies [564340a]
-- Updated dependencies [7b775a9]
-  - @mj-biz-apps/common-entities@5.69.0
-
-## 5.68.0
-
-### Patch Changes
-
-- Updated dependencies [00ec7d0]
-- Updated dependencies [36db472]
-- Updated dependencies [34d9795]
-  - @mj-biz-apps/common-entities@5.68.0
-
-## 5.67.2
-
-### Patch Changes
-
-- @mj-biz-apps/common-entities@5.67.2
-
-## 5.67.1
-
-### Patch Changes
-
-- @mj-biz-apps/common-entities@5.67.1
+- Updated dependencies [415b383]
+- Updated dependencies [10178ae]
+- Updated dependencies [47f3d0a]
+- Updated dependencies [2ab211b]
+- Updated dependencies [67cd036]
+- Updated dependencies [3309e4b]
+- Updated dependencies [5e792b3]
+- Updated dependencies [f31dcf3]
+- Updated dependencies [7ca8d3e]
+- Updated dependencies [4cd9a6a]
+- Updated dependencies [394a851]
+  - @mj-biz-apps/common-entities@7.0.0
 
 ## 5.67.0
 

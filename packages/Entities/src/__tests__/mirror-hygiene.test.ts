@@ -83,20 +83,23 @@ describe('Company <-> Organization mirror static hygiene & release-line alignmen
         }
     });
 
-    it('aligns release-lines.json and mj-app.json with the MJ 6.2 line', () => {
+    it('aligns release-lines.json and mj-app.json for MJ 6.3 edge targeting next', () => {
         const releaseLines = JSON.parse(readFileSync(join(REPO_ROOT, 'release-lines.json'), 'utf8')) as {
             next?: { edgeOnlyMigrations?: string[] };
             lines?: Record<string, { branch: string; status: string; mjVersion: string; appMajor: number; releasesThrough: string }>;
         };
         expect(Array.isArray(releaseLines.next?.edgeOnlyMigrations)).toBe(true);
-        expect(releaseLines.lines?.['6.2']?.status).toBe('open');
-        expect(releaseLines.lines?.['6.2']?.releasesThrough).toBe('main');
+        expect(releaseLines.lines?.['6.2']?.status).toBe('lts');
+        expect(releaseLines.lines?.['6.2']?.releasesThrough).toBe('branch');
+        expect(releaseLines.lines?.['6.3']?.branch).toBe('next');
+        expect(releaseLines.lines?.['6.3']?.status).toBe('open');
+        expect(releaseLines.lines?.['6.3']?.releasesThrough).toBe('main');
 
         const mjApp = JSON.parse(readFileSync(join(REPO_ROOT, 'mj-app.json'), 'utf8')) as {
             mjVersionRange?: string;
             license?: string;
         };
         expect(mjApp.license).toBe('BUSL-1.1');
-        expect(mjApp.mjVersionRange).toBe('>=6.2.1 <6.3.0');
+        expect(mjApp.mjVersionRange).toContain('6.3.0-edge');
     });
 });

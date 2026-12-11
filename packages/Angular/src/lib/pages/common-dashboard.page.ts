@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { LogError, type EntityInfo } from '@memberjunction/core';
 import type { MJUserViewEntityExtended } from '@memberjunction/core-entities';
@@ -10,7 +10,7 @@ import { StatTileComponent } from '../components/stat-tile/stat-tile.component';
 import { COMMON_ENTITIES } from '../data/entity-names';
 import { LoadDirectoryDashboardSummary } from '../data/directory-queries';
 import { BuildDirectoryHeadline } from '../data/directory-stats';
-import { LoadLatestPeopleView, LoadLatestRelationshipsView } from '../data/directory-views';
+import { LoadLatestDirectoryViews } from '../data/directory-views';
 import type {
     DirectoryAttentionItem,
     DirectoryBarRow,
@@ -33,7 +33,7 @@ import { OpenCommonRecord, OpenNewCommonRecord } from '../open-record';
  */
 @Component({
     selector: 'bizapps-common-dashboard-page',
-    standalone: true,
+    standalone: true, changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [CommonModule, MJAlertComponent, MJButtonDirective, MJEmptyStateComponent, EntityViewerModule, StatRowComponent, StatTileComponent],
     template: `
         <div class="mjc-dash">
@@ -137,7 +137,7 @@ import { OpenCommonRecord, OpenNewCommonRecord } from '../open-record';
                                 <span class="mjc-card__meta">last 7 days</span>
                             </header>
                             <div class="mjc-card__body">
-                                @if (Headline.ReadFailed) {
+                                @if (Headline.ReadFailed || PeoplePerDayReadFailed) {
                                     <mj-empty-state
                                         Variant="warning"
                                         Title="Could not be read"
@@ -554,6 +554,7 @@ export class CommonDashboardPageComponent implements OnInit, OnDestroy {
     private destroyed = false;
     public Queues: DirectoryQueue[] = [];
     public PeoplePerDay: DirectoryDayBar[] = [];
+    public PeoplePerDayReadFailed = false;
     public OrganizationTypeMix: DirectoryBarRow[] = [];
     public PersonEntity: EntityInfo | null = null;
     public RelationshipEntity: EntityInfo | null = null;
@@ -570,7 +571,7 @@ export class CommonDashboardPageComponent implements OnInit, OnDestroy {
     public async ngOnInit(): Promise<void> {
         void this.loadSummary();
         try {
-            const [peopleView, relView] = await Promise.all([LoadLatestPeopleView(), LoadLatestRelationshipsView()]);
+            const { people: peopleView, relationships: relView } = await LoadLatestDirectoryViews();
             this.PersonEntity = peopleView.entity;
             this.LatestPeopleView = peopleView.view;
             this.RelationshipEntity = relView.entity;
@@ -594,6 +595,7 @@ export class CommonDashboardPageComponent implements OnInit, OnDestroy {
             if (summary) {
                 this.Queues = summary.Queues;
                 this.PeoplePerDay = summary.PeoplePerDay;
+                this.PeoplePerDayReadFailed = summary.PeoplePerDayReadFailed;
                 this.OrganizationTypeMix = summary.OrganizationTypeMix;
                 this.WorthALook = summary.WorthALook;
             }

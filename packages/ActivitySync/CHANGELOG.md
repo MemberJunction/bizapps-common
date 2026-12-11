@@ -1,86 +1,33 @@
 # @mj-biz-apps/common-activity-sync
 
-## 5.72.0
+## 7.0.0
 
 ### Patch Changes
 
-- Updated dependencies [4e5d1ec]
-- Updated dependencies [8b08e1d]
-  - @mj-biz-apps/common-entities@5.72.0
+- 415b383: Fix the Activities, Organizations and People screens on large hosts (#542).
 
-## 5.71.0
+  - Activities page: the page scrolls; the timeline is a server-side feed paged with Load more; the KPI figures are database counts for the current filter; search runs in the database over the text columns, and an email address or domain finds the activities linked to those people, organizations or addresses; withdrawn activities are left out; a failed load shows an error with Try again instead of an empty list. The page query follows `IX_Activity_StartedAt` so it stops after one page, and the counts load after the timeline.
+  - Activity drawer: shows Visibility, the mailbox, the people and records grouped by role (by record name), and the full body.
+  - Activity record: the Thread panel shows only for an activity in a thread and walks the thread on indexed columns (the old panel filtered on the computed `RootParentActivityID`: 17 s per record at 350k activities); Participants shows record names and an error state instead of "none" when it fails.
+  - Organization and Person records gain an Activities section. The org chart draws the organization's own parent and subsidiaries instead of the first 1,000 organizations by name.
+  - Organizations and People lists have one search box; hierarchy bookkeeping fields are hidden from the generated forms.
+  - Directory: the people-per-day query no longer reads a table function in FROM, which MJ 6.3's query relation gate refused.
+  - `@mj-biz-apps/common-entities` exports the withdrawal marker (`ACTIVITY_WITHDRAWN_EXTERNAL_ID_PREFIX`, `IsWithdrawnActivity`, `NotWithdrawnActivityFilter`).
 
-### Minor Changes
-
-- 8b38c4b: Activity Sync: four connection settings for standing-consent Outlook sync (#518).
-
-  - `Settings.Consent.StandingIgnoresSensitivity` (Tagged only, default `false`): a standing grant is not refused for a Personal/Private/Confidential mark. Bounces, receipts, automatic replies, drafts, the skip tag, exclusions and Exclude rules still keep an item out; reply continuation still yields to a Private mark. On MJ 6.2 the probe sends two requests per window instead of three (the ORDINARY query and the control that guards it).
-  - `Settings.CalendarBackfill` (`{"From":"2022-01-01"}`, Tagged only): a resumable, page-capped backfill of meetings older than the rolling window, ending where the rolling window begins. Progress is kept in `Settings.CalendarBackfill.Progress`. It is one pass: once it has passed a meeting, untagging or skip-tagging that meeting does not withdraw it. It is refused on KnownContact connections, which never read the Private mark.
-  - `Settings.Visibility` (`"Private"` | `"Internal"`, default `"Private"`): the visibility written on new synced activities. Any other value stops the run before the mailbox is read. It applies to new rows only: rows already synced keep the value they were written with. The value is a label until #347 lands: nothing on the server filters on it yet, so every user with the UI role can read synced rows either way.
-  - Withdrawal also clears `Activity.Location`. The Record Changes history of a withdrawn row still holds its original values (#521).
-
-  API: `StandingRefusal` and `MarkUnreadable` take a required `ignoresSensitivity` argument, and `WriteActivityInput.Visibility` is required.
-
-### Patch Changes
-
-- @mj-biz-apps/common-entities@5.71.0
-
-## 5.70.0
-
-### Minor Changes
-
-- 58e0f89: Activity Sync reads the Private mark of mail on MJ 6.2, so standing consent can capture untagged email on an owned-account domain there, not only meetings. MJ 6.2's `GetMessages` drops `ContextData.Expand`, so mail arrived without PidTagSensitivity and every standing grant on mail was refused as unreadable. The Graph transport now asks Graph which messages of the same window (or lookup) are marked Personal, Private or Confidential (`SENSITIVE_MAIL_FILTER`, sent as `ContextData.Filter`, which 6.2 forwards) and records the answer on each payload as `@mj.probedSensitivity`. After it, a control query on the same scope (`EXTENDED_PROPERTY_CONTROL_FILTER`, every message with a message class) must return every message read, so neither an answer emptied by a filter Graph did not evaluate, nor a message that moved folder (new Graph id) between the queries, can mark Private mail Normal. A failed request, a control that misses a message, or a full sensitivity page leaves the mail unmarked: it still fails closed and the run says why. On an MJ that forwards `$expand` nothing changes and no extra request is made.
-
-  Standing consent never captures a bounce, a delivery or read receipt, or an automatic reply. Found live: a Private email to an owned-account address bounced, and the bounce (its own Message-ID, normal sensitivity, quoting the original) was captured by standing consent. `BlockReason` now blocks every `REPORT.*` message class. On MJ 6.2, where the class never arrives (which also left the automatic-reply block dead), the probe asks a second question, `ORDINARY_MAIL_FILTER` (class exactly `IPM.Note`), and records `@mj.probedOrdinaryMail`; standing consent takes only mail Graph named ordinary, so an unforeseen class is refused too. Graph refuses `startswith` and `or` inside an extended-property filter, so the question is asked positively rather than as a list of automatic classes. Both answers are written together or not at all. A tagged item is still captured on 6.2, because the tag is the owner's choice and the class cannot be read there.
-
-  A Private mark that could not be read is now UNDECIDED, never excluded or withdrawn. Mail on an owned-account domain whose probe failed (throttled, a message moved mid-probe) is counted Failed, so the watermark holds and the next run decides it; before, it was excluded and the watermark passed it for good. Withdrawal keeps a capture whose standing consent could not be judged (counted unknown), and of two reads of one message the one with a readable mark is used. Issues from lookups that succeeded (sweep, conversation, ancestor and withdrawal re-reads) now reach the run. The transport probes only when the caller asks (`ActivitySourceQuery.ReadPrivateMarks`, set by the engine when standing consent is configured), never for the late-tag sweep, and closes an open window at the newest message read so new mail cannot fill a probe page.
-
-### Patch Changes
-
-- @mj-biz-apps/common-entities@5.70.0
-
-## 5.69.0
-
-### Patch Changes
-
-- 564340a: Consolidated security hardening across server actions, activity sync, entity helpers, Angular filters, and release workflow credentials:
-
-  - Require `ContextUser` in `Common.SyncActivities` (`SyncActivitiesAction`) returning `VALIDATION_ERROR`, matching sibling actions.
-  - Validate `Links[].EntityName` against `provider.EntityByName` in `ActivityWriter.WriteManual` before opening a write transaction.
-  - Enforce UUID validation inside `quoteList` in `person-user-link.ts` as defense-in-depth.
-  - Route `AddressEditorComponent` address IDs and `related-links.ts` through the shared `EscapeFilterValue` helper; document the pre-escaped `filter` contract on `SearchPeople`/`SearchOrganizations`; replace `href="javascript:void(0)"` in `relationship-list` with a `<button type="button">`.
-  - Harden `.github/workflows/publish.yml` with `persist-credentials: false` on checkout and explicit per-step credentials, minting the GitHub App token only after install/build/publish.
-
-- Updated dependencies [35f6953]
-- Updated dependencies [b90cdaa]
-- Updated dependencies [c3801a9]
-- Updated dependencies [d49f6f0]
-- Updated dependencies [564340a]
-- Updated dependencies [7b775a9]
-  - @mj-biz-apps/common-entities@5.69.0
-
-## 5.68.0
-
-### Patch Changes
-
-- Updated dependencies [00ec7d0]
-- Updated dependencies [36db472]
-- Updated dependencies [34d9795]
-  - @mj-biz-apps/common-entities@5.68.0
-
-## 5.67.2
-
-### Patch Changes
-
-- 2222a7f: Adds standing consent to Activity Sync. A `Tagged` connection whose `Settings.Consent` lists `Sources` (for example `["Sales.OwnedAccounts"]`) captures an email or meeting with no tag when a participant's domain is one a named source grants for the mailbox owner. A source is a class registered on the new `BaseActivityConsentSource`; it returns domains with a label and never sees an item. Common drops free-mail, internal and the mailbox's own domain from the list and reports each one. An item marked Personal, Private or Confidential is not captured automatically, and neither is one whose mark could not be read; the tag still captures it. A new `SkipTag` (for example `"No AIDP"`) blocks an item and withdraws one already captured, with the replies it proved. A source key nobody registered, or a source that throws, fails the run before the mailbox is read. A later change of account ownership does not withdraw what was captured. Connections without `Sources` or `SkipTag` behave exactly as before. Automatic capture of email needs `@memberjunction/communication-ms-graph` with `ContextData.Expand`; without it meetings are captured automatically and email by tag only.
-  - @mj-biz-apps/common-entities@5.67.2
-
-## 5.67.1
-
-### Patch Changes
-
-- 54a26c5: Adds tag-to-log consent to Activity Sync. A connection whose `Settings` hold `{"Consent":{"Mode":"Tagged","Tag":"AIDP"}}` captures only email and meetings the mailbox owner tagged with that Outlook category, plus proven replies to a tagged message and the earlier messages a tagged reply names. Drafts, meeting invitations sent as mail, automatic replies, forwards and outbound replies to new recipients are never captured, internal-only threads stay excluded, and BCC is never written. Late tags are found by a sweep; a removed tag withdraws the capture (content and participant links purged, row kept). Connections without a `Consent` block behave exactly as before; a `Consent` block that cannot be read fails the run before the mailbox is read. Full reply support needs `@memberjunction/communication-ms-graph` with `ContextData.Expand`; without it only tagged items are captured.
-  - @mj-biz-apps/common-entities@5.67.1
+- 2ab211b: Add `CommonEngine` (`BaseEngine` / `BaseSingleton`) caching all bounded reference/taxonomy tables with O(1) lookup maps, multi-provider & impersonation safety, permission gating (`GetUserPermisions`), and incremental bounded `People`/`Organizations` ID batching with `BaseEntity` event invalidation. Collapse sequential and `Promise.all` `RunView` calls into batched `rv.RunViews([...])` calls with `RunView.FromMetadataProvider(...)`, narrow `Fields`, and RLS-safe two-step entity reads across `Entities`, `Angular`, and `ActivitySync`. Document the Canonical 5-Rule Performance Standard in `CLAUDE.md` and `AGENTS.md`.
+- 3309e4b: Complete Epic 1b limits sweep, typed limits configuration resolvers (`limits.config.ts`) across Angular, ActivitySync, Entities, and Server, inline `ProtocolLimit` rationale annotations, CI static gate updates, and unit + Playwright verification.
+- Updated dependencies [415b383]
+- Updated dependencies [10178ae]
+- Updated dependencies [47f3d0a]
+- Updated dependencies [2ab211b]
+- Updated dependencies [67cd036]
+- Updated dependencies [3309e4b]
+- Updated dependencies [5e792b3]
+- Updated dependencies [f31dcf3]
+- Updated dependencies [7ca8d3e]
+- Updated dependencies [4cd9a6a]
+- Updated dependencies [394a851]
+  - @mj-biz-apps/common-entities@7.0.0
 
 ## 5.67.0
 

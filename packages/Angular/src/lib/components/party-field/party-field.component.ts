@@ -18,6 +18,10 @@ import { BaseFormsModule, type FormContext, type FormNavigationEvent } from '@me
 import { MJComboboxComponent } from '@memberjunction/ng-ui-components';
 import { Subject, Subscription, debounceTime, from, switchMap } from 'rxjs';
 
+import {
+    COMMON_ANGULAR_LIMITS_CONFIG,
+    ResolveCommonAngularLimits,
+} from '../../config/limits.config';
 import { PARTY_LOOKUP_QUERIES, PartyLookupParamsFor, type PartyKind, type PartyLookupParams } from './party-lookup-term';
 
 /** One row of a party lookup query: the contract every app's lookup query honours. */
@@ -26,10 +30,6 @@ export interface PartyOption {
     Name: string;
     Detail: string | null;
 }
-
-const DEBOUNCE_MS = 250;
-/** How long a search may run before the field says it took too long. */
-const DEFAULT_SEARCH_TIMEOUT_MS = 20_000;
 
 /** The ID of the dropdown row that creates a record rather than picking one. */
 export const PARTY_CREATE_OPTION_ID = '__bizapps-party-create__';
@@ -167,6 +167,9 @@ class PartySearchTimeoutError extends Error {}
 })
 export class PartyFieldComponent implements OnInit, DoCheck, OnDestroy {
     private readonly cdr = inject(ChangeDetectorRef);
+    private readonly limits = ResolveCommonAngularLimits(
+        inject(COMMON_ANGULAR_LIMITS_CONFIG, { optional: true }),
+    );
 
     @Input({ required: true }) Record!: BaseEntity;
     @Input({ required: true }) FieldName!: string;
@@ -183,7 +186,7 @@ export class PartyFieldComponent implements OnInit, DoCheck, OnDestroy {
      */
     @Input() AllowCreate = true;
     /** Milliseconds before a search is reported as too slow; zero or less waits indefinitely. */
-    @Input() SearchTimeoutMs = DEFAULT_SEARCH_TIMEOUT_MS;
+    @Input() SearchTimeoutMs = this.limits.ResourceGuards.PartySearchTimeoutMs;
     /** The shape mj-form-field emits, so handlers written for it keep working. */
     @Output() ValueChange = new EventEmitter<{ FieldName: string; OldValue: unknown; NewValue: unknown }>();
     @Output() Navigate = new EventEmitter<FormNavigationEvent>();
@@ -203,7 +206,10 @@ export class PartyFieldComponent implements OnInit, DoCheck, OnDestroy {
     /** The text being searched, kept so "create new" can prefill the new record's name with it. */
     private term = '';
     private readonly terms = new Subject<string>();
-    /** Counts searches, so a superseded one that fails or times out is not logged. */
+    /**
+     * Counts searches. A search whose number is no longer current when it settles was superseded (by a newer
+     * search, `ClearSearch()` or destroy): its results are not shown and its failure is not logged.
+     */
     private searchCount = 0;
     private subscription?: Subscription;
 
@@ -213,10 +219,14 @@ export class PartyFieldComponent implements OnInit, DoCheck, OnDestroy {
         this.seedCurrent();
         this.subscription = this.terms
             .pipe(
-                debounceTime(DEBOUNCE_MS),
+                debounceTime(this.limits.Ux.PartySearchDebounceMs),
                 switchMap((term) => from(this.optionsFor(term))),
             )
             .subscribe((options) => {
+                // A search that ClearSearch() or destroy superseded while it ran (#387).
+                if (options === null) {
+                    return;
+                }
                 this.SearchError = Array.isArray(options) ? null : options;
                 this.Options = this.withCreateOption(Array.isArray(options) ? options : []);
                 this.cdr.markForCheck();
@@ -236,6 +246,8 @@ export class PartyFieldComponent implements OnInit, DoCheck, OnDestroy {
     }
 
     public ngOnDestroy(): void {
+        // Supersede a search still in flight, so its late failure or timeout is not logged (#387).
+        ++this.searchCount;
         this.subscription?.unsubscribe();
     }
 
@@ -368,6 +380,9 @@ export class PartyFieldComponent implements OnInit, DoCheck, OnDestroy {
      * For a host that resets the field without it losing focus (a changed relationship type).
      */
     public ClearSearch(): void {
+        // The '' below waits out the debounce before switchMap drops the search in flight, so supersede it
+        // now: its results or failure must not land on the list this just reset (#387).
+        ++this.searchCount;
         this.term = '';
         this.terms.next('');
         this.Options = this.current;
@@ -411,19 +426,24 @@ export class PartyFieldComponent implements OnInit, DoCheck, OnDestroy {
         }
     }
 
-    /** The options to list, or why there are none (logged). */
-    private async optionsFor(term: string): Promise<PartyOption[] | PartySearchError> {
+    /**
+     * The options to list, or why there are none (logged), or `null` when a newer search, `ClearSearch()`
+     * or destroy superseded this one while it ran: its outcome is then neither shown nor logged.
+     */
+    private async optionsFor(term: string): Promise<PartyOption[] | PartySearchError | null> {
         const search = ++this.searchCount;
-        const params = PartyLookupParamsFor(this.Kind, term);
+        const params = PartyLookupParamsFor(this.Kind, term, this.limits.Ux.PartyLookupMinTermLength);
         if (!params) {
             return term ? [] : this.current;
         }
         try {
-            return await this.withTimeout(this.runSearch(params));
+            const options = await this.withTimeout(this.runSearch(params));
+            return search === this.searchCount ? options : null;
         } catch (error) {
-            if (search === this.searchCount) {
-                LogError(`bizapps-party-field: ${error instanceof Error ? error.message : String(error)}`);
+            if (search !== this.searchCount) {
+                return null;
             }
+            LogError(`bizapps-party-field: ${error instanceof Error ? error.message : String(error)}`);
             return error instanceof PartySearchTimeoutError ? 'timeout' : 'failed';
         }
     }

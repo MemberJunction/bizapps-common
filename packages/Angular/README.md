@@ -36,11 +36,13 @@ export class AppModule {}
 
 ## Explorer Directory
 
-`LoadBizAppsCommonClient()` also registers three `BaseResourceComponent` drivers so MJ Explorer can mount the Common application:
+`LoadBizAppsCommonClient()` registers five `BaseResourceComponent` drivers (each wrapped in `<mj-page-layout>`, using `NavigationService`, `ChangeDetectionStrategy.OnPush`, and `queueMicrotask`-deferred `NotifyLoadStarted()`/`NotifyLoadComplete()`) alongside live `@RegisterClass(BaseFormComponent, ...)` forms for all 30 Common entities:
 
 - `CommonDirectoryResource` — operational dashboard (counts, gap queues, recent people)
 - `CommonPeopleResource` — searchable people list
 - `CommonOrganizationsResource` — searchable organization list
+- `CommonRelationshipGraphResource` — relationship graph view
+- `CommonActivitiesResource` — hybrid Activity dashboard (`<2s` quick capture with `ArtifactID = null`, batched linked MJ Doc badges, and opt-in link/expand/unlink drawer)
 
 See the root README and `docs/angular-components.md` for the information architecture.
 
@@ -89,11 +91,55 @@ Form Components (NgModule-declared, @RegisterClass)
 | `ContactMethodListComponent` | `<bizapps-contact-method-list>` | Full CRUD for contact methods (email, phone, social, etc.) with icon-coded types, copy-to-clipboard, and primary designation |
 | `RelationshipListComponent` | `<bizapps-relationship-list>` | Grouped relationship viewer organized by category (Employment, Personal, Business) with directional label logic and navigation events |
 
-### Dashboard Widgets
+### Dashboard & Shared Primitives Widgets
 
 | Component | Selector | Description |
 |---|---|---|
 | `DashboardFilterBarComponent` | `<bizapps-dashboard-filter-bar>` | Period dropdown (this/last/next quarter, this/last year, all time, custom range) and a multi-select company picker. Holds no data: the app supplies the companies, the selection, the period and the fiscal basis, and applies what the bar emits to its own reads. App-specific filters are projected between the tags |
+| `StatTileComponent` | `<bizapps-stat-tile>` | Standalone `OnPush` KPI tile composing `@memberjunction/ui-primitives-core/angular` (`<mj-stat-tile>`, `mjStatTileFooter`) with strict em-dash (`—`) rendering for `null`/`undefined`, subscription-aware `Clickable` precedence, and optional trend/delta/unit/badge passthrough |
+| `StatRowComponent` | `<bizapps-stat-row>` | Standalone `OnPush` responsive stat-tile grid composing `<mj-surface>`, `<mj-badge>`, and `<mj-icon>` for muted partial-data status reporting |
+| `RelatedChipsComponent` | `<bizapps-related-chips>` | Standalone `OnPush` related-record chip row composing `<mj-surface>`, `<mj-badge>`, and `<mj-icon>` with `[mjRecordLink]` preview/navigation, batched `RunViews` resolution, and generation-safe cancellation |
+
+## Pluggable Dashboard Widgets
+
+`@mj-biz-apps/common-ng` publishes two standalone compiled Angular `BaseDashboardPart` widgets implementing `WidgetHostProps` (`CompiledWidgetComponentInstance`) and exposing `static readonly WidgetDiscoveryMetadata`:
+
+| Component | Registration Key (`classRegistrationKey`) | Selector | Icon | Supported Surfaces | `kind` / `sourceApp` | Default Span |
+|---|---|---|---|---|---|---|
+| `CommonRecentActivityWidgetComponent` | `CommonRecentActivityWidget` | `<bizapps-common-recent-activity-widget>` | `fa-solid fa-clock-rotate-left` | `['home', 'dashboard', 'mobile', 'tray']` | `'compiled-angular'` / `'Common'` | `6 × 2` |
+| `CommonPeopleDirectoryWidgetComponent` | `CommonPeopleDirectoryWidget` | `<bizapps-common-people-directory-widget>` | `fa-solid fa-address-book` | `['home', 'dashboard', 'desktop-widget']` | `'compiled-angular'` / `'Common'` | `6 × 2` |
+
+### Discovery & Tree-Shake Retention
+
+1. Call `LoadBizAppsCommonClient()` (which invokes `LoadCommonPluggableWidgets()`) during application startup so `@RegisterClass(BaseDashboardPart, ...)` registrations stay live in `MJGlobal.Instance.ClassFactory`.
+2. Discover registered compiled widgets via `DiscoverCompiledWidgets(BaseDashboardPart)` or `DiscoverPluggableWidgets(provider, surface)` from `@memberjunction/ng-dashboard-viewer`, or resolve directly via `MJGlobal.Instance.ClassFactory.GetRegistration(BaseDashboardPart, 'CommonRecentActivityWidget' | 'CommonPeopleDirectoryWidget')`.
+3. Both widgets render strictly `@memberjunction/ui-primitives-core/angular` primitives (`<mj-card>`, `<mj-stat-tile>`, `<mj-metric>`, `<mj-row>`, `<mj-icon>`, `<mj-badge>`) inside `<mj-surface Level="bare" [Frameless]="true" Padding="none">` using semantic `--mj-*` design tokens and `UserInfoEngine.Instance` preference persistence (zero `localStorage` or raw color literals).
+4. **Data Access**: `CommonRecentActivityWidgetComponent` issues one batched `RunViews` call (`ResultType: 'simple'`, `CacheLocal: false`, `OrderBy: '__mj_UpdatedAt DESC'`, bounded `MaxRows`) across readable Common entities (`Activities`, `People`, `Organizations`, `Relationships`) and merges client-side by timestamp. `CommonPeopleDirectoryWidgetComponent` issues one bounded `RunView` call on `MJ_BizApps_Common: People` (`ResultType: 'simple'`, `CacheLocal: false`, explicit `Fields`, `OrderBy`, optional `ExtraFilter`).
+
+### Atomic Widgets — Hybrid Activity & Linked MJ Docs
+
+| Component | Selector | Description |
+|---|---|---|
+| `ActivityComposerComponent` | `<bizapps-activity-composer>` | Standalone `OnPush` `<2s` quick-capture composer for Note, Call, Meeting, and Email activities preserving `ArtifactID = null` by default (zero auto-created Artifacts) with a collapsed opt-in MJ Doc picker |
+| `ActivityArtifactBadgeComponent` | `<bizapps-activity-artifact-badge>` | Standalone `OnPush` clickable MJ Doc badge composing `<mj-surface>`, `<mj-badge>`, and `<mj-icon>` hydrated via batched `LoadActivityArtifactsByIDs` (`RunViews`, `ResultType: 'simple'`, `CacheLocal: false`, zero-call short-circuit) with graceful unavailable fallback state and `OpenDoc`/`UnlinkDoc` outputs |
+| `ActivityArtifactSectionComponent` | `<bizapps-activity-artifact-section>` | Standalone `OnPush` opt-in MJ Doc link, atomic expand (`TransactionGroup` / compensating rollback), and safe unlink (preserving `Description`/`Details`) section embedded in Activity forms and drawers |
+
+### Header & Overview Form Panels (`ui-primitives-core`)
+
+Six read-only header and overview `BaseFormPanel` contributions (plus their identity header strips) compose `@memberjunction/ui-primitives-core/angular` (`<mj-card>`, `<mj-badge>`, `<mj-row>`, `<mj-icon>`) inside `<mj-surface Level="bare" [Frameless]="true" Padding="none">` while preserving exact `ClassFactory` `slot`/`sortKey` registrations, field order, labels, and bindings:
+
+| Panel | Entity & Slot / `sortKey` | Migrated Primitives & Hardening |
+|---|---|---|
+| `ActivityHeaderPanel` (`ActivityIdentityComponent`) | `MJ_BizApps_Common: Activities` (`before-fields`, `100`) | `<mj-surface>` + `<mj-card>`, `<mj-badge>`, `<mj-row>`; guards non-UUID/absent IDs and missing `CurrentUser` with zero `RunView` calls and `LogError` on load failure |
+| `OrganizationHeaderPanel` (`OrganizationIdentityComponent`) | `MJ_BizApps_Common: Organizations` (`before-fields`, `100`) | `<mj-surface>` + `<mj-card>`, `<mj-badge>`, `<mj-row>`; preserves `Parent Org`, `Website`, `Email`, `Location` order and `[mjRecordLink]` navigation |
+| `PersonHeaderPanel` (`PersonIdentityComponent`) | `MJ_BizApps_Common: People` (`before-fields`, `100`) | `<mj-surface>` + `<mj-card>`, `<mj-badge>` (interactive job-function toggle), `<mj-row>`; guards `ToggleAllFunctions` with UUID/`CurrentUser` checks, `CacheLocal: false`, and `LogError` |
+| `ActivityContentPanel` | `MJ_BizApps_Common: Activities` (`after-fields`, `150`) | `<mj-surface>` + `<mj-card>` reader/empty states, `<mj-badge>` word/character pills, `<mj-icon>`; hardens `HydrateArtifactBadge` and `CopyToClipboard` with `LogError` |
+| `ActivityFilesPanel` | `MJ_BizApps_Common: Activities` (`after-fields`, `70`) | `<mj-surface>` + `<mj-card>`, `<mj-row>`, `<mj-badge>` kind chips, `<mj-icon>`; guards unsaved/non-UUID/missing `CurrentUser` with zero `RunView` calls and `LogError` |
+| `ActivityLinksPanel` | `MJ_BizApps_Common: Activities` (`after-fields`, `80`) | `<mj-surface>` + `<mj-card>`, `<mj-row>`, `<mj-badge>` role chips, `<mj-icon>`; guards unsaved/non-UUID/missing `CurrentUser` with zero `RunView` calls and `LogError` |
+
+Six audited interactive/specialized panels remain intentionally untouched (`ActivityHierarchyPanel`, `ActivityTypeHierarchyPanel`, `CompanySenderIdentitiesPanel`, `OrganizationAddressesPanel`, `OrganizationContactMethodsPanel`, and `OrganizationHierarchyPanel`).
+
+Visual verification is performed only in the live running MJ Explorer app.
 
 ### Composed Detail Views
 

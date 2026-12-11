@@ -16,6 +16,7 @@
 import {
     LogError,
     RunView,
+    type RunViewParams,
     type DatabaseProviderBase,
     type IMetadataProvider,
     type UserInfo,
@@ -27,6 +28,7 @@ import type {
 
 import type { ResolvedParty, UnresolvedParty, ActivityWriteContext } from './BaseActivitySyncExtension.js';
 import { ACTIVITY_SYNC_ENTITIES } from './entity-names.js';
+import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from './limits.config.js';
 import { EscapeText, RequireUUID } from './sql.js';
 import type { ActivityDirection, ActivityIdentityKind, ActivityLinkRole, NormalizedItem } from './types.js';
 
@@ -91,7 +93,7 @@ export function SyncVisibilityFromSettings(settings: string | null | undefined):
 /** How much of an included body to persist. Default Snippet — Full is a per-connection opt-in. */
 export type StoreBodyPolicy = 'None' | 'Snippet' | 'Full';
 
-export const BODY_SNIPPET_CHARS = 500;
+export const BODY_SNIPPET_CHARS = DEFAULT_ACTIVITY_SYNC_LIMITS.Tuning.BodySnippetChars;
 
 /** Read StoreBody from ActivitySyncConnection.Settings. Missing / invalid / unparseable → Snippet. */
 export function StoreBodyFromSettings(settings: string | null | undefined): StoreBodyPolicy {
@@ -116,7 +118,8 @@ export function BodyForStorage(
     if (policy === 'None') return null;
     if (policy === 'Full') return text.length > 0 ? text : null;
     if (!text) return null;
-    return text.length <= BODY_SNIPPET_CHARS ? text : text.slice(0, BODY_SNIPPET_CHARS);
+    const snippetChars = ResolveActivitySyncLimits().Tuning.BodySnippetChars;
+    return text.length <= snippetChars ? text : text.slice(0, snippetChars);
 }
 
 /**
@@ -423,6 +426,7 @@ export class ActivityWriter {
         contextUser: UserInfo,
     ): void {
         activity.ActivityTypeID = typeID;
+        // ProtocolLimit: Activity.Title schema budget caps synced email subjects at 200 chars.
         activity.Title = (input.Item.Subject || '(no subject)').slice(0, 200);
         activity.StartedAt = input.Item.StartedAt;
         activity.EndedAt = input.Item.EndedAt;
@@ -447,6 +451,7 @@ export class ActivityWriter {
         contextUser: UserInfo,
     ): void {
         activity.ActivityTypeID = typeID;
+        // ProtocolLimit: Activity.Title nvarchar(500) schema width caps manual activity titles at 500 chars.
         activity.Title = input.Title.slice(0, 500);
         activity.StartedAt = input.StartedAt;
         activity.EndedAt = input.EndedAt ?? null;
@@ -545,7 +550,8 @@ export class ActivityWriter {
 
     /**
      * The reads both entry points make before opening the write transaction: the ActivityType id,
-     * then — when a dedupe key is given — whether that SourceSystem/ExternalID was already written.
+     * and — when a dedupe key is given — whether that SourceSystem/ExternalID was already written,
+     * batched into a single `RunViews` round trip.
      *
      * Returns the type id to write with, or null when `result` is already final: an unseeded type,
      * a failed read, or an idempotent repeat (Success + AlreadyPresent). A failed read is reported as
@@ -559,7 +565,34 @@ export class ActivityWriter {
         contextUser: UserInfo,
         result: WriteActivityResult,
     ): Promise<string | null> {
-        const type = await this.findTypeByCode(provider, typeCode, contextUser);
+        const rv = new RunView(provider);
+        const typeQuery = {
+            EntityName: ACTIVITY_SYNC_ENTITIES.ActivityTypes,
+            ExtraFilter: `Code = '${EscapeText(typeCode)}'`,
+            Fields: ['ID'],
+            MaxRows: 1,
+            ResultType: 'simple' as const,
+        };
+        const existingQuery = dedupeKey
+            ? {
+                  EntityName: ACTIVITY_SYNC_ENTITIES.Activities,
+                  ExtraFilter:
+                      `SourceSystem = '${EscapeText(dedupeKey.SourceSystem)}' AND ExternalID = '${EscapeText(dedupeKey.ExternalID)}'`,
+                  Fields: ['ID'],
+                  MaxRows: 1,
+                  ResultType: 'simple' as const,
+              }
+            : null;
+
+        const requests: RunViewParams[] = existingQuery ? [typeQuery, existingQuery] : [typeQuery];
+        const responses = typeof rv.RunViews === 'function'
+            ? await rv.RunViews(requests, contextUser)
+            : await Promise.all(requests.map((req) => rv.RunView<{ ID: string }>(req, contextUser)));
+
+        const typeRes = responses[0];
+        const type: LookupResult = typeRes?.Success
+            ? { Success: true, ID: (typeRes.Results as Array<{ ID: string }> | undefined)?.[0]?.ID ?? null }
+            : { Success: false, Error: typeRes?.ErrorMessage || 'RunView failed with no message.' };
         if (!type.Success) {
             result.Issues.push(`Could not look up ActivityType '${typeCode}': ${type.Error}`);
             return null;
@@ -570,7 +603,10 @@ export class ActivityWriter {
         }
 
         if (!dedupeKey) return type.ID;
-        const existing = await this.findByExternalKey(provider, dedupeKey.SourceSystem, dedupeKey.ExternalID, contextUser);
+        const existingRes = responses[1];
+        const existing: LookupResult = existingRes?.Success
+            ? { Success: true, ID: (existingRes.Results as Array<{ ID: string }> | undefined)?.[0]?.ID ?? null }
+            : { Success: false, Error: existingRes?.ErrorMessage || 'RunView failed with no message.' };
         if (!existing.Success) {
             result.Issues.push(
                 `Could not check for an existing activity (${dedupeKey.SourceSystem} / ${dedupeKey.ExternalID}): ${existing.Error}`,
@@ -584,46 +620,5 @@ export class ActivityWriter {
             return null;
         }
         return type.ID;
-    }
-
-    /** Reads run on the writer's own provider — the global one may be carrying someone else's transaction (#195). */
-    private async findTypeByCode(
-        provider: DatabaseProviderBase,
-        code: string,
-        contextUser: UserInfo,
-    ): Promise<LookupResult> {
-        const res = await new RunView(provider).RunView<{ ID: string }>(
-            {
-                EntityName: ACTIVITY_SYNC_ENTITIES.ActivityTypes,
-                ExtraFilter: `Code = '${EscapeText(code)}'`,
-                MaxRows: 1,
-                ResultType: 'simple',
-            },
-            contextUser,
-        );
-        return res.Success
-            ? { Success: true, ID: res.Results?.[0]?.ID ?? null }
-            : { Success: false, Error: res.ErrorMessage || 'RunView failed with no message.' };
-    }
-
-    private async findByExternalKey(
-        provider: DatabaseProviderBase,
-        sourceSystem: string,
-        externalID: string,
-        contextUser: UserInfo,
-    ): Promise<LookupResult> {
-        const res = await new RunView(provider).RunView<{ ID: string }>(
-            {
-                EntityName: ACTIVITY_SYNC_ENTITIES.Activities,
-                ExtraFilter:
-                    `SourceSystem = '${EscapeText(sourceSystem)}' AND ExternalID = '${EscapeText(externalID)}'`,
-                MaxRows: 1,
-                ResultType: 'simple',
-            },
-            contextUser,
-        );
-        return res.Success
-            ? { Success: true, ID: res.Results?.[0]?.ID ?? null }
-            : { Success: false, Error: res.ErrorMessage || 'RunView failed with no message.' };
     }
 }
