@@ -129,6 +129,9 @@ importers:
       '@memberjunction/global':
         specifier: '>=6.3.0-edge.4 <6.4.0'
         version: 6.3.0-edge.4
+      '@types/node':
+        specifier: ^25.9.6
+        version: 25.9.6
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
