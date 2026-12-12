@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { ExternalKey, EXTERNAL_ID_MAX_LENGTH, IsHashedExternalKey } from '../external-key.js';
+import { ExternalKey, EXTERNAL_ID_MAX_LENGTH, IsHashedExternalKey, KeyedItem } from '../external-key.js';
 import { StableExternalId, StableItem } from '../consent.js';
 import type { NormalizedItem } from '../types.js';
 
@@ -123,5 +123,36 @@ describe('StableExternalId / StableItem', () => {
 
     it('without a stable id the provider id is used, and cut the same way', () => {
         expect(StableExternalId(item({}, 'g'.repeat(500)), 'Calendar')).toBe(ExternalKey('g'.repeat(500)));
+    });
+});
+
+describe('KeyedItem', () => {
+    const base = {
+        ExternalID: 'id-1', ExternalThreadID: 'thread-1', TypeCode: 'Email', Subject: 's', Body: null,
+        StartedAt: new Date(0), EndedAt: null, Location: null, HasAttachments: false, Direction: 'Internal',
+        Participants: [], Cancelled: false, Raw: {},
+    } as unknown as NormalizedItem;
+
+    it('returns the same item when both ids fit', () => {
+        expect(KeyedItem(base)).toBe(base);
+    });
+
+    it('keeps a null thread id null', () => {
+        expect(KeyedItem({ ...base, ExternalThreadID: null }).ExternalThreadID).toBeNull();
+    });
+
+    it('keys an over-long thread id and an over-long id, each on its own', () => {
+        const id = 'i'.repeat(401);
+        const thread = 't'.repeat(900);
+        const keyed = KeyedItem({ ...base, ExternalID: id, ExternalThreadID: thread });
+        expect(keyed.ExternalID).toBe(ExternalKey(id));
+        expect(keyed.ExternalThreadID).toBe(ExternalKey(thread));
+        expect(KeyedItem({ ...base, ExternalThreadID: thread }).ExternalID).toBe('id-1');
+        expect(KeyedItem({ ...base, ExternalID: id }).ExternalThreadID).toBe('thread-1');
+    });
+
+    it('keeps an id of exactly 400 characters as it is', () => {
+        const id = 'x'.repeat(EXTERNAL_ID_MAX_LENGTH);
+        expect(KeyedItem({ ...base, ExternalID: id, ExternalThreadID: id })).toMatchObject({ ExternalID: id, ExternalThreadID: id });
     });
 });

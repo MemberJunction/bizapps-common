@@ -73,8 +73,8 @@ import {
     HostActivityContentCipher,
     type ActivityContentCipher,
 } from './content-capture.js';
-import { EXTERNAL_ID_MAX_LENGTH, ExternalKey } from './external-key.js';
-import { RequireUUID, UuidInList } from './sql.js';
+import { KeyedItem } from './external-key.js';
+import { InList, RequireUUID, UuidInList } from './sql.js';
 import type { ActivitySourceKind, ActivitySourceQuery, NormalizedItem } from './types.js';
 import {
     CalendarBackfillFromSettings,
@@ -102,6 +102,23 @@ export interface SyncEngineResult {
     WatermarkAdvancedTo: Date | null;
     Issues: string[];
 }
+
+/** One item's decision in a run, before it is saved as an ActivitySyncRunDetail. */
+interface RunDetailDraft {
+    Item: NormalizedItem;
+    Decision: SyncDecision;
+    Stage: string;
+    Reason: string;
+    RuleID?: string;
+    ExclusionID?: string;
+    ActivityID?: string | null;
+}
+
+/**
+ * The stages whose failure belongs to the item itself. A failed contact lookup (`Resolve`) says nothing
+ * about the item, so it never counts toward setting one aside.
+ */
+const ITEM_FAILURE_STAGES = ['Qualification', 'Write'] as const;
 
 export interface FleetRunResult {
     Success: boolean;
@@ -561,10 +578,10 @@ export class ActivitySyncEngine {
             batch.Items = gathered.Items;
             result.Fetched = batch.Items.length;
         }
-        // CUT TO THE COLUMN in every mode. The Tagged intake has already keyed its items (it compares them
-        // with stored keys before this point), so this repeats it on purpose: a KnownContact connection skips
-        // the intake, and a provider id over 400 characters would otherwise be refused on every save.
-        batch.Items = batch.Items.map((i) => (i.ExternalID.length > EXTERNAL_ID_MAX_LENGTH ? { ...i, ExternalID: ExternalKey(i.ExternalID) } : i));
+        // CUT TO THE COLUMN in every mode. The Tagged intake has already keyed each ExternalID (it compares
+        // them with stored keys before this point), so this repeats it on purpose: a KnownContact connection
+        // skips the intake, and an id or thread id over 400 characters would otherwise be refused on every save.
+        batch.Items = batch.Items.map(KeyedItem);
 
         const bound = await this.loadBoundSetIds(connectionID, contextUser, provider);
         if (bound.Failed) {
@@ -626,15 +643,7 @@ export class ActivitySyncEngine {
             return result;
         }
 
-        const details: Array<{
-            Item: NormalizedItem;
-            Decision: SyncDecision;
-            Stage: string;
-            Reason: string;
-            RuleID?: string;
-            ExclusionID?: string;
-            ActivityID?: string | null;
-        }> = [];
+        const details: RunDetailDraft[] = [];
 
         const base: EngineQualificationContext = {
             ConnectionID: connection.ID,
@@ -794,15 +803,21 @@ export class ActivitySyncEngine {
                 },
             );
             if (!written.Success) {
+                const reason = written.Issues.join('; ') || 'write failed';
                 result.Failed++;
+                // Into the run's issues as well as its detail: the connection's LastError is made from the
+                // issues, and without this it said only "Activity sync run failed."
+                result.Issues.push(`Item ${item.ExternalID} was not written: ${reason}`);
                 details.push({
                     Item: item,
                     Decision: 'Failed',
                     Stage: 'Write',
-                    Reason: written.Issues.join('; ') || 'write failed',
+                    Reason: reason,
                 });
                 continue;
             }
+            // A write that succeeded can still have left something out (a party with no link); say so.
+            result.Issues.push(...written.Issues.map((issue) => `Item ${item.ExternalID}: ${issue}`));
             if (written.AlreadyPresent) {
                 result.Duplicates++;
                 details.push({
@@ -828,6 +843,10 @@ export class ActivitySyncEngine {
             });
         }
 
+        // Failures that hold the sync position. An item set aside is still counted in `Failed` (the run
+        // and the connection show it), but it no longer stops the backfill, the sweep or the watermark.
+        const holding = result.Failed - (options.DryRun ? 0 : await this.setAsideStuckItems(connectionID, details, result, contextUser, provider));
+
         if (!options.DryRun) {
             await this.stampExtensions(collapseExtensionStamps(extensionStamps), provider, contextUser);
         }
@@ -850,7 +869,7 @@ export class ActivitySyncEngine {
                 });
             }
             const sweptThrough = gathered?.SweptThrough ?? null;
-            if (!options.DryRun && sweptThrough && result.Failed === 0) {
+            if (!options.DryRun && sweptThrough && holding === 0) {
                 if (!(await this.stampConsentSweep(connectionID, sweptThrough, contextUser, provider))) {
                     result.Issues.push('Failed to persist the late-tag sweep position; the next run re-reads it.');
                 }
@@ -859,7 +878,7 @@ export class ActivitySyncEngine {
 
         // AFTER THE SLICE WAS WRITTEN, and only when all of it was: a failed item means the next run must
         // read that slice again, so the mark stays where it was. Same rule as the late-tag sweep above.
-        if (!options.DryRun && backfill && batch.BackfillThrough && result.Failed === 0) {
+        if (!options.DryRun && backfill && batch.BackfillThrough && holding === 0) {
             if (!(await this.stampCalendarBackfill(connectionID, backfill.From, batch.BackfillThrough, contextUser, provider))) {
                 result.Issues.push('Failed to persist the calendar backfill position; the next run re-reads that slice.');
             }
@@ -868,7 +887,7 @@ export class ActivitySyncEngine {
         const outcome: RunOutcome = {
             Settled: result.Included + result.Duplicates,
             Discarded: result.Excluded,
-            Failed: result.Failed,
+            Failed: holding,
         };
         const candidate = batch.HighWatermark;
         const next = options.DryRun ? since : NextWatermark(since, candidate, outcome);
@@ -1169,11 +1188,111 @@ export class ActivitySyncEngine {
                 if (!(await row.Load(stamp.ID))) continue;
                 row.LastRunAt = now;
                 row.LastError = stamp.LastError;
-                await row.Save();
+                if (!(await row.Save())) {
+                    LogError(
+                        `ActivitySyncEngine: the run stamp of extension ${stamp.ID} was not saved: ` +
+                            `${row.LatestResult?.CompleteMessage ?? 'no message'}`,
+                    );
+                }
             } catch (err) {
                 LogError(`ActivitySyncEngine.stampExtensions failed for ${stamp.ID}: ${err}`);
             }
         }
+    }
+
+    /**
+     * SET ASIDE AN ITEM THAT FAILS ON EVERY RUN, so one item cannot stop a mailbox for good.
+     *
+     * Any failed item holds the backfill position, the sweep and the watermark where they are, and that is
+     * right for a failure that will pass: the next run reads the item again. An item that fails the same
+     * way every time (in production, a meeting whose id did not fit its column) held a calendar for weeks.
+     * So an item that has failed in `MaxItemFailedRuns` runs on this connection, this one included, is set
+     * aside: it stays `Failed`, its reason says it was set aside, and it no longer holds the position.
+     *
+     * Only when this run also wrote or matched another item. A database that is down fails every item in
+     * every run, and setting those aside would move the position past all of them; one item settled is the
+     * proof that the failure belongs to the item. If the earlier failures cannot be read, nothing is set
+     * aside. Returns how many items were set aside; their reasons are rewritten in `details`.
+     */
+    private async setAsideStuckItems(
+        connectionID: string,
+        details: RunDetailDraft[],
+        result: SyncEngineResult,
+        user: UserInfo,
+        provider: IMetadataProvider,
+    ): Promise<number> {
+        const failed = details.filter((d) => d.Decision === 'Failed' && (ITEM_FAILURE_STAGES as readonly string[]).includes(d.Stage));
+        if (failed.length === 0 || result.Included + result.Duplicates === 0) return 0;
+
+        const prior = await this.countPriorFailedRuns(connectionID, failed.map((d) => d.Item.ExternalID), user, provider);
+        if (prior.Failed) {
+            result.Issues.push(`Earlier failures could not be read for ${failed.length} failed item(s) (${prior.Issue}); none was set aside.`);
+            return 0;
+        }
+        const maxRuns = ResolveActivitySyncLimits().ResourceGuards.MaxItemFailedRuns;
+        let setAside = 0;
+        for (const detail of failed) {
+            const runs = (prior.Value.get(detail.Item.ExternalID) ?? 0) + 1; // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+            if (runs < maxRuns) continue;
+            detail.Reason = `Set aside after ${runs} failed runs; the sync moved past it. ${detail.Reason}`;
+            result.Issues.push(`Item ${detail.Item.ExternalID} failed in ${runs} runs and was set aside; its run detail keeps the reason.`);
+            setAside++;
+        }
+        return setAside;
+    }
+
+    /**
+     * For each external id, the number of earlier runs of this connection in which it failed at an item
+     * stage. Two reads, as the consent store does (no raw view subquery): the failed details, then which
+     * of their runs belong to this connection. A run is counted once however many rows it left.
+     */
+    private async countPriorFailedRuns(
+        connectionID: string,
+        externalIDs: readonly string[],
+        user: UserInfo,
+        provider: IMetadataProvider,
+    ): Promise<{ Failed: true; Issue: string } | { Failed: false; Value: Map<string, number> }> {
+        const rv = this.createRunView(provider);
+        const rows = await rv.RunView<{ ExternalID: string; ActivitySyncRunID: string }>(
+            {
+                EntityName: ACTIVITY_SYNC_ENTITIES.RunDetails,
+                ExtraFilter:
+                    `Decision = 'Failed' AND DecidedByStage IN (${InList(ITEM_FAILURE_STAGES)}) ` +
+                    `AND ExternalID IN (${InList([...new Set(externalIDs)])})`,
+                Fields: ['ExternalID', 'ActivitySyncRunID'],
+                ResultType: 'simple',
+                CacheLocal: false,
+            },
+            user,
+        );
+        if (!rows.Success) return { Failed: true, Issue: `run detail lookup failed: ${rows.ErrorMessage}` };
+        const found = rows.Results ?? [];
+        if (found.length === 0) return { Failed: false, Value: new Map() };
+
+        const runs = await rv.RunView<{ ID: string }>(
+            {
+                EntityName: ACTIVITY_SYNC_ENTITIES.Runs,
+                ExtraFilter:
+                    `ID IN (${UuidInList([...new Set(found.map((r) => r.ActivitySyncRunID))], 'ActivitySyncRunID')}) ` +
+                    `AND ActivitySyncConnectionID = '${RequireUUID(connectionID, 'ActivitySyncConnectionID')}'`,
+                Fields: ['ID'],
+                ResultType: 'simple',
+                CacheLocal: false,
+            },
+            user,
+        );
+        if (!runs.Success) return { Failed: true, Issue: `run lookup failed: ${runs.ErrorMessage}` };
+        const mine = new Set((runs.Results ?? []).map((r) => NormalizeUUID(r.ID)));
+
+        const runsPerItem = new Map<string, Set<string>>();
+        for (const row of found) {
+            const run = NormalizeUUID(row.ActivitySyncRunID);
+            if (!mine.has(run)) continue;
+            const seen = runsPerItem.get(row.ExternalID) ?? new Set<string>(); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+            seen.add(run);
+            runsPerItem.set(row.ExternalID, seen); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+        }
+        return { Failed: false, Value: new Map([...runsPerItem].map(([id, seen]) => [id, seen.size])) };
     }
 
     private async stampConnectionHealth(
@@ -1188,18 +1307,29 @@ export class ActivitySyncEngine {
                 ACTIVITY_SYNC_ENTITIES.Connections,
                 user,
             );
-            if (!(await row.Load(connectionID))) return;
+            if (!(await row.Load(connectionID))) {
+                LogError(`ActivitySyncEngine: connection ${connectionID} could not be loaded to record its health.`);
+                return;
+            }
             if (success) {
                 row.LastError = null;
                 if (row.Status === 'Error') row.Status = 'Active';
             } else {
-                row.Status = 'Error';
+                // Only a run's own verdict moves Active to Error. Paused and Disabled are a person's
+                // decision, read fresh here because they can change while the run is going; a failed run
+                // that overwrote them would undo the pause, and the next hourly run would sync the mailbox.
+                if (row.Status === 'Active') row.Status = 'Error';
                 // Not truncated here either. Removing the cap from `healthErrorFromResults` and
                 // leaving it on the only write site would have changed nothing an operator can
                 // see — the column is NVARCHAR(MAX), and this is where the text lands.
                 row.LastError = error ?? 'Activity sync run failed.';
             }
-            await row.Save();
+            if (!(await row.Save())) {
+                LogError(
+                    `ActivitySyncEngine: the health of connection ${connectionID} was not saved: ` +
+                        `${row.LatestResult?.CompleteMessage ?? 'no message'}`,
+                );
+            }
         } catch (err) {
             LogError(`ActivitySyncEngine.stampConnectionHealth failed: ${err}`);
         }
@@ -1457,15 +1587,7 @@ export class ActivitySyncEngine {
         provider: IMetadataProvider,
         user: UserInfo,
         capture: { Capture: 'None' | 'Subject' | 'Full'; EncryptionKeyID: string | null },
-        details: Array<{
-            Item: NormalizedItem;
-            Decision: SyncDecision;
-            Stage: string;
-            Reason: string;
-            RuleID?: string;
-            ExclusionID?: string;
-            ActivityID?: string | null;
-        }>,
+        details: RunDetailDraft[],
     ): Promise<void> {
         try {
             const run = await provider.GetEntityObject<mjBizAppsCommonActivitySyncRunEntity>(
@@ -1513,7 +1635,10 @@ export class ActivitySyncEngine {
              */
             run.ErrorMessage = result.Issues.length > 0 ? result.Issues.join(' | ') : null;
             if (!(await run.Save())) {
-                result.Issues.push(run.LatestResult?.CompleteMessage ?? 'ActivitySyncRun.Save failed.');
+                // Nothing else will hold this run's issues: they were going onto this row.
+                const why = run.LatestResult?.CompleteMessage ?? 'ActivitySyncRun.Save failed.';
+                LogError(`ActivitySyncEngine: the run of connection ${connection.ID} was not saved (${why}); its issues: ${result.Issues.join(' | ')}`);
+                result.Issues.push(why);
                 return;
             }
             result.RunID = run.ID;
@@ -1596,10 +1721,12 @@ export class ActivitySyncEngine {
                     }
                 }
                 if (!(await row.Save())) {
-                    result.Issues.push(
-                        row.LatestResult?.CompleteMessage ??
-                            `ActivitySyncRunDetail.Save failed for ${detail.Item.ExternalID}.`,
+                    const why = row.LatestResult?.CompleteMessage ?? 'ActivitySyncRunDetail.Save failed.';
+                    LogError(
+                        `ActivitySyncEngine: the ${detail.Decision} run detail of item ${detail.Item.ExternalID} ` +
+                            `(run ${run.ID}) was not saved (${why}); its reason: ${detail.Reason}`,
                     );
+                    result.Issues.push(`Run detail for ${detail.Item.ExternalID} was not saved: ${why}`);
                 }
             }
         } catch (err) {

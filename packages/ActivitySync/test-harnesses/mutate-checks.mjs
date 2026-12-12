@@ -53,6 +53,9 @@ const INTAKE = 'src/consent-intake.ts';
 // An id longer than the ExternalID column (PR #551). Its hand-run mutations are registered here, so they
 // keep proving their tests instead of living only in the PR body.
 const KEY = 'src/external-key.ts';
+// One item that cannot stop a mailbox: provider text fitted to its column, a stuck item set aside, refused
+// saves logged, and a person's pause kept (engine.stuck-items.test.ts).
+const COLUMN = 'src/column-width.ts';
 
 const PRODUCT = [
     /**
@@ -918,7 +921,7 @@ const PRODUCT = [
         id: 'M-BF1',
         file: ENGINE,
         expect: ['does not record progress when an item of the slice failed to write: the next run reads it again'],
-        from: '        if (!options.DryRun && backfill && batch.BackfillThrough && result.Failed === 0) {',
+        from: '        if (!options.DryRun && backfill && batch.BackfillThrough && holding === 0) {',
         to: '        if (!options.DryRun && backfill && batch.BackfillThrough) {',
     },
     {
@@ -1065,8 +1068,9 @@ const PRODUCT = [
     },
     {
         id: 'M-LX4',
-        file: KEY,
-        expect: ['never cuts a character in half'],
+        // The cut moved to column-width.ts (FitToWidth), which ExternalKey and Location share.
+        file: COLUMN,
+        expect: ['never cuts a character in half', 'the cut never splits a character made of two UTF-16 units'],
         from: '    return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;',
         to: '    return cut;',
     },
@@ -1101,8 +1105,11 @@ const PRODUCT = [
     {
         id: 'M-LX9',
         file: ENGINE,
-        expect: ['KnownContact mode (no consent intake) keys an over-long provider id'],
-        from: '        batch.Items = batch.Items.map((i) => (i.ExternalID.length > EXTERNAL_ID_MAX_LENGTH ? { ...i, ExternalID: ExternalKey(i.ExternalID) } : i));',
+        expect: [
+            'KnownContact mode (no consent intake) keys an over-long provider id',
+            'a thread id over 400 characters is keyed like the id: written on the Activity and the run detail, the same key for the same thread',
+        ],
+        from: '        batch.Items = batch.Items.map(KeyedItem);',
         to: '',
     },
     {
@@ -1118,6 +1125,138 @@ const PRODUCT = [
         expect: ['one Message-ID longer than the budget is still asked for, alone'],
         from: '        if (batch.length > 0 && (batch.length >= batchSize || grown.length > maxChars)) {',
         to: '        if (batch.length >= batchSize || grown.length > maxChars) {',
+    },    {
+        id: 'M-ST1',
+        file: WRITER,
+        expect: ["a meeting Location over 500 characters is cut to the column, and the backfill moves on"],
+        from: "        activity.Location = input.Item.Location === null ? null : FitToWidth(input.Item.Location, ACTIVITY_LOCATION_MAX_LENGTH);",
+        to: "        activity.Location = input.Item.Location;",
+    },
+    {
+        id: 'M-ST2',
+        file: WRITER,
+        expect: ["cuts a Location longer than the 500-character column instead of failing the write"],
+        from: "        activity.Location = input.Location ? FitToWidth(input.Location, ACTIVITY_LOCATION_MAX_LENGTH) : null;",
+        to: "        activity.Location = input.Location ?? null;",
+    },
+    {
+        id: 'M-ST4',
+        file: KEY,
+        expect: ["a thread id over 400 characters is keyed like the id: written on the Activity and the run detail, the same key for the same thread"],
+        from: "    const thread = item.ExternalThreadID === null ? null : ExternalKey(item.ExternalThreadID);",
+        to: "    const thread = item.ExternalThreadID;",
+    },
+    {
+        id: 'M-ST6',
+        file: WRITER,
+        expect: ["a participant address over 320 characters gets no link; the meeting and its other links are written, and the run says so"],
+        from: "            if (party.Value.length > IDENTITY_VALUE_MAX_LENGTH) {",
+        to: "            if (party.Value.length < 0) {",
+    },
+    {
+        id: 'M-ST7',
+        file: WRITER,
+        expect: ["an address of exactly 320 characters keeps its link"],
+        from: "            if (party.Value.length > IDENTITY_VALUE_MAX_LENGTH) {",
+        to: "            if (party.Value.length >= IDENTITY_VALUE_MAX_LENGTH) {",
+    },
+    {
+        id: 'M-ST8',
+        file: ENGINE,
+        expect: ["a participant address over 320 characters gets no link; the meeting and its other links are written, and the run says so"],
+        from: "            result.Issues.push(...written.Issues.map((issue) => `Item ${item.ExternalID}: ${issue}`));",
+        to: "            void written.Issues;",
+    },
+    {
+        id: 'M-ST9',
+        file: ENGINE,
+        expect: ["is not set aside when nothing else in the run was written: no proof the database itself works"],
+        from: "        if (failed.length === 0 || result.Included + result.Duplicates === 0) return 0;",
+        to: "        if (failed.length === 0) return 0;",
+    },
+    {
+        id: 'M-ST10',
+        file: ENGINE,
+        expect: ["after failing in 3 runs it is set aside: the backfill moves on and the failure stays on record"],
+        from: "            if (runs < maxRuns) continue;",
+        to: "            if (runs <= maxRuns) continue;",
+    },
+    {
+        id: 'M-ST11',
+        file: ENGINE,
+        expect: ["after failing in 3 runs it is set aside: the backfill moves on and the failure stays on record"],
+        from: "        if (!options.DryRun && backfill && batch.BackfillThrough && holding === 0) {",
+        to: "        if (!options.DryRun && backfill && batch.BackfillThrough && result.Failed === 0) {",
+    },
+    {
+        id: 'M-ST12',
+        file: ENGINE,
+        expect: ["the mail watermark moves past a set-aside message too"],
+        from: "            Failed: holding,",
+        to: "            Failed: result.Failed,",
+    },
+    {
+        id: 'M-ST13',
+        file: ENGINE,
+        expect: ["counts only its failures on this connection"],
+        from: "            if (!mine.has(run)) continue;",
+        to: "            void mine;",
+    },
+    {
+        id: 'M-ST14',
+        file: ENGINE,
+        expect: ["does not count a failure to look up contacts, which says nothing about the item"],
+        from: "                    `Decision = 'Failed' AND DecidedByStage IN (${InList(ITEM_FAILURE_STAGES)}) ` +",
+        to: "                    `Decision = 'Failed' AND DecidedByStage IN (${InList([...ITEM_FAILURE_STAGES, 'Resolve'])}) ` +",
+    },
+    {
+        id: 'M-ST15',
+        file: ENGINE,
+        expect: ["counts a run once, however many rows it left for the item"],
+        from: "            seen.add(run);",
+        to: "            seen.add(`${run}#${seen.size}`);",
+    },
+    {
+        id: 'M-ST16',
+        file: ENGINE,
+        expect: ["is not set aside when the earlier failures cannot be read; the run says why"],
+        from: "        if (!rows.Success) return { Failed: true, Issue: `run detail lookup failed: ${rows.ErrorMessage}` };",
+        to: "        if (!rows.Success) return { Failed: false, Value: new Map() };",
+    },
+    {
+        id: 'M-ST17',
+        file: ENGINE,
+        expect: ["a failed run keeps the pause and records the error", "a failed run keeps Disabled too"],
+        from: "                if (row.Status === 'Active') row.Status = 'Error';",
+        to: "                row.Status = 'Error';",
+    },
+    {
+        id: 'M-ST18',
+        file: ENGINE,
+        expect: ["a refused health save is logged, not dropped"],
+        from: "                    `ActivitySyncEngine: the health of connection ${connectionID} was not saved: ` +",
+        to: "                    `ActivitySyncEngine: a save was not made: ` +",
+    },
+    {
+        id: 'M-ST19',
+        file: ENGINE,
+        expect: ["a failed run keeps the pause and records the error"],
+        from: "                result.Issues.push(`Item ${item.ExternalID} was not written: ${reason}`);",
+        to: "                void reason;",
+    },
+    {
+        id: 'M-ST20',
+        file: WRITER,
+        expect: ["a refused Activity save is logged with the connection, the item and the database message", "logs a refused Activity save with the database message, and reports it"],
+        from: "                LogError(`ActivityWriter: the Activity for ${what} was refused: ${why}`);",
+        to: "                void what;",
+    },
+    {
+        id: 'M-ST21',
+        file: ENGINE,
+        expect: ["a refused run detail is logged with its decision and reason, since the run detail was where they were going"],
+        from: "                        `ActivitySyncEngine: the ${detail.Decision} run detail of item ${detail.Item.ExternalID} ` +",
+        to: "                        `ActivitySyncEngine: an item ` +",
     },
 ];
 

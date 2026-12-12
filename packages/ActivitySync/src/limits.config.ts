@@ -35,6 +35,8 @@ export interface ActivitySyncResourceGuardsConfig {
     MaxCalendarPages: number;
     /** Maximum windowed mail requests per pass when bisecting dense ranges. */
     MaxMailRequests: number;
+    /** Runs one item may fail in before the sync sets it aside and moves past it. */
+    MaxItemFailedRuns: number;
 }
 
 /** Operational tuning defaults for activity sync windows, batching, and body snippets. */
@@ -86,6 +88,8 @@ export const DEFAULT_ACTIVITY_SYNC_LIMITS: Readonly<ActivitySyncLimitsConfig> = 
         MaxCalendarPages: 10,
         // ResourceGuard: Maximum windowed mail requests per pass when bisecting dense ranges.
         MaxMailRequests: 16,
+        // ResourceGuard: Runs one item may fail in before the sync sets it aside and moves past it.
+        MaxItemFailedRuns: 3,
     },
     Tuning: {
         // Tuning: Clock-skew overlap window (10 min = 600_000 ms) for incremental consent sweeps.
@@ -117,6 +121,7 @@ export const ACTIVITY_SYNC_LIMITS_BOUNDS: Readonly<{
         MaxAncestorReferences: { Min: 1, Max: 200, Integer: true },
         MaxCalendarPages: { Min: 1, Max: 200, Integer: true },
         MaxMailRequests: { Min: 1, Max: 200, Integer: true },
+        MaxItemFailedRuns: { Min: 2, Max: 50, Integer: true },
     },
     Tuning: {
         SweepOverlapMs: { Min: 1_000, Max: 3_600_000, Integer: true },
@@ -202,6 +207,7 @@ export function ResolveActivitySyncLimits(
             MaxAncestorReferences: pickResourceGuard('MaxAncestorReferences'),
             MaxCalendarPages: pickResourceGuard('MaxCalendarPages'),
             MaxMailRequests: pickResourceGuard('MaxMailRequests'),
+            MaxItemFailedRuns: pickResourceGuard('MaxItemFailedRuns'),
         },
         Tuning: {
             SweepOverlapMs: pickTuning('SweepOverlapMs'),

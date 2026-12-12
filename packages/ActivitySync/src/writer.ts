@@ -27,6 +27,7 @@ import type {
 } from '@mj-biz-apps/common-entities';
 
 import type { ResolvedParty, UnresolvedParty, ActivityWriteContext } from './BaseActivitySyncExtension.js';
+import { ACTIVITY_LOCATION_MAX_LENGTH, FitToWidth, IDENTITY_VALUE_MAX_LENGTH } from './column-width.js';
 import { ACTIVITY_SYNC_ENTITIES } from './entity-names.js';
 import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from './limits.config.js';
 import { EscapeText, RequireUUID } from './sql.js';
@@ -271,12 +272,15 @@ export class ActivityWriter {
               }
             : undefined;
 
+        const planned = this.planLinks(input);
+        result.Issues.push(...planned.Skipped);
         return this.writeWithLinks(
             provider,
             contextUser,
             result,
+            `item ${input.Item.ExternalID} (connection ${input.ConnectionID})`,
             (activity) => this.fillSyncFields(activity, input, typeID, contextUser),
-            this.planLinks(input),
+            planned.Links,
             afterLinks,
         );
     }
@@ -329,6 +333,7 @@ export class ActivityWriter {
             provider,
             contextUser,
             result,
+            `a manual ${input.TypeCode} activity`,
             (activity) => this.fillManualFields(activity, input, typeID, contextUser),
             this.dedupeLinks(input.Links ?? []),
         );
@@ -358,11 +363,16 @@ export class ActivityWriter {
     /**
      * The shared transactional core: save the activity, write its links in sequence, run the
      * optional in-transaction callback, commit. Any failure rolls the whole write back.
+     *
+     * A refused save is logged as well as returned: the caller turns it into a run detail, but a run
+     * detail can itself be refused, and the server log is then the only place the reason is kept.
+     * `what` names the row for that log line.
      */
     private async writeWithLinks(
         provider: DatabaseProviderBase,
         contextUser: UserInfo,
         result: WriteActivityResult,
+        what: string,
         fill: (activity: mjBizAppsCommonActivityEntity) => void,
         links: ActivityLinkSpec[],
         afterLinks?: (
@@ -381,19 +391,23 @@ export class ActivityWriter {
 
             if (!(await activity.Save())) {
                 await scope.Rollback();
-                result.Issues.push(activity.LatestResult?.CompleteMessage ?? 'Activity.Save failed.');
+                const why = activity.LatestResult?.CompleteMessage ?? 'Activity.Save failed.';
+                LogError(`ActivityWriter: the Activity for ${what} was refused: ${why}`);
+                result.Issues.push(why);
                 return result;
             }
 
             let sequence = 0;
             for (const link of links) {
-                const row = await this.writeLink(link, activity.ID, ++sequence, provider, contextUser);
-                if (!row) {
+                const written = await this.writeLink(link, activity.ID, ++sequence, provider, contextUser);
+                if ('Issue' in written) {
                     await scope.Rollback();
-                    result.Issues.push(`Link could not be written (role ${link.Role}).`);
+                    const why = `Link could not be written (role ${link.Role}): ${written.Issue}`;
+                    LogError(`ActivityWriter: a link of ${what} was refused: ${why}`);
+                    result.Issues.push(why);
                     return result;
                 }
-                result.Links.push(row);
+                result.Links.push(written.Row);
             }
 
             if (afterLinks) {
@@ -435,7 +449,7 @@ export class ActivityWriter {
         activity.Status = input.Item.Cancelled ? 'Cancelled' : 'Logged';
         activity.Visibility = input.Visibility;
         activity.Source = input.Source;
-        activity.Location = input.Item.Location;
+        activity.Location = input.Item.Location === null ? null : FitToWidth(input.Item.Location, ACTIVITY_LOCATION_MAX_LENGTH);
         activity.Details = JSON.stringify(input.Item.Raw);
         activity.ExternalThreadID = input.Item.ExternalThreadID;
         activity.ActivitySyncConnectionID = input.ConnectionID;
@@ -460,15 +474,21 @@ export class ActivityWriter {
         activity.Status = input.Status ?? 'Logged';
         activity.Visibility = input.Visibility ?? 'Internal';
         activity.Source = input.Source ?? 'Manual';
-        activity.Location = input.Location ?? null;
+        activity.Location = input.Location ? FitToWidth(input.Location, ACTIVITY_LOCATION_MAX_LENGTH) : null;
         activity.Details = input.Details ? JSON.stringify(input.Details) : null;
         activity.SourceSystem = input.SourceSystem ?? null;
         activity.ExternalID = input.ExternalID ?? null;
         activity.LoggedByUserID = contextUser.ID;
     }
 
-    private planLinks(input: WriteActivityInput): ActivityLinkSpec[] {
+    /**
+     * The links for a synced item, and a note for each party that gets none. An address longer than the
+     * `IdentityValue` column is not a deliverable address (RFC 5321 stops at 254), and storing it cut
+     * would record someone else; dropping that one link keeps the Activity and its other parties.
+     */
+    private planLinks(input: WriteActivityInput): { Links: ActivityLinkSpec[]; Skipped: string[] } {
         const links: ActivityLinkSpec[] = [];
+        const skipped: string[] = [];
         for (const party of input.Resolved) {
             links.push({
                 Role: party.Role,
@@ -477,13 +497,19 @@ export class ActivityWriter {
             });
         }
         for (const party of input.Unresolved) {
+            if (party.Value.length > IDENTITY_VALUE_MAX_LENGTH) {
+                skipped.push(
+                    `a ${party.Role} address is longer than ${IDENTITY_VALUE_MAX_LENGTH} characters (${party.Value.length}), so no link was written for it.`,
+                );
+                continue;
+            }
             links.push({
                 Role: party.Role,
                 IdentityKind: party.Kind,
                 IdentityValue: party.Value,
             });
         }
-        return this.dedupeLinks(links);
+        return { Links: this.dedupeLinks(links), Skipped: skipped };
     }
 
     private dedupeLinks(links: ActivityLinkSpec[]): ActivityLinkSpec[] {
@@ -517,7 +543,7 @@ export class ActivityWriter {
         sequence: number,
         provider: IMetadataProvider,
         contextUser: UserInfo,
-    ): Promise<mjBizAppsCommonActivityLinkEntity | null> {
+    ): Promise<{ Row: mjBizAppsCommonActivityLinkEntity } | { Issue: string }> {
         // Every legitimate RecordID is an MJ record id (UNIQUEIDENTIFIER) — reject anything
         // else before it can be stored. Throws InvalidFilterInputError; the transactional
         // core rolls back and surfaces the message as an Issue.
@@ -527,7 +553,7 @@ export class ActivityWriter {
         const entityID = link.EntityName
             ? (provider.EntityByName?.(link.EntityName)?.ID ?? provider.Entities.find((e) => e.Name === link.EntityName)?.ID)
             : undefined;
-        if (link.EntityName && !entityID) return null;
+        if (link.EntityName && !entityID) return { Issue: `entity "${link.EntityName}" is not in metadata` };
 
         const row = await provider.GetEntityObject<mjBizAppsCommonActivityLinkEntity>(
             ACTIVITY_SYNC_ENTITIES.ActivityLinks,
@@ -544,8 +570,8 @@ export class ActivityWriter {
             row.IdentityKind = link.IdentityKind ?? 'Email';
             row.IdentityValue = link.IdentityValue ?? '';
         }
-        if (!(await row.Save())) return null;
-        return row;
+        if (!(await row.Save())) return { Issue: row.LatestResult?.CompleteMessage ?? 'ActivityLink.Save failed.' };
+        return { Row: row };
     }
 
     /**
