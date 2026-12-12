@@ -46,6 +46,8 @@ let poisonTitle: string | null = null;
 /** A Title whose save throws, as MJ does when a trigger aborts the transaction. */
 let throwTitle: string | null = null;
 let refuseConnectionSave = false;
+/** What the consent intake reports as swept through, for the late-tag sweep position. */
+let sweptThrough: Date | null = null;
 /** An ExternalID whose run detail the "database" refuses. */
 let refuseDetailFor: string | null = null;
 
@@ -95,6 +97,7 @@ import type { ConsentIntake, GatherResult, WithdrawResult } from '../consent-int
 import { ExternalKey } from '../external-key.js';
 import { RegisterActivitySyncLimits, ResetActivitySyncLimits } from '../limits.config.js';
 import type { IdentityResolver, IdentityResolution } from '../identity.js';
+import type { IQualificationStage } from '../qualification.js';
 import { FixtureActivitySyncProvider } from '../providers/FixtureActivitySyncProvider.js';
 import type { ActivitySourceKind, ActivitySourceQuery, NormalizedItem, RawBatch } from '../types.js';
 import { ActivityWriter } from '../writer.js';
@@ -186,12 +189,17 @@ function entity(entityName: string) {
     });
 }
 
-async function hourlyRun(plugin: BackfillingFixture, settings: Record<string, unknown> = { CalendarBackfill: { From: '2022-01-01' } }) {
+async function hourlyRun(
+    plugin: BackfillingFixture,
+    settings: Record<string, unknown> = { CalendarBackfill: { From: '2022-01-01' } },
+    options: { Consent?: Record<string, unknown>; Stages?: IQualificationStage[] } = {},
+) {
+    for (const k of Object.keys(saved)) delete saved[k]; // each run reports only its own saves
     connectionRow = {
         ID: CONN, Status: 'Active', Provider: 'Microsoft365', Mailbox: 'rep@tenant.test', OwnerUserID: null,
         StartAt: null, EndAt: null, LastSyncAt: null, ActivitySyncProviderTypeID: TYPE,
         SkippedContentPolicy: null, EncryptionKeyID: null, LastError: null,
-        Settings: JSON.stringify({ Consent: { Mode: 'Tagged', Tag: 'AIDP' }, ...settings }),
+        Settings: JSON.stringify({ Consent: options.Consent ?? { Mode: 'Tagged', Tag: 'AIDP' }, ...settings }),
     };
     typeRow = {
         ID: TYPE, Code: 'Microsoft365', DriverClass: 'Microsoft365', DefaultQualificationPolicy: 'Exclude',
@@ -208,7 +216,7 @@ async function hourlyRun(plugin: BackfillingFixture, settings: Record<string, un
     } as unknown as IdentityResolver;
     const intake = {
         Gather: async (_p: unknown, _q: unknown, batch: readonly NormalizedItem[]): Promise<GatherResult> =>
-            ({ Items: batch.map((i) => StableItem(i, plugin.Kind)), Prior: new Map(), Issues: [], SweptThrough: null }),
+            ({ Items: batch.map((i) => StableItem(i, plugin.Kind)), Prior: new Map(), Issues: [], SweptThrough: sweptThrough }),
         Withdraw: async (): Promise<WithdrawResult> => ({ Withdrawn: 0, Unknown: 0, Issues: [], Revoked: [] }),
     } as unknown as ConsentIntake;
     const provider = {
@@ -216,7 +224,7 @@ async function hourlyRun(plugin: BackfillingFixture, settings: Record<string, un
         BeginEntityTransaction: async () => ({ Commit: async () => undefined, Rollback: async () => undefined }),
         GetEntityObject: async (name: string) => entity(name),
     } as unknown as IMetadataProvider;
-    const engine = new ActivitySyncEngine(resolver, new ActivityWriter(), undefined, null, null, intake);
+    const engine = new ActivitySyncEngine(resolver, new ActivityWriter(), options.Stages, null, null, intake);
     const result = await engine.Run(CONN, { DryRun: false, TriggerType: 'Scheduled', Limit: 10 }, provider, { ID: 'user-1' } as UserInfo, plugin);
     const connectionSaves = saved['MJ_BizApps_Common: Activity Sync Connections'] ?? [];
     const progress = connectionSaves
@@ -230,6 +238,9 @@ async function hourlyRun(plugin: BackfillingFixture, settings: Record<string, un
         links: saved['MJ_BizApps_Common: Activity Links'] ?? [],
         health: connectionSaves[connectionSaves.length - 1],
         mailWatermark: connectionSaves.map((s) => s['LastSyncAt']).filter(Boolean),
+        sweep: connectionSaves
+            .map((s) => (typeof s['Settings'] === 'string' ? JSON.parse(s['Settings'] as string).Consent?.SweptThrough : undefined))
+            .filter(Boolean),
     };
 }
 
@@ -253,6 +264,7 @@ beforeEach(() => {
     throwTitle = null;
     refuseConnectionSave = false;
     refuseDetailFor = null;
+    sweptThrough = null;
     ResetActivitySyncLimits();
 });
 
@@ -365,6 +377,56 @@ describe('an item that fails on every run', () => {
 
         expect(progress).toEqual([]);
         expect(details[0]?.['Reason']).not.toMatch(/^Set aside/);
+    });
+
+    it('a duplicate is no proof: when inserts fail and reads work, nothing is set aside and the mail watermark stays', async () => {
+        // rkihm-BC's probe on #554: a stored message comes back as a duplicate (a read), two new ones are refused.
+        const stored1 = meeting({ TypeCode: 'Email', EndedAt: null });
+        await hourlyRun(new BackfillingFixture([stored1], 'Message'), {});
+        poisonTitle = 'POISON';
+        const new1 = meeting({ TypeCode: 'Email', EndedAt: null, Subject: 'POISON' });
+        const new2 = meeting({ TypeCode: 'Email', EndedAt: null, Subject: 'POISON' });
+        failedBefore(new1.ExternalID, [RUN_A, RUN_B]);
+        failedBefore(new2.ExternalID, [RUN_A, RUN_B]);
+        const { result, mailWatermark, details } = await hourlyRun(new BackfillingFixture([stored1, new1, new2], 'Message'), {});
+
+        expect(result.Duplicates).toBe(1);
+        expect(result.Failed).toBe(2);
+        expect(mailWatermark).toEqual([]);
+        expect(details.filter((d) => String(d['Reason']).startsWith('Set aside'))).toEqual([]);
+    });
+
+    it('the late-tag sweep position moves past a set-aside item too', async () => {
+        poisonTitle = 'POISON';
+        sweptThrough = new Date('2024-11-01T00:00:00.000Z');
+        const bad = meeting({ Subject: 'POISON' });
+        failedBefore(bad.ExternalID, [RUN_A, RUN_B]);
+        const { sweep } = await hourlyRun(new BackfillingFixture([meeting(), bad]));
+        expect(sweep).toContain(sweptThrough.toISOString());
+    });
+
+    it('a qualification stage that throws is not counted: an outside service it calls can be down for every item', async () => {
+        poisonTitle = null;
+        const stage: IQualificationStage = {
+            Name: 'HostStage',
+            RequiresInference: false,
+            Evaluate: async (item) => {
+                if (item.Subject === 'STAGE-DOWN') throw new Error('outside service unavailable');
+                return { Decision: 'Include', Reason: 'host stage', StageName: 'HostStage' };
+            },
+        };
+        const good = meeting({ TypeCode: 'Email', EndedAt: null });
+        const bad = meeting({ TypeCode: 'Email', EndedAt: null, Subject: 'STAGE-DOWN' });
+        failedBefore(bad.ExternalID, [RUN_A, RUN_B], 'Qualification');
+        const { result, mailWatermark, details } = await hourlyRun(
+            new BackfillingFixture([good, bad], 'Message'),
+            {},
+            { Consent: { Mode: 'KnownContact' }, Stages: [stage] },
+        );
+        expect(result.Included, result.Issues.join(' | ')).toBe(1);
+        expect(result.Failed).toBe(1);
+        expect(mailWatermark).toEqual([]);
+        expect(details.find((d) => d['ExternalID'] === bad.ExternalID)?.['Reason']).not.toMatch(/^Set aside/);
     });
 
     it('is not set aside when the earlier failures cannot be read; the run says why', async () => {

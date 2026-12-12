@@ -115,10 +115,12 @@ interface RunDetailDraft {
 }
 
 /**
- * The stages whose failure belongs to the item itself. A failed contact lookup (`Resolve`) says nothing
- * about the item, so it never counts toward setting one aside.
+ * The stages whose failure counts toward setting an item aside: only the write. A failed contact lookup
+ * (`Resolve`) says nothing about the item, and a `Qualification` failure is a stage throwing, which a
+ * host stage that calls an outside service does for every item it reaches while that service is down;
+ * items decided by earlier stages still get written, so the write guard below would not catch it.
  */
-const ITEM_FAILURE_STAGES = ['Qualification', 'Write'] as const;
+const ITEM_FAILURE_STAGES = ['Write'] as const;
 
 export interface FleetRunResult {
     Success: boolean;
@@ -1209,10 +1211,12 @@ export class ActivitySyncEngine {
      * So an item that has failed in `MaxItemFailedRuns` runs on this connection, this one included, is set
      * aside: it stays `Failed`, its reason says it was set aside, and it no longer holds the position.
      *
-     * Only when this run also wrote or matched another item. A database that is down fails every item in
-     * every run, and setting those aside would move the position past all of them; one item settled is the
-     * proof that the failure belongs to the item. If the earlier failures cannot be read, nothing is set
-     * aside. Returns how many items were set aside; their reasons are rewritten in `details`.
+     * Only when this run also WROTE another item. A database that refuses writes fails every new item in
+     * every run, and setting those aside would move the position past all of them. A duplicate is no
+     * proof: it needs only a read, and mail and the calendar window re-read an item they already hold on
+     * almost every run (rkihm-BC, #554). One item written is the proof that the failure belongs to the
+     * item. If the earlier failures cannot be read, nothing is set aside. Returns how many items were set
+     * aside; their reasons are rewritten in `details`.
      */
     private async setAsideStuckItems(
         connectionID: string,
@@ -1222,7 +1226,7 @@ export class ActivitySyncEngine {
         provider: IMetadataProvider,
     ): Promise<number> {
         const failed = details.filter((d) => d.Decision === 'Failed' && (ITEM_FAILURE_STAGES as readonly string[]).includes(d.Stage));
-        if (failed.length === 0 || result.Included + result.Duplicates === 0) return 0;
+        if (failed.length === 0 || result.Included === 0) return 0;
 
         const prior = await this.countPriorFailedRuns(connectionID, failed.map((d) => d.Item.ExternalID), user, provider);
         if (prior.Failed) {
