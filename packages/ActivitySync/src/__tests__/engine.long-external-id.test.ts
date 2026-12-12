@@ -113,12 +113,12 @@ function entity(entityName: string, settingsSink: string[]) {
     });
 }
 
-async function hourlyRun(settings: Record<string, unknown>, plugin: BackfillingFixture) {
+async function hourlyRun(settings: Record<string, unknown>, plugin: BackfillingFixture, consent: Record<string, unknown> = { Mode: 'Tagged', Tag: 'AIDP' }) {
     connectionRow = {
         ID: CONN, Status: 'Active', Provider: 'Microsoft365', Mailbox: 'rep@tenant.test', OwnerUserID: null,
         StartAt: null, EndAt: null, LastSyncAt: null, ActivitySyncProviderTypeID: TYPE,
         SkippedContentPolicy: null, EncryptionKeyID: null,
-        Settings: JSON.stringify({ Consent: { Mode: 'Tagged', Tag: 'AIDP' }, ...settings }),
+        Settings: JSON.stringify({ Consent: consent, ...settings }),
     };
     typeRow = {
         ID: TYPE, Code: 'Microsoft365', DriverClass: 'Microsoft365', DefaultQualificationPolicy: 'Exclude',
@@ -166,5 +166,13 @@ describe('ActivitySyncEngine: a meeting id longer than the ExternalID column', (
         expect(again.result.Failed).toBe(0);
         expect(again.result.Duplicates).toBe(1);
         expect(stored.size).toBe(1);
+    });
+
+    it('KnownContact mode (no consent intake) keys an over-long provider id the same way: no refused row, no lost audit', async () => {
+        // A provider is free to hand back any id; only the Tagged intake used to cut it to the column.
+        const long = mapped('g'.repeat(450), SHORT);
+        const { result } = await hourlyRun({}, new BackfillingFixture([{ ...long, ExternalID: 'g'.repeat(450) }]), { Mode: 'KnownContact' });
+        expect(refused, result.Issues.join(' | ')).toEqual([]);
+        expect(result.Failed).toBe(0);
     });
 });

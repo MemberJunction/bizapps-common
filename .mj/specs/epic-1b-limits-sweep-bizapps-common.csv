@@ -38,8 +38,8 @@ packages/Angular/src/lib/pages/common-dashboard.page.ts,521,1200,@media (max-wid
 packages/Angular/src/lib/pages/common-dashboard.page.ts,526,760,@media (max-width: 760px),UX,NoChange,Responsive mobile grid breakpoint in pixels
 packages/Angular/src/lib/pages/common-dashboard.page.ts,618,6,barHeight minimum percentage Math.max(6),UX,NoChange,Minimum bar chart height percent ensuring non-zero bars remain visible
 packages/ActivitySync/src/limits.config.ts,78,500,DEFAULT_ACTIVITY_SYNC_LIMITS.ResourceGuards.MaxRunnableConnections,ResourceGuard,ResolvedInResolver,Hard cap on runnable connections queried per fleet sync pass (wired to ActivitySyncEngine.ts)
-packages/ActivitySync/src/ActivitySyncEngine.ts,1213,1,loadConnectionById RunView MaxRows,Tuning,NoChange,Single-record primary-key lookup cap
-packages/ActivitySync/src/ActivitySyncEngine.ts,1265,1,loadProviderType RunView MaxRows,Tuning,NoChange,Single-record primary-key lookup cap
+packages/ActivitySync/src/ActivitySyncEngine.ts,1218,1,loadConnectionById RunView MaxRows,Tuning,NoChange,Single-record primary-key lookup cap
+packages/ActivitySync/src/ActivitySyncEngine.ts,1270,1,loadProviderType RunView MaxRows,Tuning,NoChange,Single-record primary-key lookup cap
 packages/ActivitySync/src/limits.config.ts,80,48,DEFAULT_ACTIVITY_SYNC_LIMITS.ResourceGuards.MaxSweepRequests,ResourceGuard,ResolvedInResolver,Maximum HTTP requests per late-tag consent sweep (wired to consent-intake.ts)
 packages/ActivitySync/src/consent-intake.ts,71,1000,SWEEP_WIDE_PAGE,ProtocolLimit,AnnotatedProtocolLimit,Microsoft Graph maximum $top page size for messages endpoint (// ProtocolLimit:)
 packages/ActivitySync/src/consent-intake.ts,75,1_000,MIN_SWEEP_WINDOW_MS,ProtocolLimit,AnnotatedProtocolLimit,Minimum time-window width (1s) matching Graph lastModifiedDateTime precision (// ProtocolLimit:)

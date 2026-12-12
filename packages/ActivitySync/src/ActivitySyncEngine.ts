@@ -73,6 +73,7 @@ import {
     HostActivityContentCipher,
     type ActivityContentCipher,
 } from './content-capture.js';
+import { EXTERNAL_ID_MAX_LENGTH, ExternalKey } from './external-key.js';
 import { RequireUUID, UuidInList } from './sql.js';
 import type { ActivitySourceKind, ActivitySourceQuery, NormalizedItem } from './types.js';
 import {
@@ -560,6 +561,10 @@ export class ActivitySyncEngine {
             batch.Items = gathered.Items;
             result.Fetched = batch.Items.length;
         }
+        // CUT TO THE COLUMN in every mode. The Tagged intake has already keyed its items (it compares them
+        // with stored keys before this point), so this repeats it on purpose: a KnownContact connection skips
+        // the intake, and a provider id over 400 characters would otherwise be refused on every save.
+        batch.Items = batch.Items.map((i) => (i.ExternalID.length > EXTERNAL_ID_MAX_LENGTH ? { ...i, ExternalID: ExternalKey(i.ExternalID) } : i));
 
         const bound = await this.loadBoundSetIds(connectionID, contextUser, provider);
         if (bound.Failed) {
