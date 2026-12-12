@@ -41,8 +41,8 @@ packages/ActivitySync/src/limits.config.ts,78,500,DEFAULT_ACTIVITY_SYNC_LIMITS.R
 packages/ActivitySync/src/ActivitySyncEngine.ts,1213,1,loadConnectionById RunView MaxRows,Tuning,NoChange,Single-record primary-key lookup cap
 packages/ActivitySync/src/ActivitySyncEngine.ts,1265,1,loadProviderType RunView MaxRows,Tuning,NoChange,Single-record primary-key lookup cap
 packages/ActivitySync/src/limits.config.ts,80,48,DEFAULT_ACTIVITY_SYNC_LIMITS.ResourceGuards.MaxSweepRequests,ResourceGuard,ResolvedInResolver,Maximum HTTP requests per late-tag consent sweep (wired to consent-intake.ts)
-packages/ActivitySync/src/consent-intake.ts,70,1000,SWEEP_WIDE_PAGE,ProtocolLimit,AnnotatedProtocolLimit,Microsoft Graph maximum $top page size for messages endpoint (// ProtocolLimit:)
-packages/ActivitySync/src/consent-intake.ts,74,1_000,MIN_SWEEP_WINDOW_MS,ProtocolLimit,AnnotatedProtocolLimit,Minimum time-window width (1s) matching Graph lastModifiedDateTime precision (// ProtocolLimit:)
+packages/ActivitySync/src/consent-intake.ts,71,1000,SWEEP_WIDE_PAGE,ProtocolLimit,AnnotatedProtocolLimit,Microsoft Graph maximum $top page size for messages endpoint (// ProtocolLimit:)
+packages/ActivitySync/src/consent-intake.ts,75,1_000,MIN_SWEEP_WINDOW_MS,ProtocolLimit,AnnotatedProtocolLimit,Minimum time-window width (1s) matching Graph lastModifiedDateTime precision (// ProtocolLimit:)
 packages/ActivitySync/src/limits.config.ts,92,600_000,DEFAULT_ACTIVITY_SYNC_LIMITS.Tuning.SweepOverlapMs,Tuning,ResolvedInResolver,Clock-skew overlap window (10 min = 600_000 ms) for incremental consent sweeps (wired to consent-intake.ts)
 packages/ActivitySync/src/limits.config.ts,94,10,DEFAULT_ACTIVITY_SYNC_LIMITS.Tuning.RereadBatchSize,Tuning,ResolvedInResolver,Message-ID batch size per re-read lookup request (wired to consent-intake.ts)
 packages/ActivitySync/src/limits.config.ts,96,30,DEFAULT_ACTIVITY_SYNC_LIMITS.Tuning.WithdrawWindowDays,Tuning,ResolvedInResolver,Default lookback window in days when checking for withdrawn consent tags (wired to consent.ts)
