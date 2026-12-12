@@ -43,6 +43,8 @@ let priorRuns: Array<{ ID: string; ActivitySyncConnectionID: string }> = [];
 let priorLookupFails = false;
 /** A Title the "database" refuses, every time, as a trigger or a constraint would. */
 let poisonTitle: string | null = null;
+/** A Title whose save throws, as MJ does when a trigger aborts the transaction. */
+let throwTitle: string | null = null;
 let refuseConnectionSave = false;
 /** An ExternalID whose run detail the "database" refuses. */
 let refuseDetailFor: string | null = null;
@@ -154,6 +156,9 @@ function entity(entityName: string) {
                             return false;
                         }
                     }
+                    if (entityName === 'MJ_BizApps_Common: Activities' && throwTitle !== null && target['Title'] === throwTitle) {
+                        throw new Error('TransactionError: Transaction has been aborted.');
+                    }
                     if (entityName === 'MJ_BizApps_Common: Activities' && poisonTitle !== null && target['Title'] === poisonTitle) {
                         latest = { CompleteMessage: 'The database refused this row.' };
                         refused.push(`${entityName}.Title`);
@@ -245,6 +250,7 @@ beforeEach(() => {
     priorRuns = [];
     priorLookupFails = false;
     poisonTitle = null;
+    throwTitle = null;
     refuseConnectionSave = false;
     refuseDetailFor = null;
     ResetActivitySyncLimits();
@@ -298,7 +304,7 @@ describe('a provider text longer than its column', () => {
         expect(refused, result.Issues.join(' | ')).toEqual([]);
         expect(result.Included).toBe(1);
         expect(links.map((l) => l['IdentityValue'])).toEqual(['buyer@acme.test']);
-        expect(result.Issues.join(' | ')).toMatch(/longer than 320 characters/);
+        expect(result.Issues.join(' | ')).toMatch(/an address \(role Attendee\) is longer than 320 characters/);
         expect(result.Issues.join(' | ')).not.toContain(huge);
     });
 
@@ -414,6 +420,16 @@ describe('an item that fails on every run', () => {
         const line = logged.find((l) => l.includes('run detail') && l.includes(bad.ExternalID));
         expect(line, logged.join('\n')).toMatch(/Failed run detail .* was not saved \(Run detail refused\.\); its reason: The database refused this row\./);
         expect(result.Issues.join(' | ')).toMatch(/Run detail for .* was not saved: Run detail refused\./);
+    });
+
+    it('a save that throws (a trigger aborting the transaction) is logged with the connection and the item too', async () => {
+        throwTitle = 'THROWS';
+        const bad = meeting({ Subject: 'THROWS' });
+        const { result } = await hourlyRun(new BackfillingFixture([bad]));
+        expect(result.Failed).toBe(1);
+        const line = logged.find((l) => l.includes('Transaction has been aborted'));
+        expect(line, logged.join('\n')).toContain(bad.ExternalID);
+        expect(line).toContain(CONN);
     });
 
     it('a refused Activity save is logged with the connection, the item and the database message', async () => {

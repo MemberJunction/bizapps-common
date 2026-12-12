@@ -1252,6 +1252,13 @@ const PRODUCT = [
         to: "                void what;",
     },
     {
+        id: 'M-ST22',
+        file: WRITER,
+        expect: ['a save that throws (a trigger aborting the transaction) is logged with the connection and the item too'],
+        from: "            LogError(`ActivityWriter.Write failed for ${what}: ${err}`);",
+        to: "            LogError(`ActivityWriter.Write failed: ${err}`);",
+    },
+    {
         id: 'M-ST21',
         file: ENGINE,
         expect: ["a refused run detail is logged with its decision and reason, since the run detail was where they were going"],

@@ -420,7 +420,7 @@ export class ActivityWriter {
             result.Activity = activity;
             return result;
         } catch (err) {
-            LogError(`ActivityWriter.Write failed: ${err}`);
+            LogError(`ActivityWriter.Write failed for ${what}: ${err}`);
             try {
                 await scope.Rollback();
             } catch (rollbackErr) {
@@ -499,7 +499,7 @@ export class ActivityWriter {
         for (const party of input.Unresolved) {
             if (party.Value.length > IDENTITY_VALUE_MAX_LENGTH) {
                 skipped.push(
-                    `a ${party.Role} address is longer than ${IDENTITY_VALUE_MAX_LENGTH} characters (${party.Value.length}), so no link was written for it.`,
+                    `an address (role ${party.Role}) is longer than ${IDENTITY_VALUE_MAX_LENGTH} characters (${party.Value.length}), so no link was written for it.`,
                 );
                 continue;
             }
