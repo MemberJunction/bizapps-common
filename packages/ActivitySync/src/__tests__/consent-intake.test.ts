@@ -9,7 +9,8 @@ import { describe, expect, it } from 'vitest';
 
 import { BaseActivitySyncProvider } from '../BaseActivitySyncProvider.js';
 import { MergeConsentSweptThrough, PROP_IN_REPLY_TO, type ConsentPolicy } from '../consent.js';
-import { ChooseWithdrawals, ConsentIntake, MAX_SWEEP_REQUESTS, ParticipantsFromDetails, SWEEP_OVERLAP_MS, SWEEP_WIDE_PAGE, ViaOf } from '../consent-intake.js';
+import { ExternalKey } from '../external-key.js';
+import { ChooseWithdrawals, ConsentIntake, RereadMessageId, MAX_SWEEP_REQUESTS, ParticipantsFromDetails, SWEEP_OVERLAP_MS, SWEEP_WIDE_PAGE, ViaOf } from '../consent-intake.js';
 import type { ConsentQuery, ConsentRecord, ConsentStore, StoreResult } from '../consent-store.js';
 import { RegisterActivitySyncLimits, ResetActivitySyncLimits } from '../limits.config.js';
 import { RecordedMessageTransport } from '../providers/RecordedMessageTransport.js';
@@ -384,5 +385,46 @@ describe('Gather', () => {
 
     it('F13: a stored payload with only `sender` still names its sender', () => {
         expect(ParticipantsFromDetails(JSON.stringify({ sender: { emailAddress: { address: 'Sender@Cust.test' } } }))).toEqual(['sender@cust.test']);
+    });
+});
+
+/**
+ * A Message-ID longer than the ExternalID column (NVARCHAR(400)) is stored under ExternalKey(id). Every
+ * place that matches stored ids against Message-IDs read from headers or from Graph has to map the same
+ * way, or a long id would lose its reply chain, never be withdrawn, or not withdraw the replies it proved.
+ */
+describe('a Message-ID longer than the ExternalID column', () => {
+    const LONG = `<${'m'.repeat(450)}@mail.example>`;
+
+    it('prior consent is found for a reply to it, by the Message-ID the reply names', async () => {
+        const store = new MemoryStore([consent(ExternalKey(LONG), TAGGED, { conn: CONN1 })]);
+        const reply = msg('<r@x>', { replyTo: LONG });
+        const res = await intake.Gather(new Mailbox('Message', []), query, [toItem(reply)], policy, CONN1, store);
+        expect([...res.Prior.keys()]).toEqual([LONG]);
+        expect(res.Prior.get(LONG)?.MessageId).toBe(LONG);
+    });
+
+    it('a tagged one whose tag was removed is re-read by its real Message-ID and withdrawn', async () => {
+        const store = new MemoryStore([consent(ExternalKey(LONG), TAGGED, { details: msg(LONG, { tagged: true }) })]);
+        const res = await intake.Withdraw(new Mailbox('Message', [msg(LONG)]), query, [], policy, CONN1, true, store);
+        expect(res.Unknown).toBe(0);
+        expect(res.Withdrawn).toBe(1);
+    });
+
+    it('the re-read asks for the full Message-ID only when the stored payload is that message', () => {
+        const key = ExternalKey(LONG);
+        expect(RereadMessageId(consent(key, TAGGED, { details: msg(LONG) }))).toBe(LONG);
+        // A payload naming another message, unreadable Details, or none: ask by the key (found nowhere, so the capture is kept as Unknown).
+        expect(RereadMessageId(consent(key, TAGGED, { details: msg(`<${'o'.repeat(450)}@mail.example>`) }))).toBe(key);
+        expect(RereadMessageId({ ...consent(key, TAGGED), Details: '{not json' })).toBe(key);
+        expect(RereadMessageId(consent(key, TAGGED))).toBe(key);
+        // An ordinary key is asked for as stored, whatever the payload says.
+        expect(RereadMessageId(consent('<m1@x>', TAGGED, { details: msg('<other@x>') }))).toBe('<m1@x>');
+    });
+
+    it('the replies it proved are withdrawn with it', () => {
+        const rows = [consent(ExternalKey(LONG), TAGGED), consent('<r@x>', provenBy(LONG))];
+        const seen = new Map([[ExternalKey(LONG), toItem(msg(LONG))], ['<r@x>', toItem(msg('<r@x>'))]] as const);
+        expect(ChooseWithdrawals(rows, seen, TAG).Rows.map((r) => r.ExternalID)).toEqual([ExternalKey(LONG), '<r@x>']);
     });
 });

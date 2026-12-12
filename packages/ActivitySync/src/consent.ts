@@ -36,6 +36,7 @@
  *
  * @module @mj-biz-apps/common-activity-sync
  */
+import { ExternalKey } from './external-key.js';
 import { DomainOf } from './participants.js';
 import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from './limits.config.js';
 import type { ActivitySourceKind, NormalizedItem } from './types.js';
@@ -435,7 +436,9 @@ export function IsSensitive(raw: Record<string, unknown>, kind: ActivitySourceKi
  */
 export function StableExternalId(item: NormalizedItem, kind: ActivitySourceKind): string {
     const stable = kind === 'Calendar' ? item.Raw['iCalUId'] : item.Raw['internetMessageId'];
-    return typeof stable === 'string' && stable.trim() ? stable.trim() : item.ExternalID;
+    // CUT TO THE COLUMN: an id longer than ExternalID's 400 characters is stored under a key that fits
+    // (see external-key.ts); it used to fail every run and hold the surface's position forever.
+    return ExternalKey(typeof stable === 'string' && stable.trim() ? stable.trim() : item.ExternalID);
 }
 
 /**
