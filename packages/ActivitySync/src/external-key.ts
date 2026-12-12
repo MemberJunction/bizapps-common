@@ -18,7 +18,10 @@
  */
 import { createHash } from 'node:crypto';
 
-/** The width of `Activity.ExternalID` and `ActivitySyncRunDetail.ExternalID` (NVARCHAR(400)). */
+import { FitToWidth } from './column-width.js';
+import type { NormalizedItem } from './types.js';
+
+/** The width of `ExternalID` and `ExternalThreadID` on `Activity` and `ActivitySyncRunDetail` (NVARCHAR(400)). */
 export const EXTERNAL_ID_MAX_LENGTH = 400;
 
 const HASH_MARK = '~sha256:';
@@ -36,7 +39,7 @@ export function ExternalKey(id: string): string {
     const bracketed = id.startsWith('<') && id.endsWith('>');
     const inner = bracketed ? id.slice(1, -1) : id;
     const room = EXTERNAL_ID_MAX_LENGTH - HASH_MARK.length - HASH_HEX_LENGTH - (bracketed ? 2 : 0);
-    const head = wholeCharacters(inner, room);
+    const head = FitToWidth(inner, room);
     return bracketed ? `<${head}${HASH_MARK}${digest}>` : `${head}${HASH_MARK}${digest}`;
 }
 
@@ -53,9 +56,13 @@ export function IsHashedExternalKey(key: string): boolean {
     return fullWidth && balanced && HASHED_KEY.test(key);
 }
 
-/** The first `length` UTF-16 units of `text`, one shorter when the cut would split a surrogate pair. */
-function wholeCharacters(text: string, length: number): string {
-    const cut = text.slice(0, length);
-    const last = cut.charCodeAt(cut.length - 1);
-    return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+/**
+ * The item with both provider ids keyed to their columns: `ExternalID` and `ExternalThreadID`. Applied
+ * where items enter the engine, in every consent mode, so the Activity and its run detail store the same
+ * key. Code that compares ids inside one batch (the consent intake) sees the full ids, before this.
+ */
+export function KeyedItem(item: NormalizedItem): NormalizedItem {
+    const id = ExternalKey(item.ExternalID);
+    const thread = item.ExternalThreadID === null ? null : ExternalKey(item.ExternalThreadID);
+    return id === item.ExternalID && thread === item.ExternalThreadID ? item : { ...item, ExternalID: id, ExternalThreadID: thread }; // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
 }
