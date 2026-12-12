@@ -50,8 +50,8 @@ function input(overrides: Partial<WriteManualActivityInput> = {}): WriteManualAc
     };
 }
 
-function fakeProvider(options: { rollbackThrows?: boolean; saveFails?: boolean } = {}) {
-    const state = { rolledBack: false, saved: 0 };
+function fakeProvider(options: { rollbackThrows?: boolean; saveFails?: boolean; saveRefused?: string } = {}) {
+    const state = { rolledBack: false, saved: 0, rows: [] as Array<Record<string, unknown>> };
     const provider = {
         Entities: [],
         EntityByName: () => undefined,
@@ -62,14 +62,20 @@ function fakeProvider(options: { rollbackThrows?: boolean; saveFails?: boolean }
                 if (options.rollbackThrows) throw new Error('rollback exploded');
             },
         }),
-        GetEntityObject: async () => ({
-            NewRecord: () => undefined,
-            Save: async () => {
-                if (options.saveFails) throw new Error('save exploded');
-                state.saved++;
-                return true;
-            },
-        }),
+        GetEntityObject: async () => {
+            const row: Record<string, unknown> = {
+                NewRecord: () => undefined,
+                LatestResult: { CompleteMessage: options.saveRefused },
+                Save: async () => {
+                    if (options.saveFails) throw new Error('save exploded');
+                    if (options.saveRefused) return false;
+                    state.saved++;
+                    state.rows.push(row);
+                    return true;
+                },
+            };
+            return row;
+        },
     } as unknown as IMetadataProvider;
     return { provider, state };
 }
@@ -136,5 +142,21 @@ describe('IsDatabaseProvider', () => {
     it('accepts a provider that can open a transaction and rejects one that cannot', () => {
         expect(IsDatabaseProvider(fakeProvider().provider)).toBe(true);
         expect(IsDatabaseProvider({} as IMetadataProvider)).toBe(false);
+    });
+
+    it('cuts a Location longer than the 500-character column instead of failing the write', async () => {
+        const { provider, state } = fakeProvider();
+        const place = 'Room '.padEnd(650, 'r');
+        const result = await new ActivityWriter().WriteManual(input({ Location: place }), provider, USER);
+        expect(result.Success, result.Issues.join(' | ')).toBe(true);
+        expect(state.rows[0]?.['Location']).toBe(place.slice(0, 500));
+    });
+
+    it('logs a refused Activity save with the database message, and reports it', async () => {
+        const { provider } = fakeProvider({ saveRefused: 'Title cannot be empty' });
+        const result = await new ActivityWriter().WriteManual(input(), provider, USER);
+        expect(result.Success).toBe(false);
+        expect(result.Issues).toEqual(['Title cannot be empty']);
+        expect(H.logError).toHaveBeenCalledWith(expect.stringContaining('a manual SystemEvent activity was refused: Title cannot be empty'));
     });
 });

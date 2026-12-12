@@ -1,5 +1,11 @@
 # @mj-biz-apps/common-core-entities-server
 
+## 7.0.2
+
+### Patch Changes
+
+- @mj-biz-apps/common-entities@7.0.2
+
 ## 7.0.1
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @mj-biz-apps/common-server
 
+## 7.0.2
+
+### Patch Changes
+
+- Updated dependencies [1ddb837]
+  - @mj-biz-apps/common-activity-sync@7.0.2
+  - @mj-biz-apps/common-actions@7.0.2
+  - @mj-biz-apps/common-core-entities-server@7.0.2
+  - @mj-biz-apps/common-entities@7.0.2
+
 ## 7.0.1
 
 ### Patch Changes
