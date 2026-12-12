@@ -2,7 +2,7 @@
   "name": "@mj-biz-apps/common-activity-sync",
   "type": "module",
   "version": "7.0.0",
-  "description": "Activity Sync Engine contracts for BizApps Common \u2014 provider plugin base class, qualification cascade, and the in-process extension contract that lets downstream apps enrich an Activity inside its own write transaction.",
+  "description": "Activity Sync Engine contracts for BizApps Common — provider plugin base class, qualification cascade, and the in-process extension contract that lets downstream apps enrich an Activity inside its own write transaction.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "publishConfig": {

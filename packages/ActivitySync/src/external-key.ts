@@ -43,7 +43,9 @@ export function ExternalKey(id: string): string {
 /**
  * Whether a stored key was cut by {@link ExternalKey}, so the full id has to come from the payload. Only
  * the shape it writes counts: the full width (one less when the cut dropped half a surrogate pair), a
- * hash at the end, and `<...>` either around the whole key or not at all.
+ * hash at the end, and `<...>` either around the whole key or not at all. A long id with only an opening
+ * `<` (not a valid Message-ID) is keyed without brackets, so its key starts with `<` and is not recognised
+ * here: the re-read then asks by the key, finds nothing, and the capture counts as not read (`RereadMessageId`).
  */
 export function IsHashedExternalKey(key: string): boolean {
     const fullWidth = key.length === EXTERNAL_ID_MAX_LENGTH || key.length === EXTERNAL_ID_MAX_LENGTH - 1;
