@@ -404,18 +404,28 @@ export function ChooseWithdrawals(
 /**
  * The Message-ID to ask Graph for when re-reading a stored capture: its key, unless the key was cut to fit
  * the column ({@link IsHashedExternalKey}), in which case the full Message-ID is read from the stored payload.
+ *
+ * The writer stores the payload as JSON with its `internetMessageId`, so the fallback to the key is for a
+ * payload changed by hand. Asking by the key finds nothing, and the capture then counts as not read: a
+ * tagged capture is kept as Unknown, and a proven one follows its proving message (`ChooseWithdrawals`).
  */
 export function RereadMessageId(record: ConsentRecord): string {
     if (!IsHashedExternalKey(record.ExternalID) || !record.Details) return record.ExternalID;
+    const raw = parsedDetails(record.Details);
+    const full = raw ? InternetMessageId(raw) : null;
+    return full !== null && ExternalKey(full) === record.ExternalID ? full : record.ExternalID; // uuid-compare-ok: an RFC Message-ID, not a UUID
+}
+
+/** `Activity.Details` as an object, or null when it is not a JSON object. */
+function parsedDetails(details: string): Record<string, unknown> | null {
+    let raw: unknown;
     try {
-        const raw: unknown = JSON.parse(record.Details);
-        const full = raw && typeof raw === 'object' ? InternetMessageId(raw as Record<string, unknown>) : null;
-        return full !== null && ExternalKey(full) === record.ExternalID ? full : record.ExternalID; // uuid-compare-ok: an RFC Message-ID, not a UUID
-    } catch {
-        // Details that are not JSON cannot name the message; asking by the key finds nothing, and the
-        // capture is then kept as Unknown, which is the rule for anything that cannot be read.
-        return record.ExternalID;
+        raw = JSON.parse(details);
+    } catch (e) {
+        if (e instanceof SyntaxError) return null;
+        throw e;
     }
+    return raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
 }
 
 /** The Message-ID a proven capture was proven by: the last `<...>` in its reason. */

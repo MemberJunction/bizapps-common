@@ -26,8 +26,9 @@ const HASH_HEX_LENGTH = 64;
 const HASHED_KEY = /~sha256:[0-9a-f]{64}>?$/;
 
 /**
- * `id` when it fits the column; otherwise `<start>~sha256:<hex>` (inside the angle brackets for a
- * Message-ID, so `<...>` matching in reasons and headers still finds it), at most 400 characters.
+ * `id` when it fits the column; otherwise `<start>~sha256:<hex>`, at most 400 characters. A Message-ID
+ * keeps its angle brackets, so a key still reads as a Message-ID; code that holds the full id from a
+ * header or a reason (`ViaOf`) maps it with this function before comparing it with a stored key.
  */
 export function ExternalKey(id: string): string {
     if (id.length <= EXTERNAL_ID_MAX_LENGTH) return id;
@@ -39,9 +40,15 @@ export function ExternalKey(id: string): string {
     return bracketed ? `<${head}${HASH_MARK}${digest}>` : `${head}${HASH_MARK}${digest}`;
 }
 
-/** Whether a stored key was cut by {@link ExternalKey}, so the full id has to come from the payload. */
+/**
+ * Whether a stored key was cut by {@link ExternalKey}, so the full id has to come from the payload. Only
+ * the shape it writes counts: the full width (one less when the cut dropped half a surrogate pair), a
+ * hash at the end, and `<...>` either around the whole key or not at all.
+ */
 export function IsHashedExternalKey(key: string): boolean {
-    return key.length <= EXTERNAL_ID_MAX_LENGTH && HASHED_KEY.test(key);
+    const fullWidth = key.length === EXTERNAL_ID_MAX_LENGTH || key.length === EXTERNAL_ID_MAX_LENGTH - 1;
+    const balanced = key.startsWith('<') === key.endsWith('>');
+    return fullWidth && balanced && HASHED_KEY.test(key);
 }
 
 /** The first `length` UTF-16 units of `text`, one shorter when the cut would split a surrogate pair. */

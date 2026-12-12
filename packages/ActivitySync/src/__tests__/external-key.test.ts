@@ -82,6 +82,25 @@ describe('ExternalKey', () => {
         expect(IsHashedExternalKey('<short@x>')).toBe(false);
         expect(IsHashedExternalKey(VCAL_HEADER)).toBe(false);
     });
+
+    it('only the shape ExternalKey writes counts as hashed: full width, brackets balanced', () => {
+        const hex = '0'.repeat(64);
+        expect(IsHashedExternalKey(`~sha256:${hex}`)).toBe(false); // 72 characters: never written
+        expect(IsHashedExternalKey(`${'f'.repeat(327)}~sha256:${hex}>`)).toBe(false); // a '>' with no '<'
+        expect(IsHashedExternalKey(`<${'f'.repeat(327)}~sha256:${hex}`)).toBe(false); // a '<' with no '>'
+        expect(IsHashedExternalKey(`${'f'.repeat(328)}~sha256:${hex}`)).toBe(true);
+        expect(IsHashedExternalKey(`<${'f'.repeat(326)}~sha256:${hex}>`)).toBe(true);
+    });
+
+    it('a bracketed Message-ID whose cut falls inside a surrogate pair loses that character, not half of it', () => {
+        // room inside the brackets is 400 - 8 - 64 - 2 = 326; index 325 is the first emoji's high surrogate
+        const id = `<${'a'.repeat(325)}${'😀'.repeat(100)}@x>`;
+        const key = ExternalKey(id);
+        expect(key).toHaveLength(EXTERNAL_ID_MAX_LENGTH - 1);
+        expect(key.startsWith(`<${'a'.repeat(325)}~sha256:`)).toBe(true);
+        expect(key.endsWith('>')).toBe(true);
+        expect(IsHashedExternalKey(key)).toBe(true);
+    });
 });
 
 describe('StableExternalId / StableItem', () => {

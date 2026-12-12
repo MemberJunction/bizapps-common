@@ -414,9 +414,11 @@ describe('a Message-ID longer than the ExternalID column', () => {
     it('the re-read asks for the full Message-ID only when the stored payload is that message', () => {
         const key = ExternalKey(LONG);
         expect(RereadMessageId(consent(key, TAGGED, { details: msg(LONG) }))).toBe(LONG);
-        // A payload naming another message, unreadable Details, or none: ask by the key (found nowhere, so the capture is kept as Unknown).
+        // A payload naming another message, unreadable Details, or none: ask by the key (found nowhere, so not read).
         expect(RereadMessageId(consent(key, TAGGED, { details: msg(`<${'o'.repeat(450)}@mail.example>`) }))).toBe(key);
         expect(RereadMessageId({ ...consent(key, TAGGED), Details: '{not json' })).toBe(key);
+        expect(RereadMessageId({ ...consent(key, TAGGED), Details: 'null' })).toBe(key);
+        expect(RereadMessageId({ ...consent(key, TAGGED), Details: JSON.stringify([{ internetMessageId: LONG }]) })).toBe(key);
         expect(RereadMessageId(consent(key, TAGGED))).toBe(key);
         // An ordinary key is asked for as stored, whatever the payload says.
         expect(RereadMessageId(consent('<m1@x>', TAGGED, { details: msg('<other@x>') }))).toBe('<m1@x>');
@@ -426,5 +428,34 @@ describe('a Message-ID longer than the ExternalID column', () => {
         const rows = [consent(ExternalKey(LONG), TAGGED), consent('<r@x>', provenBy(LONG))];
         const seen = new Map([[ExternalKey(LONG), toItem(msg(LONG))], ['<r@x>', toItem(msg('<r@x>'))]] as const);
         expect(ChooseWithdrawals(rows, seen, TAG).Rows.map((r) => r.ExternalID)).toEqual([ExternalKey(LONG), '<r@x>']);
+    });
+
+    it('a real (not dry) run withdraws its Activity and reports the re-read message as revoked', async () => {
+        const row = consent(ExternalKey(LONG), TAGGED, { details: msg(LONG, { tagged: true }) });
+        const store = new MemoryStore([row]);
+        const res = await intake.Withdraw(new Mailbox('Message', [msg(LONG)]), query, [], policy, CONN1, false, store);
+        expect(store.Withdrawn).toEqual([row.ActivityID]);
+        expect(res.Revoked.map((i) => i.Raw['internetMessageId'])).toEqual([LONG]);
+    });
+
+    it('a chain of replies is withdrawn hop by hop when a reply in the middle has a long Message-ID too', () => {
+        const LONG2 = `<${'n'.repeat(450)}@mail.example>`;
+        const rows = [consent(ExternalKey(LONG), TAGGED), consent(ExternalKey(LONG2), provenBy(LONG)), consent('<r2@x>', provenBy(LONG2))];
+        const seen = new Map([
+            [ExternalKey(LONG), toItem(msg(LONG))],
+            [ExternalKey(LONG2), toItem(msg(LONG2))],
+            ['<r2@x>', toItem(msg('<r2@x>'))],
+        ] as const);
+        expect(ChooseWithdrawals(rows, seen, TAG).Rows.map((r) => r.ExternalID)).toEqual([ExternalKey(LONG), ExternalKey(LONG2), '<r2@x>']);
+    });
+
+    it('a meeting with a long iCalUId whose tag was removed is withdrawn by its stored key', async () => {
+        const ICAL = `040000008200E00074C5B7101A82E008${'A1'.repeat(220)}`; // 472 characters
+        const row = consent(ExternalKey(ICAL), TAGGED, { type: 'Meeting' });
+        const store = new MemoryStore([row]);
+        const present = [toItem({ id: 'graph-event', iCalUId: ICAL, categories: [] })];
+        const res = await intake.Withdraw(new Mailbox('Calendar', []), query, present, policy, CONN1, false, store);
+        expect(res.Withdrawn).toBe(1);
+        expect(store.Withdrawn).toEqual([row.ActivityID]);
     });
 });
