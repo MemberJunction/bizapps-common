@@ -50,6 +50,9 @@ const BASE = 'src/BaseActivitySyncProvider.ts';
 const CONSENT = 'src/consent.ts';
 const CSTAGES = 'src/consent-stages.ts';
 const INTAKE = 'src/consent-intake.ts';
+// An id longer than the ExternalID column (PR #551). Its hand-run mutations are registered here, so they
+// keep proving their tests instead of living only in the PR body.
+const KEY = 'src/external-key.ts';
 
 const PRODUCT = [
     /**
@@ -1034,6 +1037,87 @@ const PRODUCT = [
         expect: ['refuses Settings that are JSON but not an object (PR #519 review #7)'],
         from: "    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {\n        return { Error: `ActivitySyncConnection.Settings must be a JSON object, so its",
         to: "    if (false) {\n        return { Error: `ActivitySyncConnection.Settings must be a JSON object, so its",
+    },
+    /**
+     * #551: an id longer than ExternalID's 400 characters is stored under ExternalKey(id). Every place that
+     * compares a stored key with an id read from Graph or from headers must map it the same way.
+     */
+    {
+        id: 'M-LX1',
+        file: INTAKE,
+        expect: ['prior consent is found for a reply to it, by the Message-ID the reply names'],
+        from: '    const res = await store.ConsentedActivities({ ConnectionID: connectionID, TypeCode: typeCode, ExternalIDs: [...byKey.keys()] });',
+        to: '    const res = await store.ConsentedActivities({ ConnectionID: connectionID, TypeCode: typeCode, ExternalIDs: named });',
+    },
+    {
+        id: 'M-LX2',
+        file: INTAKE,
+        expect: ['a tagged one whose tag was removed is re-read by its real Message-ID and withdrawn'],
+        from: '        const ids = candidates.map(RereadMessageId);',
+        to: '        const ids = candidates.map((c) => c.ExternalID);',
+    },
+    {
+        id: 'M-LX3',
+        file: INTAKE,
+        expect: ['the replies it proved are withdrawn with it'],
+        from: "consentedNow(r) === false && gone.has(ExternalKey(ViaOf(r.Reason) ?? '')));",
+        to: "consentedNow(r) === false && gone.has(ViaOf(r.Reason) ?? ''));",
+    },
+    {
+        id: 'M-LX4',
+        file: KEY,
+        expect: ['never cuts a character in half'],
+        from: '    return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;',
+        to: '    return cut;',
+    },
+    {
+        id: 'M-LX5',
+        file: INTAKE,
+        expect: ['the re-read asks for the full Message-ID only when the stored payload is that message'],
+        from: '    return full !== null && ExternalKey(full) === record.ExternalID ? full : record.ExternalID;',
+        to: '    return full !== null ? full : record.ExternalID;',
+    },
+    {
+        id: 'M-LX6',
+        file: CONSENT,
+        expect: ['a meeting is keyed by its iCalUId, cut to the column when it is longer'],
+        from: "    return ExternalKey(typeof stable === 'string' && stable.trim() ? stable.trim() : item.ExternalID);",
+        to: "    return (typeof stable === 'string' && stable.trim() ? stable.trim() : item.ExternalID);",
+    },
+    {
+        id: 'M-LX7',
+        file: KEY,
+        expect: ['a long Message-ID keeps its angle brackets'],
+        from: "    const bracketed = id.startsWith('<') && id.endsWith('>');",
+        to: '    const bracketed = false;',
+    },
+    {
+        id: 'M-LX8',
+        file: KEY,
+        expect: ['only the shape ExternalKey writes counts as hashed'],
+        from: "    const balanced = key.startsWith('<') === key.endsWith('>');",
+        to: '    const balanced = true;',
+    },
+    {
+        id: 'M-LX9',
+        file: ENGINE,
+        expect: ['KnownContact mode (no consent intake) keys an over-long provider id'],
+        from: '        batch.Items = batch.Items.map((i) => (i.ExternalID.length > EXTERNAL_ID_MAX_LENGTH ? { ...i, ExternalID: ExternalKey(i.ExternalID) } : i));',
+        to: '',
+    },
+    {
+        id: 'M-LX10',
+        file: TRANSPORT,
+        expect: ['a MessageIds lookup is also split by filter length'],
+        from: '        if (batch.length > 0 && (batch.length >= batchSize || grown.length > maxChars)) {',
+        to: '        if (batch.length > 0 && batch.length >= batchSize) {',
+    },
+    {
+        id: 'M-LX11',
+        file: TRANSPORT,
+        expect: ['one Message-ID longer than the budget is still asked for, alone'],
+        from: '        if (batch.length > 0 && (batch.length >= batchSize || grown.length > maxChars)) {',
+        to: '        if (batch.length >= batchSize || grown.length > maxChars) {',
     },
 ];
 

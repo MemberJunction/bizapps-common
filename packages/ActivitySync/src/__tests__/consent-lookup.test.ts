@@ -10,6 +10,7 @@ import { CONSENT_MESSAGE_EXPAND } from '../consent.js';
 import {
     GraphCommunicationTransport,
     MESSAGE_ID_BATCH,
+    MESSAGE_ID_FILTER_CHARS,
     MessageIdFilter,
     TaggedFilter,
     type GraphMessageReader,
@@ -93,6 +94,31 @@ describe('GraphCommunicationTransport lookups — what reaches MJ', () => {
         await transport.Fetch({ Mailbox: BOX, Since: null, Limit: 50, Lookup: { Kind: 'MessageIds', MessageIds: ids } });
         expect(GetMessages).toHaveBeenCalledTimes(2);
         expect(GetMessages.mock.calls[1][0].ContextData).toMatchObject({ Filter: MessageIdFilter([ids[MESSAGE_ID_BATCH]]) });
+    });
+
+    it('a MessageIds lookup is also split by filter length, so long Message-IDs never build one huge $filter', async () => {
+        const long = (n: number): string => `<${String(n).repeat(600)}@mail.example>`; // 615 characters each
+        const ids = [long(1), long(2), long(3)];
+        const { transport, GetMessages } = live([[], [], []]);
+        await transport.Fetch({ Mailbox: BOX, Since: null, Limit: 50, Lookup: { Kind: 'MessageIds', MessageIds: ids } });
+        const filters = GetMessages.mock.calls.map((c) => String(c[0].ContextData?.Filter));
+        expect(filters.length).toBeGreaterThan(1);
+        expect(filters.join(' or ')).toBe(MessageIdFilter(ids)); // every id asked for once, in order
+        for (const f of filters) expect(f.length).toBeLessThanOrEqual(MESSAGE_ID_FILTER_CHARS);
+    });
+
+    it('ordinary Message-IDs still go MESSAGE_ID_BATCH to a request', async () => {
+        const ids = Array.from({ length: MESSAGE_ID_BATCH }, (_, i) => `<${'x'.repeat(60)}${i}@mail.example>`);
+        const { transport, GetMessages } = live([[]]);
+        await transport.Fetch({ Mailbox: BOX, Since: null, Limit: 50, Lookup: { Kind: 'MessageIds', MessageIds: ids } });
+        expect(GetMessages).toHaveBeenCalledTimes(1);
+    });
+
+    it('one Message-ID longer than the budget is still asked for, alone', async () => {
+        const huge = `<${'h'.repeat(MESSAGE_ID_FILTER_CHARS)}@mail.example>`;
+        const { transport, GetMessages } = live([[], []]);
+        await transport.Fetch({ Mailbox: BOX, Since: null, Limit: 50, Lookup: { Kind: 'MessageIds', MessageIds: [huge, '<a@x>'] } });
+        expect(GetMessages.mock.calls.map((c) => c[0].ContextData?.Filter)).toEqual([MessageIdFilter([huge]), MessageIdFilter(['<a@x>'])]);
     });
 
     it('the window read asks for the consent $expand too', async () => {
