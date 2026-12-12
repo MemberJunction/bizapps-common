@@ -1,5 +1,7 @@
 # Change Log - mj_generatedentities
 
+## 7.0.1
+
 ## 7.0.0
 
 ### Major Changes
