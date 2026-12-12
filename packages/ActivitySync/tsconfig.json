@@ -3,7 +3,10 @@
   "compilerOptions": {
     "outDir": "dist",
     "rootDir": "src",
-    "strict": true
+    "strict": true,
+    // Node's own modules (external-key.ts hashes with node:crypto). The types come from the repo root's
+    // @types/node; this package runs only on the server.
+    "types": ["node"]
   },
   "include": ["src/**/*"],
   "exclude": ["node_modules", "src/**/__tests__/**"]
