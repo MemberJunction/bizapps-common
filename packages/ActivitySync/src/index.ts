@@ -24,6 +24,7 @@ export * from './writer.js';
 export * from './manual-log.js';
 export * from './stages.js';
 export * from './consent.js';
+export * from './external-key.js';
 export * from './consent-stages.js';
 export * from './consent-intake.js';
 export * from './consent-store.js';

@@ -1,0 +1,61 @@
+/**
+ * The key a provider id is stored under, in `Activity.ExternalID` and `ActivitySyncRunDetail.ExternalID`.
+ *
+ * Both columns are NVARCHAR(400), and they cannot simply be widened: `UQ_Activity_External` indexes
+ * (SourceSystem, ExternalID), which at NVARCHAR(400) already takes 960 of SQL Server's 1,700 index-key
+ * bytes, and no width bounds a Message-ID or an iCalendar UID anyway. Outlook gives a meeting from another
+ * calendar system an iCalUId of its own header plus the sender's UID in hex, and a Google Calendar invite
+ * came out at 448 characters. MJ refused to save it, the item failed every run, and because a failed item
+ * keeps the backfill position where it is, the calendar never moved past it.
+ *
+ * So an id that fits is stored unchanged (every key written before this is still valid), and a longer one
+ * becomes its own start plus a SHA-256 of the whole id, exactly the column's width. The same id always
+ * gives the same key, which is what lets one meeting in two mailboxes stay one Activity. The full id is
+ * not lost: the raw payload in `Activity.Details` keeps it.
+ *
+ * Every place that matches a stored id against an id read from Graph or from mail headers maps it with
+ * this function (or, going the other way, reads the full id from `Details`).
+ */
+import { createHash } from 'node:crypto';
+
+/** The width of `Activity.ExternalID` and `ActivitySyncRunDetail.ExternalID` (NVARCHAR(400)). */
+export const EXTERNAL_ID_MAX_LENGTH = 400;
+
+const HASH_MARK = '~sha256:';
+const HASH_HEX_LENGTH = 64;
+const HASHED_KEY = /~sha256:[0-9a-f]{64}>?$/;
+
+/**
+ * `id` when it fits the column; otherwise `<start>~sha256:<hex>`, at most 400 characters. A Message-ID
+ * keeps its angle brackets, so a key still reads as a Message-ID; code that holds the full id from a
+ * header or a reason (`ViaOf`) maps it with this function before comparing it with a stored key.
+ */
+export function ExternalKey(id: string): string {
+    if (id.length <= EXTERNAL_ID_MAX_LENGTH) return id;
+    const digest = createHash('sha256').update(id, 'utf8').digest('hex');
+    const bracketed = id.startsWith('<') && id.endsWith('>');
+    const inner = bracketed ? id.slice(1, -1) : id;
+    const room = EXTERNAL_ID_MAX_LENGTH - HASH_MARK.length - HASH_HEX_LENGTH - (bracketed ? 2 : 0);
+    const head = wholeCharacters(inner, room);
+    return bracketed ? `<${head}${HASH_MARK}${digest}>` : `${head}${HASH_MARK}${digest}`;
+}
+
+/**
+ * Whether a stored key was cut by {@link ExternalKey}, so the full id has to come from the payload. Only
+ * the shape it writes counts: the full width (one less when the cut dropped half a surrogate pair), a
+ * hash at the end, and `<...>` either around the whole key or not at all. A long id with only an opening
+ * `<` (not a valid Message-ID) is keyed without brackets, so its key starts with `<` and is not recognised
+ * here: the re-read then asks by the key, finds nothing, and the capture counts as not read (`RereadMessageId`).
+ */
+export function IsHashedExternalKey(key: string): boolean {
+    const fullWidth = key.length === EXTERNAL_ID_MAX_LENGTH || key.length === EXTERNAL_ID_MAX_LENGTH - 1;
+    const balanced = key.startsWith('<') === key.endsWith('>');
+    return fullWidth && balanced && HASHED_KEY.test(key);
+}
+
+/** The first `length` UTF-16 units of `text`, one shorter when the cut would split a surrogate pair. */
+function wholeCharacters(text: string, length: number): string {
+    const cut = text.slice(0, length);
+    const last = cut.charCodeAt(cut.length - 1);
+    return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+}

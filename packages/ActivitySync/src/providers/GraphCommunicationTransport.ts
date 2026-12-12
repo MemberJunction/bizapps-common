@@ -231,7 +231,7 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
             request.Kind === 'Tagged'
                 ? [TaggedFilter(request.Tag, request.ModifiedSince, request.ModifiedBefore ?? null)]
                 : request.Kind === 'MessageIds'
-                  ? chunk(request.MessageIds, batchSize).map(MessageIdFilter)
+                  ? MessageIdFilters(request.MessageIds, batchSize, MESSAGE_ID_FILTER_CHARS)
                   : chunk(request.ConversationIds, batchSize).map(ConversationFilter);
         const payloads: Record<string, unknown>[] = [];
         const issues: string[] = [];
@@ -624,6 +624,36 @@ export function ConversationFilter(ids: string[]): string {
 
 export function MessageIdFilter(ids: string[]): string {
     return ids.map((id) => `internetMessageId eq '${odataString(id)}'`).join(' or ');
+}
+
+/**
+ * The longest Message-ID `$filter` one request is built to, before URL encoding and before the Private-mark
+ * probe wraps it in its own clause. A Message-ID has no fixed length (RFC 5322 allows a 998-character
+ * line), so a batch of ten can be any size; Graph documents no length limit for a mail `$filter`, and the
+ * only figure it gives for a filter URL is 2,048 characters. Ten ordinary Message-IDs fit, so the batch
+ * size alone still decides for them.
+ */
+// ProtocolLimit: conservative Microsoft Graph request-URL budget for one Message-ID $filter, in characters.
+export const MESSAGE_ID_FILTER_CHARS = 1_500;
+
+/**
+ * The Message-IDs as `$filter`s of at most `batchSize` ids and `maxChars` characters each, in order. An id
+ * whose clause alone is longer than `maxChars` is still asked for, in a request of its own: skipping it
+ * would read as "not found", which is not true.
+ */
+export function MessageIdFilters(ids: readonly string[], batchSize: number, maxChars: number): string[] {
+    const filters: string[] = [];
+    let batch: string[] = [];
+    for (const id of ids) {
+        const grown = MessageIdFilter([...batch, id]);
+        if (batch.length > 0 && (batch.length >= batchSize || grown.length > maxChars)) {
+            filters.push(MessageIdFilter(batch));
+            batch = [];
+        }
+        batch.push(id);
+    }
+    if (batch.length > 0) filters.push(MessageIdFilter(batch));
+    return filters;
 }
 
 function odataString(value: string): string {

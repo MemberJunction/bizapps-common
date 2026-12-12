@@ -43,6 +43,7 @@ import {
     type ConsentedMessage,
     type StandingDomains,
 } from './consent.js';
+import { ExternalKey, IsHashedExternalKey } from './external-key.js';
 import { REASON_PROVEN, REASON_TAGGED } from './consent-stages.js';
 import type { ConsentRecord, ConsentStore } from './consent-store.js';
 import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from './limits.config.js';
@@ -323,7 +324,7 @@ export class ConsentIntake {
         if (plugin.Kind !== 'Message') return { Items: seen, Issues: [] };
         const issues: string[] = [];
         const rereadBatch = ResolveActivitySyncLimits().Tuning.RereadBatchSize;
-        const ids = candidates.map((c) => c.ExternalID);
+        const ids = candidates.map(RereadMessageId);
         for (let i = 0; i < ids.length; i += rereadBatch) {
             const reread = await plugin.Fetch({ ...query, Lookup: { Kind: 'MessageIds', MessageIds: ids.slice(i, i + rereadBatch) } });
             if (reread.Failed) return { Issue: `Could not re-read consented items, so none were withdrawn: ${reread.Issues.join(' | ')}` };
@@ -392,11 +393,39 @@ export function ChooseWithdrawals(
     }
     const proven = candidates.filter((c) => c.Reason.startsWith(REASON_PROVEN));
     for (let round = 0; round < proven.length; round++) {
-        const next = proven.filter((r) => !gone.has(r.ExternalID) && consentedNow(r) === false && gone.has(ViaOf(r.Reason) ?? '')); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+        // `Via` is the proving Message-ID as the headers named it; `gone` holds stored keys.
+        const next = proven.filter((r) => !gone.has(r.ExternalID) && consentedNow(r) === false && gone.has(ExternalKey(ViaOf(r.Reason) ?? ''))); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
         if (next.length === 0) break;
         next.forEach((r) => gone.add(r.ExternalID));
     }
     return { Rows: candidates.filter((c) => gone.has(c.ExternalID)), Unknown: unknown }; // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+}
+
+/**
+ * The Message-ID to ask Graph for when re-reading a stored capture: its key, unless the key was cut to fit
+ * the column ({@link IsHashedExternalKey}), in which case the full Message-ID is read from the stored payload.
+ *
+ * The writer stores the payload as JSON with its `internetMessageId`, so the fallback to the key is for a
+ * payload changed by hand. Asking by the key finds nothing, and the capture then counts as not read: a
+ * tagged capture is kept as Unknown, and a proven one follows its proving message (`ChooseWithdrawals`).
+ */
+export function RereadMessageId(record: ConsentRecord): string {
+    if (!IsHashedExternalKey(record.ExternalID) || !record.Details) return record.ExternalID;
+    const raw = parsedDetails(record.Details);
+    const full = raw ? InternetMessageId(raw) : null;
+    return full !== null && ExternalKey(full) === record.ExternalID ? full : record.ExternalID; // uuid-compare-ok: an RFC Message-ID, not a UUID
+}
+
+/** `Activity.Details` as an object, or null when it is not a JSON object. */
+function parsedDetails(details: string): Record<string, unknown> | null {
+    let raw: unknown;
+    try {
+        raw = JSON.parse(details);
+    } catch (e) {
+        if (e instanceof SyntaxError) return null;
+        throw e;
+    }
+    return raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
 }
 
 /** The Message-ID a proven capture was proven by: the last `<...>` in its reason. */
@@ -456,10 +485,14 @@ async function loadPrior(
     const prior = new Map<string, ConsentedMessage>();
     const named = [...new Set(items.flatMap((i) => ReplyReferences(i.Raw).slice(-maxRefs)))];
     if (named.length === 0) return { Failed: false, Value: prior };
-    const res = await store.ConsentedActivities({ ConnectionID: connectionID, TypeCode: typeCode, ExternalIDs: named });
+    // Stored under its key, named in headers in full: a Message-ID longer than the column is looked up by
+    // ExternalKey and handed back under the Message-ID the batch names, which is what the grants match.
+    const byKey = new Map(named.map((id) => [ExternalKey(id), id] as const));
+    const res = await store.ConsentedActivities({ ConnectionID: connectionID, TypeCode: typeCode, ExternalIDs: [...byKey.keys()] });
     if (res.Failed) return { Failed: true, Issue: res.Issue };
     for (const r of res.Value) {
-        prior.set(r.ExternalID, { MessageId: r.ExternalID, Participants: ParticipantsFromDetails(r.Details) }); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+        const messageId = byKey.get(r.ExternalID) ?? r.ExternalID; // uuid-compare-ok: an RFC Message-ID / iCalUId, not a UUID
+        prior.set(messageId, { MessageId: messageId, Participants: ParticipantsFromDetails(r.Details) });
     }
     return { Failed: false, Value: prior };
 }

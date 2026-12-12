@@ -24,6 +24,7 @@
     "@memberjunction/core": "6.3.0-edge.4",
     "@memberjunction/credentials": "6.3.0-edge.4",
     "@memberjunction/global": "6.3.0-edge.4",
+    "@types/node": "^25.9.6",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4"
   },
