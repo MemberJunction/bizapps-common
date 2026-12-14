@@ -152,7 +152,7 @@ import { MJButtonDirective } from '@memberjunction/ng-ui-components';
 
         .mja-links-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
             gap: 10px;
             padding: 4px 0;
         }

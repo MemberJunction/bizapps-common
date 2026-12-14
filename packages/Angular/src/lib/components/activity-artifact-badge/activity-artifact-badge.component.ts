@@ -93,6 +93,8 @@ import type { ActivityArtifactBadgeState } from '../../data/activity-artifact';
         :host {
             display: inline-flex;
             align-items: center;
+            max-width: 100%;
+            min-width: 0;
         }
 
         .mja-doc-badge-wrap.mj-surface {
@@ -101,6 +103,7 @@ import type { ActivityArtifactBadgeState } from '../../data/activity-artifact';
             align-items: center;
             gap: var(--mj-space-1);
             max-width: 100%;
+            min-width: 0;
             padding: 0;
             border: none;
             background: transparent;
@@ -111,6 +114,7 @@ import type { ActivityArtifactBadgeState } from '../../data/activity-artifact';
             display: inline-flex;
             align-items: center;
             max-width: 100%;
+            min-width: 0;
             padding: 0;
             margin: 0;
             border: none;
@@ -128,7 +132,8 @@ import type { ActivityArtifactBadgeState } from '../../data/activity-artifact';
             font-size: var(--mj-text-xs);
             font-weight: var(--mj-font-semibold);
             line-height: 1.3;
-            max-width: 280px;
+            max-width: min(280px, 100%);
+            min-width: 0;
             border: 1px solid var(--mj-border-default);
             transition: var(--mj-transition-colors);
         }

@@ -380,3 +380,63 @@
     margin-left: 4px;
     font-weight: 600;
 }
+
+@media (max-width: 640px) {
+    .section-header {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .addr-table-row {
+        flex-wrap: wrap;
+        align-items: flex-start;
+        padding: 10px 12px;
+        gap: 8px 10px;
+    }
+
+    .addr-table-content {
+        flex: 1 1 calc(100% - 42px);
+    }
+
+    .addr-table-main {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .addr-table-badges {
+        flex-wrap: wrap;
+    }
+
+    .addr-table-actions {
+        opacity: 1;
+        margin-left: auto;
+    }
+
+    .addr-table-edit-panel {
+        padding: 12px;
+    }
+
+    .form-row {
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .form-field,
+    .form-field.type-field,
+    .form-field.line2-field,
+    .form-field.state-field,
+    .form-field.postal-field,
+    .form-field.country-field {
+        min-width: 0;
+        max-width: none;
+        width: 100%;
+    }
+
+    .checkbox-field {
+        padding-top: 4px;
+    }
+
+    .form-actions {
+        flex-wrap: wrap;
+    }
+}

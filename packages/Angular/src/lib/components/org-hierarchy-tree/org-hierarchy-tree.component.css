@@ -142,17 +142,24 @@
 }
 
 /* ---- Tree text ---- */
+.tree-item > div:not(.tree-icon) {
+    min-width: 0;
+    flex: 1;
+}
+
 .tree-name {
     font-size: 13px;
     font-weight: 600;
     color: var(--mj-text-primary, #f8fafc);
     line-height: 1.3;
+    overflow-wrap: anywhere;
 }
 
 .tree-type {
     font-size: 11px;
     color: var(--mj-text-muted, #64748b);
     line-height: 1.3;
+    overflow-wrap: anywhere;
 }
 
 /* ---- Indentation levels ---- */
@@ -166,4 +173,25 @@
 
 .tree-indent-deep {
     margin-left: 48px;
+}
+
+@media (max-width: 640px) {
+    .bizapps-view-switcher-bar {
+        justify-content: flex-start;
+        flex-wrap: wrap;
+    }
+
+    .bizapps-view-segmented-group {
+        flex-wrap: wrap;
+        max-width: 100%;
+    }
+
+    .tree-indent,
+    .tree-indent-child {
+        margin-left: 14px;
+    }
+
+    .tree-indent-deep {
+        margin-left: 28px;
+    }
 }
