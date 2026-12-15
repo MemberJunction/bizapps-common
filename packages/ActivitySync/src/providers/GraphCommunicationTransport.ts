@@ -126,16 +126,16 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
     public readonly IsLive = true;
 
     public constructor(
-        private readonly Deps: GraphTransportDeps,
-        private readonly MaxRequests: number = ResolveActivitySyncLimits().ResourceGuards.MaxMailRequests,
+        private readonly deps: GraphTransportDeps,
+        private readonly maxRequests: number = ResolveActivitySyncLimits().ResourceGuards.MaxMailRequests,
         /** Injectable so a test can pin the end of the window without freezing global time. */
-        private readonly Now: () => Date = () => new Date(),
+        private readonly now: () => Date = () => new Date(),
     ) {}
 
     public async Fetch(query: ActivitySourceQuery): Promise<RawBatch> {
         const issues: string[] = [];
 
-        const credential = await this.Deps.ResolveCredential();
+        const credential = await this.deps.ResolveCredential();
         const missing = (['tenantId', 'clientId', 'clientSecret'] as const).filter(
             (k) => !String(credential?.[k] ?? '').trim(),
         );
@@ -148,7 +148,7 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
             );
         }
 
-        const provider = await this.Deps.ResolveProvider();
+        const provider = await this.deps.ResolveProvider();
         if (query.Lookup) {
             return this.lookup(provider, credential, query, query.Lookup);
         }
@@ -179,12 +179,12 @@ export class GraphCommunicationTransport implements ActivityMessageTransport {
         credential: GraphServicePrincipal,
         query: ActivitySourceQuery,
     ): Promise<MailDrain> {
-        const now = this.Now();
+        const now = this.now();
         const state: MailDrain = { Drained: [], FirstPage: [], ReadThrough: null, Requests: 0, Stop: 'Budget', Issues: [] };
         const seen = new Set<string>();
         let cursor = query.Since ?? new Date(0);
         let width = Math.max(now.getTime() - cursor.getTime(), MIN_MAIL_WINDOW_MS);
-        while (state.Requests < this.MaxRequests) {
+        while (state.Requests < this.maxRequests) {
             const hi = new Date(cursor.getTime() + width);
             const open = hi.getTime() >= now.getTime();
             const after = cursor.getTime() > 0 ? cursor : undefined;

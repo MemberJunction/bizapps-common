@@ -150,7 +150,7 @@ export class MSGraphCalendarSyncProvider extends BaseActivitySyncProvider {
      * Defaults to true with no transport, so an unconfigured provider is treated as the stricter case.
      */
     public get IsLive(): boolean {
-        return this.Transport?.IsLive ?? true;
+        return this.transport?.IsLive ?? true;
     }
 
     public constructor(
@@ -163,17 +163,17 @@ export class MSGraphCalendarSyncProvider extends BaseActivitySyncProvider {
          * host that has attested for one has attested for both; a second switch would let someone
          * record half a decision.
          */
-        private readonly AllowLiveFetch: boolean = HostAllowsLiveMailboxFetch(),
+        private readonly allowLiveFetch: boolean = HostAllowsLiveMailboxFetch(),
         /** Where events come from. Without one this provider refuses rather than pretending. */
-        private Transport?: ActivityMessageTransport,
+        private transport?: ActivityMessageTransport,
         /** How a host builds a transport for a connection. See {@link Configure}. */
-        private readonly Factory?: ActivityTransportFactory,
+        private readonly factory?: ActivityTransportFactory,
     ) {
         super();
     }
 
     /** Why this provider cannot fetch, decided at Configure time and reported at fetch time. */
-    private ConfigurationRefusal: string | null = null;
+    private configurationRefusal: string | null = null;
 
     /**
      * Reads `ActivitySyncConnection.CredentialsRef` and builds this connection's transport from it.
@@ -186,17 +186,17 @@ export class MSGraphCalendarSyncProvider extends BaseActivitySyncProvider {
      * able to reach in and swap it.
      */
     public override Configure(context: ActivityTransportContext): void {
-        if (this.Transport) {
+        if (this.transport) {
             return;
         }
         const ref = (context.CredentialsRef ?? '').trim();
         if (!ref) {
-            this.ConfigurationRefusal = NO_CALENDAR_CREDENTIAL_REF_REFUSAL;
+            this.configurationRefusal = NO_CALENDAR_CREDENTIAL_REF_REFUSAL;
             return;
         }
-        const factory = this.Factory ?? HostActivityTransportFactory();
+        const factory = this.factory ?? HostActivityTransportFactory();
         if (!factory) {
-            this.ConfigurationRefusal =
+            this.configurationRefusal =
                 `This connection names credential "${ref}", but no transport factory is registered in ` +
                 'this host, so the credential cannot be resolved.';
             return;
@@ -205,13 +205,13 @@ export class MSGraphCalendarSyncProvider extends BaseActivitySyncProvider {
         // recreate the silent misconfiguration this change exists to end.
         const built = factory(context);
         if (!built) {
-            this.ConfigurationRefusal =
+            this.configurationRefusal =
                 `The transport factory served no transport for credential "${ref}" on driver ` +
                 `"${context.DriverClass}".`;
             return;
         }
-        this.Transport = built;
-        this.ConfigurationRefusal = null;
+        this.transport = built;
+        this.configurationRefusal = null;
     }
 
     protected async FetchRaw(query: ActivitySourceQuery): Promise<RawBatch> {
@@ -219,25 +219,25 @@ export class MSGraphCalendarSyncProvider extends BaseActivitySyncProvider {
         // and no attestation — the default construction — the useful thing to say is WHY live fetch
         // is off, not that a transport is missing. A recorded transport is exempt: the refusal exists
         // to prevent reading calendars we are not scoped to, and a replay reads none.
-        if ((this.Transport?.IsLive ?? true) && !this.AllowLiveFetch) {
+        if ((this.transport?.IsLive ?? true) && !this.allowLiveFetch) {
             const issues = [LIVE_GRAPH_CALENDAR_REFUSAL];
-            if (!this.Transport && this.ConfigurationRefusal) {
+            if (!this.transport && this.configurationRefusal) {
                 // ALSO true, and with a DIFFERENT fix. Reporting only the first sends an operator to
                 // chase an Exchange policy when what is missing is a CredentialsRef or a factory.
-                issues.push(this.ConfigurationRefusal);
+                issues.push(this.configurationRefusal);
             }
             return { Payloads: [], Issues: issues };
         }
 
-        if (!this.Transport) {
-            return { Payloads: [], Issues: [this.ConfigurationRefusal ?? NO_CALENDAR_TRANSPORT_REFUSAL] };
+        if (!this.transport) {
+            return { Payloads: [], Issues: [this.configurationRefusal ?? NO_CALENDAR_TRANSPORT_REFUSAL] };
         }
 
         // Deliberately NOT caught. `BaseActivitySyncProvider.Fetch` already distinguishes a throw
         // ("could not look" — Failed, watermark preserved) from an empty batch ("looked, found
         // nothing"). Swallowing a transport failure into an empty batch would report a successful
         // sync of a calendar we never reached, and advance the watermark past it.
-        return await this.Transport.Fetch(query);
+        return await this.transport.Fetch(query);
     }
 
     protected Normalize(raw: RawBatch): NormalizedItem[] {

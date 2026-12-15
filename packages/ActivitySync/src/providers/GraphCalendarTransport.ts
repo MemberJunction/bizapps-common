@@ -117,18 +117,18 @@ export class GraphCalendarTransport implements ActivityMessageTransport {
     public readonly IsLive = true;
 
     public constructor(
-        private readonly Deps: GraphCalendarTransportDeps,
-        private readonly LookbackDays: number = ResolveActivitySyncLimits().Tuning.FirstRunLookbackDays,
-        private readonly ForwardDays: number = ResolveActivitySyncLimits().Tuning.ForwardHorizonDays,
+        private readonly deps: GraphCalendarTransportDeps,
+        private readonly lookbackDays: number = ResolveActivitySyncLimits().Tuning.FirstRunLookbackDays,
+        private readonly forwardDays: number = ResolveActivitySyncLimits().Tuning.ForwardHorizonDays,
         /** Injectable so a test can pin the window without freezing global time. */
-        private readonly Now: () => Date = () => new Date(),
-        private readonly MaxPages: number = ResolveActivitySyncLimits().ResourceGuards.MaxCalendarPages,
+        private readonly now: () => Date = () => new Date(),
+        private readonly maxPages: number = ResolveActivitySyncLimits().ResourceGuards.MaxCalendarPages,
     ) {}
 
     public async Fetch(query: ActivitySourceQuery): Promise<RawBatch> {
         const issues: string[] = [];
 
-        const credential = await this.Deps.ResolveCredential();
+        const credential = await this.deps.ResolveCredential();
         const missing = (['tenantId', 'clientId', 'clientSecret'] as const).filter(
             (k) => !String(credential?.[k] ?? '').trim(),
         );
@@ -141,7 +141,7 @@ export class GraphCalendarTransport implements ActivityMessageTransport {
             );
         }
 
-        const now = this.Now();
+        const now = this.now();
         /**
          * THE WINDOW IS ROLLING, AND DELIBERATELY IGNORES THE WATERMARK.
          *
@@ -162,14 +162,14 @@ export class GraphCalendarTransport implements ActivityMessageTransport {
          * re-read every run. That is not waste: de-duplication is by `ExternalID` in the writer, so a
          * re-read costs one lookup and writes nothing, while a missed event is unrecoverable.
          */
-        const start = new Date(now.getTime() - this.LookbackDays * 86_400_000);
-        const end = new Date(now.getTime() + this.ForwardDays * 86_400_000);
+        const start = new Date(now.getTime() - this.lookbackDays * 86_400_000);
+        const end = new Date(now.getTime() + this.forwardDays * 86_400_000);
 
         if (!query.Since) {
             // Said out loud on the FIRST run only, because that is when someone expects full history.
             // On later runs the same bound applies and saying so every time would be noise.
             issues.push(
-                `First calendar run for ${query.Mailbox}: the window starts ${this.LookbackDays} days ` +
+                `First calendar run for ${query.Mailbox}: the window starts ${this.lookbackDays} days ` +
                     `back (${start.toISOString()}). ` +
                     (query.CalendarBackfillFrom
                         ? `Older meetings are read by the backfill from ${query.CalendarBackfillFrom.toISOString()}.`
@@ -177,13 +177,13 @@ export class GraphCalendarTransport implements ActivityMessageTransport {
             );
         }
 
-        const provider = await this.Deps.ResolveProvider();
+        const provider = await this.deps.ResolveProvider();
         const seen = new Set<string>();
-        const rolling = await this.readWindow(provider, credential, query, start, end, seen, issues, this.MaxPages);
+        const rolling = await this.readWindow(provider, credential, query, start, end, seen, issues, this.maxPages);
         const capped = rolling.Stop !== 'Done';
         if (rolling.Stop === 'Budget') {
             issues.push(
-                `The calendar read hit its limit of ${this.MaxPages} page(s) of ${query.Limit} events for ` +
+                `The calendar read hit its limit of ${this.maxPages} page(s) of ${query.Limit} events for ` +
                     `${query.Mailbox}; the window holds more than this pass returned.`,
             );
         }
@@ -228,7 +228,7 @@ export class GraphCalendarTransport implements ActivityMessageTransport {
         const payloads: Record<string, unknown>[] = [];
         let through: Date | undefined;
         let sliceStart = from;
-        let pagesLeft = this.MaxPages;
+        let pagesLeft = this.maxPages;
         try {
             while (sliceStart.getTime() < rollingStart.getTime()) {
                 if (pagesLeft === 0) {
@@ -261,7 +261,7 @@ export class GraphCalendarTransport implements ActivityMessageTransport {
     private backfillStopped(query: ActivitySourceQuery, from: Date, cursor: Date, rollingStart: Date, stop: 'Budget' | 'Stuck'): string {
         const said = `The calendar backfill for ${query.Mailbox} read meetings from ${from.toISOString()} through ${cursor.toISOString()}`;
         return stop === 'Budget'
-            ? `${said} and stopped at its limit of ${this.MaxPages} page(s) of ${query.Limit} events; the next run ` +
+            ? `${said} and stopped at its limit of ${this.maxPages} page(s) of ${query.Limit} events; the next run ` +
                   `continues from there (it reaches ${rollingStart.toISOString()}, where the rolling window begins).`
             : `${said} and will not move past ${cursor.toISOString()} until the limit is raised.`;
     }

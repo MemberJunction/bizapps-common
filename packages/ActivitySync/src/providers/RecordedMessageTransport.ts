@@ -46,16 +46,16 @@ export class RecordedMessageTransport implements ActivityMessageTransport {
      */
     public readonly IsLive = false;
 
-    private readonly ByMailbox: Map<string, RecordedMailbox>;
+    private readonly byMailbox: Map<string, RecordedMailbox>;
 
     public constructor(recordings: RecordedMailbox[]) {
-        this.ByMailbox = new Map(recordings.map((r) => [r.Mailbox.trim().toLowerCase(), r]));
+        this.byMailbox = new Map(recordings.map((r) => [r.Mailbox.trim().toLowerCase(), r]));
         this.Describe = `recorded Graph payloads (${recordings.length} mailbox(es))`;
     }
 
     public async Fetch(query: ActivitySourceQuery): Promise<RawBatch> {
         const key = (query.Mailbox ?? '').trim().toLowerCase();
-        const recording = this.ByMailbox.get(key);
+        const recording = this.byMailbox.get(key);
 
         if (!recording) {
             // THROW rather than return empty. An empty batch means "looked, found nothing", which
@@ -63,7 +63,7 @@ export class RecordedMessageTransport implements ActivityMessageTransport {
             // success this codebase keeps having to design against.
             throw new Error(
                 `No recorded payloads for mailbox "${query.Mailbox}". ` +
-                    `Recorded mailboxes: ${[...this.ByMailbox.keys()].join(', ') || '(none)'}.`,
+                    `Recorded mailboxes: ${[...this.byMailbox.keys()].join(', ') || '(none)'}.`,
             );
         }
 
