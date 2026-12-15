@@ -49,10 +49,10 @@ export abstract class BaseActivitySyncProvider {
     public abstract readonly IsLive: boolean;
 
     /** Ask the transport for whatever it has. Raw payloads — no interpretation. */
-    protected abstract FetchRaw(query: ActivitySourceQuery): Promise<RawBatch>;
+    protected abstract FetchRaw(query: ActivitySourceQuery): Promise<RawBatch>;  // case-violation-ok-legacy-back-compat: Legacy protected member (>14d) — renaming breaks existing subclasses
 
     /** Map raw payloads into the engine's vocabulary. The one place a transport's shape is known. */
-    protected abstract Normalize(raw: RawBatch, query: ActivitySourceQuery): NormalizedItem[];
+    protected abstract Normalize(raw: RawBatch, query: ActivitySourceQuery): NormalizedItem[];  // case-violation-ok-legacy-back-compat: Legacy protected member (>14d) — renaming breaks existing subclasses
 
     /**
      * One sync pass. Template method — subclasses extend it through the hooks below, never by
@@ -114,12 +114,12 @@ export abstract class BaseActivitySyncProvider {
      * time (a provider `ModifiedAt`, a server-side cursor). Overriding it means taking on the rules
      * in `watermark.ts` — read them first.
      */
-    protected ComputeHighWatermark(items: readonly NormalizedItem[], observedAt: Date): Date | null {
+    protected ComputeHighWatermark(items: readonly NormalizedItem[], observedAt: Date): Date | null {  // case-violation-ok-legacy-back-compat: Legacy protected member (>14d) — renaming breaks existing subclasses
         return ResolveHighWatermark(this.Kind, items, observedAt);
     }
 
     /** Seam for tests. Everything stored is UTC; a JS Date is a UTC instant. */
-    protected Now(): Date {
+    protected Now(): Date {  // case-violation-ok-legacy-back-compat: Legacy protected member (>14d) — renaming breaks existing subclasses
         return new Date();
     }
 
@@ -139,9 +139,9 @@ export abstract class BaseActivitySyncProvider {
 
     // ── Hooks. All no-ops; override any subset. ────────────────────────────────────────────────
 
-    protected async OnBeforeFetch(_query: ActivitySourceQuery): Promise<void> {}
-    protected async OnAfterFetch(_raw: RawBatch, _query: ActivitySourceQuery): Promise<void> {}
-    protected async OnBeforeNormalize(_raw: RawBatch, _query: ActivitySourceQuery): Promise<void> {}
-    protected async OnAfterNormalize(_items: NormalizedItem[], _query: ActivitySourceQuery): Promise<void> {}
-    protected async OnError(_error: unknown, _query: ActivitySourceQuery): Promise<void> {}
+    protected async OnBeforeFetch(_query: ActivitySourceQuery): Promise<void> {}  // case-violation-ok-legacy-back-compat: Legacy protected member (>14d) — renaming breaks existing subclasses
+    protected async OnAfterFetch(_raw: RawBatch, _query: ActivitySourceQuery): Promise<void> {}  // case-violation-ok-legacy-back-compat: Legacy protected member (>14d) — renaming breaks existing subclasses
+    protected async OnBeforeNormalize(_raw: RawBatch, _query: ActivitySourceQuery): Promise<void> {}  // case-violation-ok-legacy-back-compat: Legacy protected member (>14d) — renaming breaks existing subclasses
+    protected async OnAfterNormalize(_items: NormalizedItem[], _query: ActivitySourceQuery): Promise<void> {}  // case-violation-ok-legacy-back-compat: Legacy protected member (>14d) — renaming breaks existing subclasses
+    protected async OnError(_error: unknown, _query: ActivitySourceQuery): Promise<void> {}  // case-violation-ok-legacy-back-compat: Legacy protected member (>14d) — renaming breaks existing subclasses
 }

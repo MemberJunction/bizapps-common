@@ -140,23 +140,23 @@ export class ActivityHierarchyPanel extends BaseFormPanel<mjBizAppsCommonActivit
         }
     }
 
-    public get persistedZoomLevel(): number | undefined {
+    public get persistedZoomLevel(): number | undefined {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const raw = UserInfoEngine.Instance.GetSetting(this.SETTING_KEY);
         return raw ? parseFloat(raw) : undefined;
     }
 
-    public onZoomChange(zoom: number): void {
+    public onZoomChange(zoom: number): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         UserInfoEngine.Instance.SetSettingDebounced(this.SETTING_KEY, zoom.toFixed(2));
     }
 
-    public onNavigate(event: FormNavigationEvent): void {
+    public onNavigate(event: FormNavigationEvent): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (this.FormComponent?.OnFormNavigate) {
             this.FormComponent.OnFormNavigate(event);
         }
     }
 
     /** Tree layout only: the rows come in through `Data`, so the tree runs no query of its own. */
-    public get treeConfig(): HierarchyTreeConfig {
+    public get treeConfig(): HierarchyTreeConfig {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!this._treeConfig) {
             this._treeConfig = {
                 EntityName: 'MJ_BizApps_Common: Activities',

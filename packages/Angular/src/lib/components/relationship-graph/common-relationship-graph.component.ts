@@ -144,19 +144,19 @@ export class CommonRelationshipGraphComponent implements OnInit, OnChanges {
 
     private static graphCache = new Map<string, { nodes: GraphNode[]; edges: GraphEdge[] }>();
 
-    private get PrefsKey(): string {
+    private get prefsKey(): string {
         return this.PersonID
             ? 'mj.bizapps.common.person.graphPrefs'
             : 'mj.bizapps.common.organization.graphPrefs';
     }
 
     public ngOnInit(): void {
-        this.LoadPrefs();
+        this.loadPrefs();
         this.LoadGraphData();
     }
 
-    private LoadPrefs(): void {
-        const raw = UserInfoEngine.Instance.GetSetting(this.PrefsKey);
+    private loadPrefs(): void {
+        const raw = UserInfoEngine.Instance.GetSetting(this.prefsKey);
         if (raw) {
             try {
                 const parsed = JSON.parse(raw);
@@ -171,19 +171,19 @@ export class CommonRelationshipGraphComponent implements OnInit, OnChanges {
 
     public OnLayoutChanged(event: LayoutChangedEventArgs): void {
         this.LayoutMode = event.NewMode;
-        this.SavePrefs();
+        this.savePrefs();
     }
 
     public OnViewportTransform(event: ViewportTransformEventArgs): void {
-        this.SavePrefs(event.Transform);
+        this.savePrefs(event.Transform);
     }
 
-    private SavePrefs(transform?: { Scale: number; PanX: number; PanY: number }): void {
+    private savePrefs(transform?: { Scale: number; PanX: number; PanY: number }): void {
         const prefs = {
             LayoutMode: this.LayoutMode,
             ...(transform ? { Scale: transform.Scale, PanX: transform.PanX, PanY: transform.PanY } : {})
         };
-        UserInfoEngine.Instance.SetSettingDebounced(this.PrefsKey, JSON.stringify(prefs));
+        UserInfoEngine.Instance.SetSettingDebounced(this.prefsKey, JSON.stringify(prefs));
     }
 
     public ngOnChanges(changes: SimpleChanges): void {
@@ -231,7 +231,7 @@ export class CommonRelationshipGraphComponent implements OnInit, OnChanges {
             if (!result.Success) {
                 throw new Error(result.ErrorMessage ?? 'unknown error');
             }
-            this.BuildGraphFromRelationships(result.Results ?? []);
+            this.buildGraphFromRelationships(result.Results ?? []);
             if (cacheKey) {
                 CommonRelationshipGraphComponent.graphCache.set(cacheKey, {
                     nodes: [...this.Nodes],
@@ -247,7 +247,7 @@ export class CommonRelationshipGraphComponent implements OnInit, OnChanges {
         }
     }
 
-    private BuildGraphFromRelationships(rows: DirectoryRelationshipRow[]): void {
+    private buildGraphFromRelationships(rows: DirectoryRelationshipRow[]): void {
         const nodeMap = new Map<string, GraphNode>();
         const edges: GraphEdge[] = [];
 
@@ -375,14 +375,14 @@ export class CommonRelationshipGraphComponent implements OnInit, OnChanges {
             if (!result.Success) {
                 throw new Error(result.ErrorMessage ?? 'unknown error');
             }
-            this.AppendIncrementalRelationships(result.Results ?? [], event.CurrentDepth);
+            this.appendIncrementalRelationships(result.Results ?? [], event.CurrentDepth);
         } catch (e) {
             // The graph already drawn stays; only this hop is missing, so it is logged, not shown.
             LogError(`CommonRelationshipGraph: failed to expand '${event.Node.ID}'`, undefined, e);
         }
     }
 
-    private AppendIncrementalRelationships(rows: DirectoryRelationshipRow[], depth: number): void {
+    private appendIncrementalRelationships(rows: DirectoryRelationshipRow[], depth: number): void {
         const nodeMap = new Map<string, GraphNode>(this.Nodes.map(n => [n.ID, n]));
         const edgeMap = new Map<string, GraphEdge>(this.Edges.map(e => [e.ID, e]));
 

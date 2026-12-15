@@ -157,7 +157,7 @@ interface StaffRelationshipRow {
 }
 
 /** SQL date literal for today (UTC), for the active-relationship filter. */
-function TodayLiteral(today: Date): string {
+function todayLiteral(today: Date): string {
     return today.toISOString().slice(0, 10);
 }
 
@@ -170,7 +170,7 @@ export async function LoadOrganizationStaff(organizationID: string, provider?: I
     const id = EscapeFilterValue(organizationID);
     const result = await rv.RunView<StaffRelationshipRow>({
         EntityName: COMMON_ENTITIES.Relationship,
-        ExtraFilter: `ToOrganizationID='${id}' AND FromPersonID IS NOT NULL AND RelationshipType='Employee' AND Status='Active' AND (EndDate IS NULL OR EndDate >= '${TodayLiteral(today)}')`,
+        ExtraFilter: `ToOrganizationID='${id}' AND FromPersonID IS NOT NULL AND RelationshipType='Employee' AND Status='Active' AND (EndDate IS NULL OR EndDate >= '${todayLiteral(today)}')`,
         Fields: ['FromPersonID', 'FromPerson', 'Title', 'StartDate'],
         OrderBy: 'FromPerson',
         ResultType: 'simple',

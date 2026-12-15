@@ -35,7 +35,7 @@ import { ResolveActivityTypeIdMap } from '../world/activity-hybrid-world.js';
  */
 const SYSTEM_CODES = ['Email', 'Call', 'Meeting', 'Note', 'SMS', 'Chat', 'SystemEvent'] as const;
 
-async function RequireTypeId(ctx: Parameters<NamedCheck['Fn']>[0], code: string): Promise<string> {
+async function requireTypeId(ctx: Parameters<NamedCheck['Fn']>[0], code: string): Promise<string> {
     const rows = await FindRows<{ ID: string }>(
         ctx,
         COMMON_ENTITIES.ActivityType,
@@ -71,7 +71,7 @@ const checks: NamedCheck[] = [
             const nora = world.People[`nora.calhoun@${WORLD_EMAIL_DOMAIN}`];
             const personEntity = ctx.Provider.EntityByName(COMMON_ENTITIES.Person);
             Assert(!!personEntity, 'People entity');
-            const typeId = await RequireTypeId(ctx, 'Call');
+            const typeId = await requireTypeId(ctx, 'Call');
 
             const activity = await ctx.Provider.GetEntityObject<mjBizAppsCommonActivityEntity>(
                 COMMON_ENTITIES.Activity,
@@ -118,7 +118,7 @@ const checks: NamedCheck[] = [
             const world = await GetOrLoadWorld(ctx);
             const nora = world.People[`nora.calhoun@${WORLD_EMAIL_DOMAIN}`];
             const personEntity = ctx.Provider.EntityByName(COMMON_ENTITIES.Person);
-            const typeId = await RequireTypeId(ctx, 'Email');
+            const typeId = await requireTypeId(ctx, 'Email');
 
             const activity = await ctx.Provider.GetEntityObject<mjBizAppsCommonActivityEntity>(
                 COMMON_ENTITIES.Activity,
@@ -153,7 +153,7 @@ const checks: NamedCheck[] = [
         Name: 'A4 — unresolved identity link saves; ExternalID is unique per SourceSystem',
         RequiresMutation: true,
         Fn: async (ctx) => {
-            const typeId = await RequireTypeId(ctx, 'Email');
+            const typeId = await requireTypeId(ctx, 'Email');
             const externalId = `com-test-${Date.now()}@example.invalid`;
 
             const first = await ctx.Provider.GetEntityObject<mjBizAppsCommonActivityEntity>(
@@ -207,7 +207,7 @@ const checks: NamedCheck[] = [
         Name: 'A5 — EndedAt before StartedAt refuses; sync connection + rule persist',
         RequiresMutation: true,
         Fn: async (ctx) => {
-            const typeId = await RequireTypeId(ctx, 'Meeting');
+            const typeId = await requireTypeId(ctx, 'Meeting');
             const started = new Date();
             const ended = new Date(started.getTime() - 60_000);
 

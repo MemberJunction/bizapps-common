@@ -245,7 +245,7 @@ export class ActivityLinksPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
         }
     }
 
-    public async loadLinks(): Promise<void> {
+    public async loadLinks(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const sequence = ++this.loadSequence;
         const recordId = this.Record?.ID?.trim() ?? '';
         const provider = this.Provider ?? this.FormComponent?.ProviderToUse ?? Metadata.Provider;
@@ -294,7 +294,7 @@ export class ActivityLinksPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
         }
     }
 
-    public getRoleTone(role: string): PrimitiveTone {
+    public getRoleTone(role: string): PrimitiveTone {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const lower = role.toLowerCase();
         if (lower === 'regarding') return 'info';
         if (lower === 'organizer') return 'warning';
@@ -302,7 +302,7 @@ export class ActivityLinksPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
         return 'neutral';
     }
 
-    public getIconForEntity(entity: string | null): string {
+    public getIconForEntity(entity: string | null): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!entity) return 'fa-solid fa-link';
         const lower = entity.toLowerCase();
         if (lower.includes('person') || lower.includes('people')) return 'fa-solid fa-user';

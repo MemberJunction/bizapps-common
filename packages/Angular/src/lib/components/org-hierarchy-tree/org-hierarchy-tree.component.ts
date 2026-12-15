@@ -169,7 +169,7 @@ export class OrgHierarchyTreeComponent implements OnInit {
     }
 
     /** Layout only: the rows come in through `ChartData`, so the chart runs no query of its own. */
-    public get treeConfig(): HierarchyTreeConfig {
+    public get treeConfig(): HierarchyTreeConfig {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!this._treeConfig) {
             this._treeConfig = {
                 EntityName: 'MJ_BizApps_Common: Organizations',
