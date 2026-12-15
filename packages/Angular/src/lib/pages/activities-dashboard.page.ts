@@ -1472,7 +1472,7 @@ export class CommonActivitiesPageComponent implements OnInit {
      * Focus moves into the drawer when it opens, so Escape (bound on the host) and Tab work from
      * the keyboard; without this, focus fell to <body> and Escape did nothing.
      */
-    @ViewChild('drawerClose') set drawerCloseButton(ref: ElementRef<HTMLButtonElement> | undefined) {
+    @ViewChild('drawerClose') set drawerCloseButton(ref: ElementRef<HTMLButtonElement> | undefined) {  // case-violation-ok-legacy-back-compat: Published public API / selector binding — preserved for zero-breakage rollout
         ref?.nativeElement.focus();
     }
 
@@ -1549,7 +1549,7 @@ export class CommonActivitiesPageComponent implements OnInit {
         OpenNewCommonRecord(COMMON_ENTITIES.Activity);
     }
 
-    public getTypeIcon(type: string | null): string {
+    public getTypeIcon(type: string | null): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!type) return 'fa-solid fa-bolt';
         const lower = type.toLowerCase();
         if (lower.includes('call') || lower.includes('phone')) return 'fa-solid fa-phone';

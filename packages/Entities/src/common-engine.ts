@@ -102,7 +102,7 @@ export type CommonOrganizationSummary = Pick<
 >;
 
 /** Options accepted by incremental `People` / `Organizations` ID lookup methods. */
-export interface CommonLookupOptions {
+export interface CommonLookupOptions {  // case-violation-ok-legacy-back-compat: Legacy exported type contract (>14d) — renaming breaks consumers
     /** Bypass the bounded ID cache and re-read the requested IDs from the provider. */
     forceRefresh?: boolean;
     /** Calling user context (required on server providers; used for persona-switch isolation). */

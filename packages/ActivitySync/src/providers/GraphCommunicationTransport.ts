@@ -49,7 +49,7 @@ export const GRAPH_CREDENTIAL_TYPE = 'Azure Service Principal';
 export const GRAPH_COMMUNICATION_PROVIDER = 'Microsoft Graph';
 
 /** What this transport needs from MJ's Credentials engine. */
-export interface GraphServicePrincipal {
+export interface GraphServicePrincipal {  // case-violation-ok-legacy-back-compat: Legacy exported type contract (>14d) — renaming breaks consumers
     tenantId: string;
     clientId: string;
     clientSecret: string;

@@ -215,7 +215,7 @@ interface RunSurfaceOptions {
  * the number of failures — a run that fails broadly truncates its own diagnosis, which is the one
  * occasion the text is worth reading in full.
  */
-export function healthErrorFromResults(results: readonly SyncEngineResult[]): string | null {
+export function healthErrorFromResults(results: readonly SyncEngineResult[]): string | null {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
     const failed = results.filter((r) => !r.Success);
     if (failed.length === 0) return null;
     const issues = failed.flatMap((r) => r.Issues).filter((m) => m.trim().length > 0);
@@ -229,7 +229,7 @@ export function healthErrorFromResults(results: readonly SyncEngineResult[]): st
  * `connectionID` can name the same connection in different casings. A raw `!==` reloaded the row
  * for no reason (#314).
  */
-export function reusableConnection<T extends { ID: string }>(
+export function reusableConnection<T extends { ID: string }>(  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
     loaded: T | undefined,
     connectionID: string,
 ): T | undefined {
@@ -241,7 +241,7 @@ export function reusableConnection<T extends { ID: string }>(
  * verdict's ID and the loaded rule's ID came back in different casings, and the item lost that
  * rule's attachment policy without saying so (#314).
  */
-export function decidingRuleFor<T extends { ID: string }>(
+export function decidingRuleFor<T extends { ID: string }>(  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
     rules: readonly T[],
     ruleID: string | null | undefined,
 ): T | null {
@@ -255,7 +255,7 @@ export function decidingRuleFor<T extends { ID: string }>(
  * not clear LastError for a Skip that already happened in this run. Only a later run that
  * is clean for that row writes null.
  */
-export function collapseExtensionStamps(stamps: readonly ExtensionStamp[]): ExtensionStamp[] {
+export function collapseExtensionStamps(stamps: readonly ExtensionStamp[]): ExtensionStamp[] {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
     // Keyed by the normalized ID so one row stamped in two casings is still one save.
     const byId = new Map<string, ExtensionStamp>();
     for (const stamp of stamps) {

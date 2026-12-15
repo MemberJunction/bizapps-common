@@ -44,12 +44,12 @@ export const NO_CALENDAR_CREDENTIAL_REF_REFUSAL =
     '"Azure Service Principal" credential in MJ — that column holds a Credentials engine key, ' +
     'never a secret value.';
 
-export interface GraphAttendeeLike {
+export interface GraphAttendeeLike {  // case-violation-ok-legacy-back-compat: Legacy exported type contract (>14d) — renaming breaks consumers
     type?: string;
     emailAddress?: { address?: string; name?: string };
 }
 
-export interface GraphEventLike {
+export interface GraphEventLike {  // case-violation-ok-legacy-back-compat: Legacy exported type contract (>14d) — renaming breaks consumers
     id?: string;
     iCalUId?: string;
     subject?: string;

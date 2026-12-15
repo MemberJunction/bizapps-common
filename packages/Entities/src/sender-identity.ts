@@ -27,13 +27,13 @@ export interface CompanySenderIdentityRow {
     readonly IsDefault: boolean;
 }
 
-export interface SenderFrom {
+export interface SenderFrom {  // case-violation-ok-legacy-back-compat: Legacy exported type contract (>14d) — renaming breaks consumers
     readonly from: string;
     readonly fromName: string | null;
 }
 
 /** Result of `NormalizeSenderIdentity`. `errors` is empty when the value is acceptable. */
-export interface NormalizedSenderIdentity {
+export interface NormalizedSenderIdentity {  // case-violation-ok-legacy-back-compat: Legacy exported type contract (>14d) — renaming breaks consumers
     readonly address: string;
     readonly displayName: string | null;
     /** Every error, address and display-name alike. */
