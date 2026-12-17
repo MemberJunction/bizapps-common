@@ -114,6 +114,9 @@ export class mjBizAppsCommonActivity_ {
     @MaxLength(36)
     ArtifactID?: string;
         
+    @Field(() => Boolean, {nullable: true, description: "True when an inbound synced message was classified as an automated reply (such as an out-of-office or vacation response). Defaults to false."}) 
+    IsAutoReply?: boolean;
+        
     @Field({nullable: true}) 
     @MaxLength(100)
     ActivityType?: string;
@@ -230,6 +233,9 @@ export class CreatemjBizAppsCommonActivityInput {
     @Field({ nullable: true })
     ArtifactID: string | null;
 
+    @Field(() => Boolean, { nullable: true })
+    IsAutoReply?: boolean;
+
     @Field(() => RestoreContextInput, { nullable: true })
     RestoreContext___?: RestoreContextInput;
 }
@@ -305,6 +311,9 @@ export class UpdatemjBizAppsCommonActivityInput {
 
     @Field({ nullable: true })
     ArtifactID?: string | null;
+
+    @Field(() => Boolean, { nullable: true })
+    IsAutoReply?: boolean;
 
     @Field(() => [KeyValuePairInput], { nullable: true })
     OldValues___?: KeyValuePairInput[];
@@ -844,6 +853,20 @@ export class mjBizAppsCommonActivitySyncConnection_ {
     @Field(() => Int, {nullable: true}) 
     MaxAttachmentBytes?: number;
         
+    @Field({nullable: true, description: "UTC timestamp when the current activity-sync overlap lock was acquired (host clock). Cleared when released."}) 
+    LockedAt?: Date;
+        
+    @Field({nullable: true, description: "Unique UUIDv4 token identifying the active sync run holding the overlap lock. Used for conditional lease renewal and release so a stale worker cannot clear another worker's lock."}) 
+    @MaxLength(36)
+    LockToken?: string;
+        
+    @Field({nullable: true, description: "Human-readable worker identifier (hostname:pid) holding the overlap lock, recorded for diagnostics."}) 
+    @MaxLength(255)
+    LockedByInstance?: string;
+        
+    @Field({nullable: true, description: "UTC timestamp after which an unreleased overlap lock is considered expired and may be reclaimed by another worker (default 10-minute lease)."}) 
+    LockExpiresAt?: Date;
+        
     @Field({nullable: true}) 
     @MaxLength(100)
     OwnerUser?: string;
@@ -924,6 +947,18 @@ export class CreatemjBizAppsCommonActivitySyncConnectionInput {
     @Field(() => Int, { nullable: true })
     MaxAttachmentBytes: number | null;
 
+    @Field({ nullable: true })
+    LockedAt: Date | null;
+
+    @Field({ nullable: true })
+    LockToken: string | null;
+
+    @Field({ nullable: true })
+    LockedByInstance: string | null;
+
+    @Field({ nullable: true })
+    LockExpiresAt: Date | null;
+
     @Field(() => RestoreContextInput, { nullable: true })
     RestoreContext___?: RestoreContextInput;
 }
@@ -987,6 +1022,18 @@ export class UpdatemjBizAppsCommonActivitySyncConnectionInput {
 
     @Field(() => Int, { nullable: true })
     MaxAttachmentBytes?: number | null;
+
+    @Field({ nullable: true })
+    LockedAt?: Date | null;
+
+    @Field({ nullable: true })
+    LockToken?: string | null;
+
+    @Field({ nullable: true })
+    LockedByInstance?: string | null;
+
+    @Field({ nullable: true })
+    LockExpiresAt?: Date | null;
 
     @Field(() => [KeyValuePairInput], { nullable: true })
     OldValues___?: KeyValuePairInput[];

@@ -21,6 +21,7 @@ export class mjBizAppsCommonActivitySyncConnectionFormComponent extends BaseForm
             { sectionKey: 'accessAndConfiguration', sectionName: 'Access and Configuration', isExpanded: true },
             { sectionKey: 'activationWindow', sectionName: 'Activation Window', isExpanded: true },
             { sectionKey: 'securityAndStorage', sectionName: 'Security and Storage', isExpanded: true },
+            { sectionKey: 'details', sectionName: 'Details', isExpanded: true },
             { sectionKey: 'systemMetadata', sectionName: 'System Metadata', isExpanded: false },
             { sectionKey: 'mJBizAppsCommonActivities', sectionName: 'Activities', isExpanded: false },
             { sectionKey: 'mJBizAppsCommonActivitySyncRules', sectionName: 'Activity Sync Rules', isExpanded: false },

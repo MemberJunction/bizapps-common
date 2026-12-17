@@ -159,6 +159,12 @@ export const mjBizAppsCommonActivitySchema = z.object({
         * * SQL Data Type: uniqueidentifier
         * * Related Entity/Foreign Key: MJ: Artifacts (vwArtifacts.ID)
         * * Description: Optional foreign key to an MJ: Artifacts (MJ Doc) record linked to this activity. Remains NULL for frictionless quick notes, calls, meetings, and emails; populated only when a user explicitly links or expands an activity into a rich MJ Doc.`),
+    IsAutoReply: z.boolean().describe(`
+        * * Field Name: IsAutoReply
+        * * Display Name: Is Auto Reply
+        * * SQL Data Type: bit
+        * * Default Value: 0
+        * * Description: True when an inbound synced message was classified as an automated reply (such as an out-of-office or vacation response). Defaults to false.`),
     ActivityType: z.string().nullable().describe(`
         * * Field Name: ActivityType
         * * Display Name: Activity Type Name
@@ -532,6 +538,26 @@ export const mjBizAppsCommonActivitySyncConnectionSchema = z.object({
         * * Field Name: MaxAttachmentBytes
         * * Display Name: Max Attachment Bytes
         * * SQL Data Type: bigint`),
+    LockedAt: z.date().nullable().describe(`
+        * * Field Name: LockedAt
+        * * Display Name: Locked At
+        * * SQL Data Type: datetimeoffset
+        * * Description: UTC timestamp when the current activity-sync overlap lock was acquired (host clock). Cleared when released.`),
+    LockToken: z.string().nullable().describe(`
+        * * Field Name: LockToken
+        * * Display Name: Lock Token
+        * * SQL Data Type: uniqueidentifier
+        * * Description: Unique UUIDv4 token identifying the active sync run holding the overlap lock. Used for conditional lease renewal and release so a stale worker cannot clear another worker's lock.`),
+    LockedByInstance: z.string().nullable().describe(`
+        * * Field Name: LockedByInstance
+        * * Display Name: Locked By Instance
+        * * SQL Data Type: nvarchar(255)
+        * * Description: Human-readable worker identifier (hostname:pid) holding the overlap lock, recorded for diagnostics.`),
+    LockExpiresAt: z.date().nullable().describe(`
+        * * Field Name: LockExpiresAt
+        * * Display Name: Lock Expires At
+        * * SQL Data Type: datetimeoffset
+        * * Description: UTC timestamp after which an unreleased overlap lock is considered expired and may be reclaimed by another worker (default 10-minute lease).`),
     OwnerUser: z.string().nullable().describe(`
         * * Field Name: OwnerUser
         * * Display Name: Owner User
