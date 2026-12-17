@@ -969,6 +969,16 @@ export class mjBizAppsCommonActivityLinkEntity extends BaseEntity<mjBizAppsCommo
     }
 
     /**
+    * * Field Name: RecordUUID
+    * * Display Name: Record UUID
+    * * SQL Data Type: uniqueidentifier
+    * * Description: Persisted computed UUID extracted deterministically from RecordID (raw UUID or 'ID|<uuid>' CompositeKey format) for indexed RecordAccessGrant RLS seeks.
+    */
+    get RecordUUID(): string | null {
+        return this.Get('RecordUUID');
+    }
+
+    /**
     * * Field Name: Activity
     * * Display Name: Activity
     * * SQL Data Type: nvarchar(500)
@@ -1109,7 +1119,7 @@ export class mjBizAppsCommonActivitySyncConnectionRuleSetEntity extends BaseEnti
     * * Display Name: Connection Name
     * * SQL Data Type: nvarchar(200)
     */
-    get ActivitySyncConnection(): string {
+    get ActivitySyncConnection(): string | null {
         return this.Get('ActivitySyncConnection');
     }
 
@@ -1118,7 +1128,7 @@ export class mjBizAppsCommonActivitySyncConnectionRuleSetEntity extends BaseEnti
     * * Display Name: Rule Set Name
     * * SQL Data Type: nvarchar(200)
     */
-    get ActivitySyncRuleSet(): string {
+    get ActivitySyncRuleSet(): string | null {
         return this.Get('ActivitySyncRuleSet');
     }
 }
@@ -3955,7 +3965,7 @@ export class mjBizAppsCommonAddressLinkEntity extends BaseEntity<mjBizAppsCommon
     * * Display Name: Entity Name
     * * SQL Data Type: nvarchar(255)
     */
-    get Entity(): string {
+    get Entity(): string | null {
         return this.Get('Entity');
     }
 
@@ -3964,7 +3974,7 @@ export class mjBizAppsCommonAddressLinkEntity extends BaseEntity<mjBizAppsCommon
     * * Display Name: Address Type Name
     * * SQL Data Type: nvarchar(100)
     */
-    get AddressType(): string {
+    get AddressType(): string | null {
         return this.Get('AddressType');
     }
 }
@@ -5137,7 +5147,7 @@ export class mjBizAppsCommonContactMethodEntity extends BaseEntity<mjBizAppsComm
     * * Display Name: Contact Type Name
     * * SQL Data Type: nvarchar(100)
     */
-    get ContactType(): string {
+    get ContactType(): string | null {
         return this.Get('ContactType');
     }
 }
@@ -6428,6 +6438,51 @@ export class mjBizAppsCommonPersonEntity extends BaseEntity<mjBizAppsCommonPerso
     */
     get SupervisorPerson(): string | null {
         return this.Get('SupervisorPerson');
+    }
+
+    /**
+    * * Field Name: RootSupervisorPersonID
+    * * Display Name: Root Supervisor Person ID
+    * * SQL Data Type: uniqueidentifier
+    */
+    get RootSupervisorPersonID(): string | null {
+        return this.Get('RootSupervisorPersonID');
+    }
+
+    /**
+    * * Field Name: SupervisorPersonIDDepth
+    * * Display Name: Supervisor Person ID Depth
+    * * SQL Data Type: int
+    */
+    get SupervisorPersonIDDepth(): number | null {
+        return this.Get('SupervisorPersonIDDepth');
+    }
+
+    /**
+    * * Field Name: SupervisorPersonIDPath
+    * * Display Name: Supervisor Person ID Path
+    * * SQL Data Type: nvarchar(MAX)
+    */
+    get SupervisorPersonIDPath(): string | null {
+        return this.Get('SupervisorPersonIDPath');
+    }
+
+    /**
+    * * Field Name: SupervisorPersonIDIsLeaf
+    * * Display Name: Supervisor Person ID Is Leaf
+    * * SQL Data Type: bit
+    */
+    get SupervisorPersonIDIsLeaf(): boolean | null {
+        return this.Get('SupervisorPersonIDIsLeaf');
+    }
+
+    /**
+    * * Field Name: SupervisorPersonIDChildCount
+    * * Display Name: Supervisor Person ID Child Count
+    * * SQL Data Type: int
+    */
+    get SupervisorPersonIDChildCount(): number | null {
+        return this.Get('SupervisorPersonIDChildCount');
     }
 
     /**
