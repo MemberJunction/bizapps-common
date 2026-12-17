@@ -335,6 +335,11 @@ export const mjBizAppsCommonActivityLinkSchema = z.object({
         * * Display Name: Updated At
         * * SQL Data Type: datetimeoffset
         * * Default Value: getutcdate()`),
+    RecordUUID: z.string().nullable().describe(`
+        * * Field Name: RecordUUID
+        * * Display Name: Record UUID
+        * * SQL Data Type: uniqueidentifier
+        * * Description: Persisted computed UUID extracted deterministically from RecordID (raw UUID or 'ID|<uuid>' CompositeKey format) for indexed RecordAccessGrant RLS seeks.`),
     Activity: z.string().nullable().describe(`
         * * Field Name: Activity
         * * Display Name: Activity
@@ -387,11 +392,11 @@ export const mjBizAppsCommonActivitySyncConnectionRuleSetSchema = z.object({
         * * Display Name: Updated At
         * * SQL Data Type: datetimeoffset
         * * Default Value: getutcdate()`),
-    ActivitySyncConnection: z.string().describe(`
+    ActivitySyncConnection: z.string().nullable().describe(`
         * * Field Name: ActivitySyncConnection
         * * Display Name: Connection Name
         * * SQL Data Type: nvarchar(200)`),
-    ActivitySyncRuleSet: z.string().describe(`
+    ActivitySyncRuleSet: z.string().nullable().describe(`
         * * Field Name: ActivitySyncRuleSet
         * * Display Name: Rule Set Name
         * * SQL Data Type: nvarchar(200)`),
@@ -1379,11 +1384,11 @@ export const mjBizAppsCommonAddressLinkSchema = z.object({
         * * Field Name: Address
         * * Display Name: Address
         * * SQL Data Type: nvarchar(400)`),
-    Entity: z.string().describe(`
+    Entity: z.string().nullable().describe(`
         * * Field Name: Entity
         * * Display Name: Entity Name
         * * SQL Data Type: nvarchar(255)`),
-    AddressType: z.string().describe(`
+    AddressType: z.string().nullable().describe(`
         * * Field Name: AddressType
         * * Display Name: Address Type Name
         * * SQL Data Type: nvarchar(100)`),
@@ -1817,7 +1822,7 @@ export const mjBizAppsCommonContactMethodSchema = z.object({
         * * Field Name: Organization
         * * Display Name: Organization Name
         * * SQL Data Type: nvarchar(255)`),
-    ContactType: z.string().describe(`
+    ContactType: z.string().nullable().describe(`
         * * Field Name: ContactType
         * * Display Name: Contact Type Name
         * * SQL Data Type: nvarchar(100)`),
@@ -2307,6 +2312,26 @@ export const mjBizAppsCommonPersonSchema = z.object({
         * * Field Name: SupervisorPerson
         * * Display Name: Supervisor Name
         * * SQL Data Type: nvarchar(250)`),
+    RootSupervisorPersonID: z.string().nullable().describe(`
+        * * Field Name: RootSupervisorPersonID
+        * * Display Name: Root Supervisor Person ID
+        * * SQL Data Type: uniqueidentifier`),
+    SupervisorPersonIDDepth: z.number().nullable().describe(`
+        * * Field Name: SupervisorPersonIDDepth
+        * * Display Name: Supervisor Person ID Depth
+        * * SQL Data Type: int`),
+    SupervisorPersonIDPath: z.string().nullable().describe(`
+        * * Field Name: SupervisorPersonIDPath
+        * * Display Name: Supervisor Person ID Path
+        * * SQL Data Type: nvarchar(MAX)`),
+    SupervisorPersonIDIsLeaf: z.boolean().nullable().describe(`
+        * * Field Name: SupervisorPersonIDIsLeaf
+        * * Display Name: Supervisor Person ID Is Leaf
+        * * SQL Data Type: bit`),
+    SupervisorPersonIDChildCount: z.number().nullable().describe(`
+        * * Field Name: SupervisorPersonIDChildCount
+        * * Display Name: Supervisor Person ID Child Count
+        * * SQL Data Type: int`),
     PrimaryAddressLine1: z.string().nullable().describe(`
         * * Field Name: PrimaryAddressLine1
         * * Display Name: Primary Address Line 1
