@@ -516,6 +516,20 @@ export class mjBizAppsCommonActivityEntity extends BaseEntity<mjBizAppsCommonAct
     }
 
     /**
+    * * Field Name: IsAutoReply
+    * * Display Name: Is Auto Reply
+    * * SQL Data Type: bit
+    * * Default Value: 0
+    * * Description: True when an inbound synced message was classified as an automated reply (such as an out-of-office or vacation response). Defaults to false.
+    */
+    get IsAutoReply(): boolean {
+        return this.Get('IsAutoReply');
+    }
+    set IsAutoReply(value: boolean) {
+        this.Set('IsAutoReply', value);
+    }
+
+    /**
     * * Field Name: ActivityType
     * * Display Name: Activity Type Name
     * * SQL Data Type: nvarchar(100)
@@ -1510,6 +1524,58 @@ export class mjBizAppsCommonActivitySyncConnectionEntity extends BaseEntity<mjBi
     }
     set MaxAttachmentBytes(value: number | null) {
         this.Set('MaxAttachmentBytes', value);
+    }
+
+    /**
+    * * Field Name: LockedAt
+    * * Display Name: Locked At
+    * * SQL Data Type: datetimeoffset
+    * * Description: UTC timestamp when the current activity-sync overlap lock was acquired (host clock). Cleared when released.
+    */
+    get LockedAt(): Date | null {
+        return this.Get('LockedAt');
+    }
+    set LockedAt(value: Date | null) {
+        this.Set('LockedAt', value);
+    }
+
+    /**
+    * * Field Name: LockToken
+    * * Display Name: Lock Token
+    * * SQL Data Type: uniqueidentifier
+    * * Description: Unique UUIDv4 token identifying the active sync run holding the overlap lock. Used for conditional lease renewal and release so a stale worker cannot clear another worker's lock.
+    */
+    get LockToken(): string | null {
+        return this.Get('LockToken');
+    }
+    set LockToken(value: string | null) {
+        this.Set('LockToken', value);
+    }
+
+    /**
+    * * Field Name: LockedByInstance
+    * * Display Name: Locked By Instance
+    * * SQL Data Type: nvarchar(255)
+    * * Description: Human-readable worker identifier (hostname:pid) holding the overlap lock, recorded for diagnostics.
+    */
+    get LockedByInstance(): string | null {
+        return this.Get('LockedByInstance');
+    }
+    set LockedByInstance(value: string | null) {
+        this.Set('LockedByInstance', value);
+    }
+
+    /**
+    * * Field Name: LockExpiresAt
+    * * Display Name: Lock Expires At
+    * * SQL Data Type: datetimeoffset
+    * * Description: UTC timestamp after which an unreleased overlap lock is considered expired and may be reclaimed by another worker (default 10-minute lease).
+    */
+    get LockExpiresAt(): Date | null {
+        return this.Get('LockExpiresAt');
+    }
+    set LockExpiresAt(value: Date | null) {
+        this.Set('LockExpiresAt', value);
     }
 
     /**

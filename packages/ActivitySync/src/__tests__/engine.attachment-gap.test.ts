@@ -1,3 +1,4 @@
+import { createInMemoryLockProvider } from './lock-mock.js';
 /**
  * The two ends of the attachment gap, both of which must SAY something.
  *
@@ -120,7 +121,7 @@ function harness() {
     });
     const provider = {
         Entities: [],
-        GetEntityObject: async () => entity(),
+        ...createInMemoryLockProvider().sql, GetEntityObject: async () => entity(),
     } as unknown as IMetadataProvider;
     return { resolver, writer, provider };
 }

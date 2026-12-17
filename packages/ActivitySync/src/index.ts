@@ -29,6 +29,7 @@ export * from './consent-stages.js';
 export * from './consent-intake.js';
 export * from './consent-store.js';
 export * from './ActivitySyncEngine.js';
+export * from './connection-lock.js';
 export * from './action-result.js';
 export * from './extensions.js';
 export * from './providers/FixtureActivitySyncProvider.js';

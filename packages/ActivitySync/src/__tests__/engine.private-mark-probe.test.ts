@@ -1,3 +1,4 @@
+import { createInMemoryLockProvider } from './lock-mock.js';
 /**
  * END TO END on MJ 6.2: an untagged email on an owned-account domain, read through the real Graph
  * provider and transport from an MJ whose GetMessages drops $expand, decided by the real consent stages.
@@ -104,7 +105,7 @@ async function run(consent: Record<string, unknown>, reader: GraphMessageReader,
             return { Withdrawn: 0, Unknown: 0, Issues: [], Revoked: [] };
         },
     } as unknown as ConsentIntake;
-    const provider = { Entities: [], GetEntityObject: async () => recordingEntity(saved) } as unknown as IMetadataProvider;
+    const provider = { Entities: [], ...createInMemoryLockProvider().sql, GetEntityObject: async () => recordingEntity(saved) } as unknown as IMetadataProvider;
     // THE REAL GRAPH PATH: the provider the engine builds for Microsoft365, over the live transport.
     // Only MJ's GetMessages below it is emulated.
     const transport = new GraphCommunicationTransport(
