@@ -18,7 +18,10 @@ import { BizAppsFormPanel } from './bizapps-form-panel';
         replacesSectionKey: 'mJBizAppsCommonPersonJobFunctions',
         relatedEntity: 'MJ_BizApps_Common: Person Job Functions',
         relatedJoinField: 'PersonID',
-        contributionKey: 'person-job-functions',
+        // Must equal the template SectionKey. The rail files a contribution by this key.
+        // A mismatched key folds an after-related panel into Details once it is not the
+        // related-entity variant.
+        contributionKey: 'personJobFunctions',
         sectionKey: 'personJobFunctions',
         whenEmpty: 'more',
     },

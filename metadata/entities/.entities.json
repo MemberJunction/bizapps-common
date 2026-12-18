@@ -117,9 +117,14 @@
           }
         },
         {
+          "_comments": [
+            "BeginsWith on the Person.Email column, served by IX_Person_Email (LIKE 'x%' seeks that",
+            "index on SQL Server). A leading wildcard would scan the table. PrimaryEmail stays out",
+            "of user search: it is computed in vwPeople and no index can serve it."
+          ],
           "fields": {
             "IncludeInUserSearchAPI": true,
-            "UserSearchPredicateAPI": "Exact",
+            "UserSearchPredicateAPI": "BeginsWith",
             "AutoUpdateIncludeInUserSearchAPI": false,
             "AutoUpdateUserSearchPredicate": false
           },
