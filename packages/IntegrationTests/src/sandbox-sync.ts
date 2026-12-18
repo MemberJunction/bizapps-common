@@ -375,8 +375,8 @@ export async function RunSync(
 export async function ReadSnapshot(ctx: IntegrationCheckContext, connectionId: string): Promise<SyncSnapshot> {
     const id = EscapeSQLString(connectionId);
     // RunView accepts a subquery only over an entity's base view, not its table.
-    const runsOf = `ActivitySyncRunID IN (SELECT ID FROM [__mj_BizAppsCommon].[vwActivitySyncRuns] WHERE ActivitySyncConnectionID = '${id}')`;
-    const activitiesOf = `ActivityID IN (SELECT ID FROM [__mj_BizAppsCommon].[vwActivities] WHERE ActivitySyncConnectionID = '${id}')`;
+    const runsOf = `ActivitySyncRunID IN (SELECT ID FROM __mj_bizappscommon.vwActivitySyncRuns WHERE ActivitySyncConnectionID = '${id}')`;
+    const activitiesOf = `ActivityID IN (SELECT ID FROM __mj_bizappscommon.vwActivities WHERE ActivitySyncConnectionID = '${id}')`;
     const views: RunViewParams[] = [
         simple(COMMON_ENTITIES.ActivitySyncConnection, `ID = '${id}'`, ['ID', 'Status', 'LastSyncAt']),
         simple(COMMON_ENTITIES.ActivitySyncRun, `ActivitySyncConnectionID = '${id}'`, [
