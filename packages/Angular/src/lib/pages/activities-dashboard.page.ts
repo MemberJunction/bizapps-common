@@ -488,6 +488,7 @@ export const ACTIVITY_COUNTS_MAX_WAIT_MS = 45_000;
         .mja-empty--error i { color: var(--mj-status-error-text); }
 
         .mja-drawer__who { display: flex; gap: 10px; align-items: baseline; font-size: 13px; padding: 3px 0; }
+        .mja-drawer__who > span { min-width: 0; overflow-wrap: anywhere; }
         .mja-drawer__who-role {
             flex: 0 0 76px;
             font-size: 11px;
@@ -514,6 +515,7 @@ export const ACTIVITY_COUNTS_MAX_WAIT_MS = 45_000;
             gap: 16px;
             padding: 20px 24px;
             min-height: 100%;
+            min-width: 0;
             background: var(--mj-bg-surface-sunken);
             box-sizing: border-box;
             position: relative;
@@ -524,6 +526,7 @@ export const ACTIVITY_COUNTS_MAX_WAIT_MS = 45_000;
             flex-direction: column;
             gap: 16px;
             padding: 18px 22px;
+            min-width: 0;
             background: var(--mj-bg-surface-card);
             border: 1px solid var(--mj-border-default);
             border-radius: 12px;
@@ -565,7 +568,7 @@ export const ACTIVITY_COUNTS_MAX_WAIT_MS = 45_000;
             flex-shrink: 0;
         }
 
-        .mja-head__titles { display: flex; flex-direction: column; gap: 2px; }
+        .mja-head__titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
         .mja-head__title { margin: 0; font-size: 18px; font-weight: 700; color: var(--mj-text-primary); }
         .mja-head__sub { margin: 0; font-size: 12px; color: var(--mj-text-muted); }
 
@@ -622,6 +625,7 @@ export const ACTIVITY_COUNTS_MAX_WAIT_MS = 45_000;
             padding: 16px;
             box-shadow: var(--mj-shadow-sm);
             flex: 1;
+            min-width: 0;
         }
 
         .mja-loading, .mja-empty {
@@ -707,12 +711,16 @@ export const ACTIVITY_COUNTS_MAX_WAIT_MS = 45_000;
             align-items: center;
             gap: 8px;
             flex-wrap: wrap;
+            min-width: 0;
+            max-width: 100%;
         }
 
         .mja-item__title {
             font-size: 14px;
             font-weight: 700;
             color: var(--mj-text-primary);
+            overflow-wrap: anywhere;
+            min-width: 0;
         }
 
         .mja-pill {
@@ -836,11 +844,12 @@ export const ACTIVITY_COUNTS_MAX_WAIT_MS = 45_000;
             font-size: 18px;
             font-weight: 700;
             color: var(--mj-text-primary);
+            overflow-wrap: anywhere;
         }
 
         .mja-drawer__meta-grid {
             display: grid;
-            grid-template-columns: repeat(2, 1fr);
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 12px;
             padding: 12px;
             background: var(--mj-bg-surface-sunken);
@@ -955,6 +964,65 @@ export const ACTIVITY_COUNTS_MAX_WAIT_MS = 45_000;
             background: var(--mj-status-error-bg);
             color: var(--mj-status-error-text);
             font-size: 12px;
+        }
+
+        @media (max-width: 640px) {
+            .mja-dash {
+                padding: 12px;
+                gap: 12px;
+            }
+
+            .mja-head {
+                padding: 14px;
+                gap: 12px;
+            }
+
+            .mja-main {
+                padding: 12px;
+            }
+
+            .mja-search-box {
+                flex: 1 1 100%;
+                max-width: none;
+                min-width: 0;
+            }
+
+            .mja-item {
+                padding: 12px;
+                gap: 10px;
+            }
+
+            .mja-more {
+                flex-wrap: wrap;
+            }
+
+            .mja-drawer {
+                width: 100vw;
+                max-width: 100vw;
+            }
+
+            .mja-drawer__head {
+                padding: 12px 14px;
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+
+            .mja-drawer__body {
+                padding: 14px;
+            }
+
+            .mja-drawer__meta-grid {
+                grid-template-columns: minmax(0, 1fr);
+            }
+
+            .mja-drawer__who {
+                flex-direction: column;
+                gap: 2px;
+            }
+
+            .mja-drawer__who-role {
+                flex: none;
+            }
         }
     `]
 })

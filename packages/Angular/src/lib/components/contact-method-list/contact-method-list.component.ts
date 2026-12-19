@@ -427,7 +427,7 @@ export class ContactMethodListComponent {
         const parts: string[] = [];
         if (cm.Label) parts.push(cm.Label);
         if (cm.ContactType) parts.push(cm.ContactType);
-        return parts.join(' · ') || cm.ContactType;
+        return parts.join(' · ') || cm.ContactType || '';
     }
 
     /**

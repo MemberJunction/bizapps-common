@@ -516,6 +516,20 @@ export class mjBizAppsCommonActivityEntity extends BaseEntity<mjBizAppsCommonAct
     }
 
     /**
+    * * Field Name: IsAutoReply
+    * * Display Name: Is Auto Reply
+    * * SQL Data Type: bit
+    * * Default Value: 0
+    * * Description: True when an inbound synced message was classified as an automated reply (such as an out-of-office or vacation response). Defaults to false.
+    */
+    get IsAutoReply(): boolean {
+        return this.Get('IsAutoReply');
+    }
+    set IsAutoReply(value: boolean) {
+        this.Set('IsAutoReply', value);
+    }
+
+    /**
     * * Field Name: ActivityType
     * * Display Name: Activity Type Name
     * * SQL Data Type: nvarchar(100)
@@ -969,6 +983,16 @@ export class mjBizAppsCommonActivityLinkEntity extends BaseEntity<mjBizAppsCommo
     }
 
     /**
+    * * Field Name: RecordUUID
+    * * Display Name: Record UUID
+    * * SQL Data Type: uniqueidentifier
+    * * Description: Persisted computed UUID extracted deterministically from RecordID (raw UUID or 'ID|<uuid>' CompositeKey format) for indexed RecordAccessGrant RLS seeks.
+    */
+    get RecordUUID(): string | null {
+        return this.Get('RecordUUID');
+    }
+
+    /**
     * * Field Name: Activity
     * * Display Name: Activity
     * * SQL Data Type: nvarchar(500)
@@ -1109,7 +1133,7 @@ export class mjBizAppsCommonActivitySyncConnectionRuleSetEntity extends BaseEnti
     * * Display Name: Connection Name
     * * SQL Data Type: nvarchar(200)
     */
-    get ActivitySyncConnection(): string {
+    get ActivitySyncConnection(): string | null {
         return this.Get('ActivitySyncConnection');
     }
 
@@ -1118,7 +1142,7 @@ export class mjBizAppsCommonActivitySyncConnectionRuleSetEntity extends BaseEnti
     * * Display Name: Rule Set Name
     * * SQL Data Type: nvarchar(200)
     */
-    get ActivitySyncRuleSet(): string {
+    get ActivitySyncRuleSet(): string | null {
         return this.Get('ActivitySyncRuleSet');
     }
 }
@@ -1500,6 +1524,58 @@ export class mjBizAppsCommonActivitySyncConnectionEntity extends BaseEntity<mjBi
     }
     set MaxAttachmentBytes(value: number | null) {
         this.Set('MaxAttachmentBytes', value);
+    }
+
+    /**
+    * * Field Name: LockedAt
+    * * Display Name: Locked At
+    * * SQL Data Type: datetimeoffset
+    * * Description: UTC timestamp when the current activity-sync overlap lock was acquired (host clock). Cleared when released.
+    */
+    get LockedAt(): Date | null {
+        return this.Get('LockedAt');
+    }
+    set LockedAt(value: Date | null) {
+        this.Set('LockedAt', value);
+    }
+
+    /**
+    * * Field Name: LockToken
+    * * Display Name: Lock Token
+    * * SQL Data Type: uniqueidentifier
+    * * Description: Unique UUIDv4 token identifying the active sync run holding the overlap lock. Used for conditional lease renewal and release so a stale worker cannot clear another worker's lock.
+    */
+    get LockToken(): string | null {
+        return this.Get('LockToken');
+    }
+    set LockToken(value: string | null) {
+        this.Set('LockToken', value);
+    }
+
+    /**
+    * * Field Name: LockedByInstance
+    * * Display Name: Locked By Instance
+    * * SQL Data Type: nvarchar(255)
+    * * Description: Human-readable worker identifier (hostname:pid) holding the overlap lock, recorded for diagnostics.
+    */
+    get LockedByInstance(): string | null {
+        return this.Get('LockedByInstance');
+    }
+    set LockedByInstance(value: string | null) {
+        this.Set('LockedByInstance', value);
+    }
+
+    /**
+    * * Field Name: LockExpiresAt
+    * * Display Name: Lock Expires At
+    * * SQL Data Type: datetimeoffset
+    * * Description: UTC timestamp after which an unreleased overlap lock is considered expired and may be reclaimed by another worker (default 10-minute lease).
+    */
+    get LockExpiresAt(): Date | null {
+        return this.Get('LockExpiresAt');
+    }
+    set LockExpiresAt(value: Date | null) {
+        this.Set('LockExpiresAt', value);
     }
 
     /**
@@ -3955,7 +4031,7 @@ export class mjBizAppsCommonAddressLinkEntity extends BaseEntity<mjBizAppsCommon
     * * Display Name: Entity Name
     * * SQL Data Type: nvarchar(255)
     */
-    get Entity(): string {
+    get Entity(): string | null {
         return this.Get('Entity');
     }
 
@@ -3964,7 +4040,7 @@ export class mjBizAppsCommonAddressLinkEntity extends BaseEntity<mjBizAppsCommon
     * * Display Name: Address Type Name
     * * SQL Data Type: nvarchar(100)
     */
-    get AddressType(): string {
+    get AddressType(): string | null {
         return this.Get('AddressType');
     }
 }
@@ -5137,7 +5213,7 @@ export class mjBizAppsCommonContactMethodEntity extends BaseEntity<mjBizAppsComm
     * * Display Name: Contact Type Name
     * * SQL Data Type: nvarchar(100)
     */
-    get ContactType(): string {
+    get ContactType(): string | null {
         return this.Get('ContactType');
     }
 }
@@ -6428,6 +6504,51 @@ export class mjBizAppsCommonPersonEntity extends BaseEntity<mjBizAppsCommonPerso
     */
     get SupervisorPerson(): string | null {
         return this.Get('SupervisorPerson');
+    }
+
+    /**
+    * * Field Name: RootSupervisorPersonID
+    * * Display Name: Root Supervisor Person ID
+    * * SQL Data Type: uniqueidentifier
+    */
+    get RootSupervisorPersonID(): string | null {
+        return this.Get('RootSupervisorPersonID');
+    }
+
+    /**
+    * * Field Name: SupervisorPersonIDDepth
+    * * Display Name: Supervisor Person ID Depth
+    * * SQL Data Type: int
+    */
+    get SupervisorPersonIDDepth(): number | null {
+        return this.Get('SupervisorPersonIDDepth');
+    }
+
+    /**
+    * * Field Name: SupervisorPersonIDPath
+    * * Display Name: Supervisor Person ID Path
+    * * SQL Data Type: nvarchar(MAX)
+    */
+    get SupervisorPersonIDPath(): string | null {
+        return this.Get('SupervisorPersonIDPath');
+    }
+
+    /**
+    * * Field Name: SupervisorPersonIDIsLeaf
+    * * Display Name: Supervisor Person ID Is Leaf
+    * * SQL Data Type: bit
+    */
+    get SupervisorPersonIDIsLeaf(): boolean | null {
+        return this.Get('SupervisorPersonIDIsLeaf');
+    }
+
+    /**
+    * * Field Name: SupervisorPersonIDChildCount
+    * * Display Name: Supervisor Person ID Child Count
+    * * SQL Data Type: int
+    */
+    get SupervisorPersonIDChildCount(): number | null {
+        return this.Get('SupervisorPersonIDChildCount');
     }
 
     /**

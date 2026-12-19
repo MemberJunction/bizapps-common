@@ -106,11 +106,12 @@ const PAGE_SIZE = 25;
         }
         .mjc-pa__meta, .mjc-pa__date, .mjc-pa__muted { color: var(--mj-text-muted); font-size: 12px; white-space: nowrap; }
         .mjc-pa__more-error { color: var(--mj-status-error-text); font-size: 12px; }
-        .mjc-pa__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 10px; }
-        .mjc-pa__error { display: flex; align-items: center; gap: 12px; color: var(--mj-status-error-text); font-size: 13px; }
+        .mjc-pa__foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 10px; }
+        .mjc-pa__error { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; color: var(--mj-status-error-text); font-size: 13px; }
         @media (max-width: 640px) {
             .mjc-pa__row { grid-template-columns: 20px minmax(0, 1fr) auto; }
             .mjc-pa__meta, .mjc-pa__tag { display: none; }
+            .mjc-pa__foot .mjc-pa__muted { white-space: normal; }
         }
     `],
 })

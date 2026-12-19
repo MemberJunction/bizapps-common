@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 export * from './generated/entity_subclasses'
+export * from './generated/queries/index.js';
 export type {
     ActivityDetails,
     ActivitySyncConnectionSettings,
