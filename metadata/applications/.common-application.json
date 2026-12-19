@@ -130,6 +130,152 @@
           "primaryKey": {
             "ID": "0791DB43-E687-40A6-8045-D8CC050D3C44"
           }
+        },
+        {
+          "fields": {
+            "ApplicationID": "@parent:ID",
+            "Name": "CommonDirectorySummaryWidget",
+            "Namespace": "Common/Widgets",
+            "Version": "1.0.0",
+            "Title": "Common Directory Summary",
+            "Description": "Headline counts, organization type mix, and data completeness gaps across the Common party directory.",
+            "Type": "Widget",
+            "Status": "Published",
+            "ApprovalStatus": "Approved",
+            "ExecutionMode": "Compiled",
+            "DriverClass": "CommonDirectorySummaryWidget",
+            "Icon": "fa-solid fa-gauge-high",
+            "Category": "Directory & Activity",
+            "SupportedSurfaces": "home,dashboard,desktop-widget",
+            "Specification": {
+              "name": "CommonDirectorySummaryWidget",
+              "namespace": "Common/Widgets",
+              "version": "1.0.0",
+              "title": "Common Directory Summary",
+              "description": "Headline counts, organization type mix, and data completeness gaps across the Common party directory.",
+              "type": "widget",
+              "driverClass": "CommonDirectorySummaryWidget",
+              "defaultColSpan": 6,
+              "supportedSurfaces": [
+                "home",
+                "dashboard",
+                "desktop-widget"
+              ]
+            }
+          },
+          "primaryKey": {
+            "ID": "E7B25D3E-8A7A-41B2-8961-92935CBB873C"
+          }
+        },
+        {
+          "fields": {
+            "ApplicationID": "@parent:ID",
+            "Name": "CommonOrganizationDirectoryWidget",
+            "Namespace": "Common/Widgets",
+            "Version": "1.0.0",
+            "Title": "Common Organization Directory",
+            "Description": "Directory of organizations with type, location, active staff count, and status.",
+            "Type": "Widget",
+            "Status": "Published",
+            "ApprovalStatus": "Approved",
+            "ExecutionMode": "Compiled",
+            "DriverClass": "CommonOrganizationDirectoryWidget",
+            "Icon": "fa-solid fa-building",
+            "Category": "Directory & Activity",
+            "SupportedSurfaces": "home,dashboard,desktop-widget",
+            "Specification": {
+              "name": "CommonOrganizationDirectoryWidget",
+              "namespace": "Common/Widgets",
+              "version": "1.0.0",
+              "title": "Common Organization Directory",
+              "description": "Directory of organizations with type, location, active staff count, and status.",
+              "type": "widget",
+              "driverClass": "CommonOrganizationDirectoryWidget",
+              "defaultColSpan": 6,
+              "supportedSurfaces": [
+                "home",
+                "dashboard",
+                "desktop-widget"
+              ]
+            }
+          },
+          "primaryKey": {
+            "ID": "7D85782B-855E-4C6B-AF9F-E48783A1F20B"
+          }
+        },
+        {
+          "fields": {
+            "ApplicationID": "@parent:ID",
+            "Name": "CommonActivitySummaryWidget",
+            "Namespace": "Common/Widgets",
+            "Version": "1.0.0",
+            "Title": "Common Activity Summary",
+            "Description": "Activity volume, direction breakdown, and scheduled interactions for a selected time window.",
+            "Type": "Widget",
+            "Status": "Published",
+            "ApprovalStatus": "Approved",
+            "ExecutionMode": "Compiled",
+            "DriverClass": "CommonActivitySummaryWidget",
+            "Icon": "fa-solid fa-bolt",
+            "Category": "Directory & Activity",
+            "SupportedSurfaces": "home,dashboard,mobile,tray",
+            "Specification": {
+              "name": "CommonActivitySummaryWidget",
+              "namespace": "Common/Widgets",
+              "version": "1.0.0",
+              "title": "Common Activity Summary",
+              "description": "Activity volume, direction breakdown, and scheduled interactions for a selected time window.",
+              "type": "widget",
+              "driverClass": "CommonActivitySummaryWidget",
+              "defaultColSpan": 6,
+              "supportedSurfaces": [
+                "home",
+                "dashboard",
+                "mobile",
+                "tray"
+              ]
+            }
+          },
+          "primaryKey": {
+            "ID": "35D0D6D8-5CF6-4281-BD53-72B2DBB3EBB4"
+          }
+        },
+        {
+          "fields": {
+            "ApplicationID": "@parent:ID",
+            "Name": "CommonActivitySyncHealthWidget",
+            "Namespace": "Common/Widgets",
+            "Version": "1.0.0",
+            "Title": "Common Activity Sync Health",
+            "Description": "Live status of Activity Sync connections, latest run outcomes, and error alerts.",
+            "Type": "Widget",
+            "Status": "Published",
+            "ApprovalStatus": "Approved",
+            "ExecutionMode": "Compiled",
+            "DriverClass": "CommonActivitySyncHealthWidget",
+            "Icon": "fa-solid fa-arrows-rotate",
+            "Category": "Directory & Activity",
+            "SupportedSurfaces": "home,dashboard,mobile,tray",
+            "Specification": {
+              "name": "CommonActivitySyncHealthWidget",
+              "namespace": "Common/Widgets",
+              "version": "1.0.0",
+              "title": "Common Activity Sync Health",
+              "description": "Live status of Activity Sync connections, latest run outcomes, and error alerts.",
+              "type": "widget",
+              "driverClass": "CommonActivitySyncHealthWidget",
+              "defaultColSpan": 6,
+              "supportedSurfaces": [
+                "home",
+                "dashboard",
+                "mobile",
+                "tray"
+              ]
+            }
+          },
+          "primaryKey": {
+            "ID": "46C8A771-D2E2-40D9-82C1-0B8561A0EB92"
+          }
         }
       ]
     },
