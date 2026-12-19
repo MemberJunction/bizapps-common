@@ -1,5 +1,7 @@
 # @mj-biz-apps/common-actions
 
+## 7.1.0
+
 ## 7.0.2
 
 ## 7.0.1
