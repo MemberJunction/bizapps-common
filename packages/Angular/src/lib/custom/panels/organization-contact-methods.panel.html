@@ -2,10 +2,16 @@
     SectionKey="contactMethods"
     SectionName="Contact Methods"
     Icon="fa fa-address-book"
-    Variant="related-entity"
     [Form]="FormComponent"
     [FormContext]="FormContext"
     [DefaultExpanded]="true">
+    <!--
+        Do not set the related-entity panel variant. The form shell hides that variant for
+        the whole edit session when the panel does not contain an mj-join-grid, and this
+        list does not. Add and Edit are gated on EditMode, so that variant would hide the
+        section exactly when those controls turn on. The after-related slot still gives the
+        section its own rail tab.
+    -->
     @if (Record.IsSaved) {
         <bizapps-contact-method-list
             [OrganizationID]="Record.ID"

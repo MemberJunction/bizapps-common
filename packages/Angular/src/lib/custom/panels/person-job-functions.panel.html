@@ -2,10 +2,14 @@
     SectionKey="personJobFunctions"
     SectionName="Job Functions"
     Icon="fa-solid fa-user-tag"
-    Variant="related-entity"
     [Form]="FormComponent"
     [FormContext]="FormContext"
     [DefaultExpanded]="true">
+    <!--
+        Do not set the related-entity panel variant. The form shell hides that variant for
+        the whole edit session, and add/remove are gated on EditMode. See
+        person-contact-methods.panel.html.
+    -->
     @if (Record.IsSaved) {
         <bizapps-person-job-functions
             [PersonID]="Record.ID"
