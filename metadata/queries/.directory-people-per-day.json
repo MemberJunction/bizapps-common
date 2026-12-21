@@ -12,7 +12,20 @@
       "ExecutionCostRank": 1,
       "UsesTemplate": false
     },
-    "relatedEntities": {},
+    "relatedEntities": {
+      "MJ: Query SQLs": [
+        {
+          "fields": {
+            "QueryID": "@parent:ID",
+            "SQLDialectID": "@lookup:MJ: SQL Dialects.PlatformKey=postgresql",
+            "SQL": "@file:SQL/directory-people-per-day.pg.sql"
+          },
+          "primaryKey": {
+            "ID": "95E3AFC4-C180-42FC-9EF3-EC663F5FB578"
+          }
+        }
+      ]
+    },
     "primaryKey": {
       "ID": "6C0A1000-0001-4000-A000-000000000010"
     }

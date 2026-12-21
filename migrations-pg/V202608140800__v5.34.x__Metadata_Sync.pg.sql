@@ -63,8 +63,14 @@ BEGIN
   p_EntityIDMax_35d7370b := 1000000;
   p_Description_35d7370b := 'MemberJunction: Common Business App Data';
   p_EntityNamePrefix_35d7370b := 'MJ_BizApps_Common: ';
+  p_CanonicalSchemaName_35d7370b := '__mj_BizAppsCommon';
   p_ID_35d7370b := '0A9F0FDD-CD4D-4892-BA45-85722B982032';
-  SELECT "ID" INTO p_ID_35d7370b FROM ${mjSchema}."SchemaInfo" WHERE "SchemaName" = p_SchemaName_35d7370b LIMIT 1;
+  SELECT "ID", "SchemaName"
+    INTO p_ID_35d7370b, p_SchemaName_35d7370b
+    FROM ${mjSchema}."SchemaInfo"
+   WHERE LOWER("SchemaName") = LOWER('__mj_BizAppsCommon')
+   ORDER BY ("ID" = '0A9F0FDD-CD4D-4892-BA45-85722B982032'::uuid) DESC
+   LIMIT 1;
   IF p_ID_35d7370b IS NOT NULL THEN
     IF EXISTS (
       SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -83,7 +89,7 @@ BEGIN
         'ID', p_ID_35d7370b
       ));
     ELSE
-      PERFORM ${mjSchema}."spUpdateSchemaInfo"(p_SchemaName := p_SchemaName_35d7370b, p_EntityIDMin := p_EntityIDMin_35d7370b, p_EntityIDMax := p_EntityIDMax_35d7370b, p_Comments := p_Comments_35d7370b, p_Comments_Clear := TRUE, p_Description := p_Description_35d7370b, p_EntityNamePrefix := p_EntityNamePrefix_35d7370b, p_EntityNameSuffix := p_EntityNameSuffix_35d7370b, p_EntityNameSuffix_Clear := TRUE, p_CanonicalSchemaName := p_CanonicalSchemaName_35d7370b, p_CanonicalSchemaName_Clear := TRUE, p_ID := p_ID_35d7370b);
+      PERFORM ${mjSchema}."spUpdateSchemaInfo"(p_SchemaName := p_SchemaName_35d7370b, p_EntityIDMin := p_EntityIDMin_35d7370b, p_EntityIDMax := p_EntityIDMax_35d7370b, p_Comments := p_Comments_35d7370b, p_Comments_Clear := TRUE, p_Description := p_Description_35d7370b, p_EntityNamePrefix := p_EntityNamePrefix_35d7370b, p_EntityNameSuffix := p_EntityNameSuffix_35d7370b, p_EntityNameSuffix_Clear := TRUE, p_CanonicalSchemaName := p_CanonicalSchemaName_35d7370b, p_CanonicalSchemaName_Clear := FALSE, p_ID := p_ID_35d7370b);
     END IF;
   END IF;
 END $mj$;

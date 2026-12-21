@@ -13,7 +13,20 @@
       "Reusable": true,
       "UsesTemplate": true
     },
-    "relatedEntities": {},
+    "relatedEntities": {
+      "MJ: Query SQLs": [
+        {
+          "fields": {
+            "QueryID": "@parent:ID",
+            "SQLDialectID": "@lookup:MJ: SQL Dialects.PlatformKey=postgresql",
+            "SQL": "@file:SQL/activity-with-contact-history.pg.sql"
+          },
+          "primaryKey": {
+            "ID": "69B26400-BEB2-430C-8A04-7C8EBB76AF43"
+          }
+        }
+      ]
+    },
     "primaryKey": {
       "ID": "6C0A1000-0001-4000-A000-00000000000F"
     },
