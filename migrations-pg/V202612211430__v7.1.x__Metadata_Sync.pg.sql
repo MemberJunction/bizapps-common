@@ -192,7 +192,8 @@ LEFT JOIN LATERAL (
     ORDER BY a."StartedAt" DESC
     LIMIT 10
 ) AS pa ON TRUE
-WHERE ta."ID" = {{ ActivityID | sqlString }}'
+WHERE ta."ID" = {{ ActivityID | sqlString }}
+'
                 WHERE "ID" = '69B26400-BEB2-430C-8A04-7C8EBB76AF43' OR ("QueryID" = '6C0A1000-0001-4000-A000-00000000000F' AND "SQLDialectID" = v_pg_dialect_id);
             ELSE
                 INSERT INTO ${mjSchema}."QuerySQL" ("ID", "QueryID", "SQLDialectID", "SQL")
@@ -247,7 +248,8 @@ LEFT JOIN LATERAL (
     ORDER BY a."StartedAt" DESC
     LIMIT 10
 ) AS pa ON TRUE
-WHERE ta."ID" = {{ ActivityID | sqlString }}');
+WHERE ta."ID" = {{ ActivityID | sqlString }}
+');
             END IF;
         END IF;
         -- Common: Directory Dashboard Summary
@@ -351,7 +353,8 @@ LEFT JOIN
     WHERE o2."Status" = ''Active'' AND o2."OrganizationTypeID" IS NULL
     ORDER BY o2."__mj_CreatedAt" DESC
     LIMIT 1
-) AS ot ON TRUE'
+) AS ot ON TRUE
+'
                 WHERE "ID" = '86CF06A8-D9BC-4FF7-840B-E04087DA8FCC' OR ("QueryID" = '6C0A1000-0001-4000-A000-00000000000E' AND "SQLDialectID" = v_pg_dialect_id);
             ELSE
                 INSERT INTO ${mjSchema}."QuerySQL" ("ID", "QueryID", "SQLDialectID", "SQL")
@@ -452,7 +455,8 @@ LEFT JOIN
     WHERE o2."Status" = ''Active'' AND o2."OrganizationTypeID" IS NULL
     ORDER BY o2."__mj_CreatedAt" DESC
     LIMIT 1
-) AS ot ON TRUE');
+) AS ot ON TRUE
+');
             END IF;
         END IF;
         -- Common: Directory People Per Day
@@ -476,7 +480,8 @@ LEFT JOIN
     SELECT __mj_bizappscommon."fnBusinessDayOf"(x."__mj_CreatedAt") AS "CreatedDay"
     FROM __mj_bizappscommon."vwPeople" AS x
     WHERE x."__mj_CreatedAt" >= NOW() - INTERVAL ''8 days''
-) AS d ON TRUE'
+) AS d ON TRUE
+'
                 WHERE "ID" = '95E3AFC4-C180-42FC-9EF3-EC663F5FB578' OR ("QueryID" = '6C0A1000-0001-4000-A000-000000000010' AND "SQLDialectID" = v_pg_dialect_id);
             ELSE
                 INSERT INTO ${mjSchema}."QuerySQL" ("ID", "QueryID", "SQLDialectID", "SQL")
@@ -497,7 +502,8 @@ LEFT JOIN
     SELECT __mj_bizappscommon."fnBusinessDayOf"(x."__mj_CreatedAt") AS "CreatedDay"
     FROM __mj_bizappscommon."vwPeople" AS x
     WHERE x."__mj_CreatedAt" >= NOW() - INTERVAL ''8 days''
-) AS d ON TRUE');
+) AS d ON TRUE
+');
             END IF;
         END IF;
         -- Common: Party Lookup Organizations
@@ -518,7 +524,8 @@ WHERE o."Name" ILIKE {{ Term | sqlLikeBegins }}
    OR o."Acronym" ILIKE {{ Term | sqlLikeBegins }}
 {% if Domain %}   OR o."WebsiteDomain" ILIKE {{ Domain | sqlLikeBegins }}
 {% endif %}ORDER BY o."Name", o."ID"
-LIMIT 20'
+LIMIT 20
+'
                 WHERE "ID" = 'CFB9DFE2-82A8-447C-B05D-7C3BAC17940B' OR ("QueryID" = '90E212A2-5E1B-46DC-B468-38B6AF5E2352' AND "SQLDialectID" = v_pg_dialect_id);
             ELSE
                 INSERT INTO ${mjSchema}."QuerySQL" ("ID", "QueryID", "SQLDialectID", "SQL")
@@ -536,7 +543,8 @@ WHERE o."Name" ILIKE {{ Term | sqlLikeBegins }}
    OR o."Acronym" ILIKE {{ Term | sqlLikeBegins }}
 {% if Domain %}   OR o."WebsiteDomain" ILIKE {{ Domain | sqlLikeBegins }}
 {% endif %}ORDER BY o."Name", o."ID"
-LIMIT 20');
+LIMIT 20
+');
             END IF;
         END IF;
         -- Common: Party Lookup People
@@ -557,7 +565,8 @@ WHERE p."LastName" ILIKE {{ Term | sqlLikeBegins }}
    OR p."Email" ILIKE {{ Term | sqlLikeBegins }}
 {% if Domain %}   OR p."EmailDomain" ILIKE {{ Domain | sqlLikeBegins }}
 {% endif %}ORDER BY p."DisplayName", p."ID"
-LIMIT 20'
+LIMIT 20
+'
                 WHERE "ID" = '75DCA486-C458-490E-A3E2-985B3001A793' OR ("QueryID" = '42438426-39E0-41A9-A40C-12BAE6487BFC' AND "SQLDialectID" = v_pg_dialect_id);
             ELSE
                 INSERT INTO ${mjSchema}."QuerySQL" ("ID", "QueryID", "SQLDialectID", "SQL")
@@ -575,7 +584,8 @@ WHERE p."LastName" ILIKE {{ Term | sqlLikeBegins }}
    OR p."Email" ILIKE {{ Term | sqlLikeBegins }}
 {% if Domain %}   OR p."EmailDomain" ILIKE {{ Domain | sqlLikeBegins }}
 {% endif %}ORDER BY p."DisplayName", p."ID"
-LIMIT 20');
+LIMIT 20
+');
             END IF;
         END IF;
     END IF;

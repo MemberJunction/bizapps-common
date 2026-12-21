@@ -1,3 +1,8 @@
+-- Provenance: converted from V202612171200__v7.1.x__MJ_6_3_Edge4_CodeGen_Regen.sql via @memberjunction/cli@6.3.0-edge.6
+-- Post-fixes: lowercased v_target_schema, replaced spCreate* SELECT TOP p_InsertedRow with RETURNING "ID" INTO p___mj_InsertedID,
+--             removed DROP FUNCTION ... CASCADE on fn* hierarchy functions (CREATE OR REPLACE in-place preserves layered views),
+--             explicitly rebuilt layered vwPeople over vwPeopleGenerated to expose SupervisorPersonID hierarchy columns,
+--             and flattened 6 nested DO $$ view grant blocks.
 -- ============================================================================
 -- MemberJunction PostgreSQL Migration
 -- Converted from SQL Server using TypeScript conversion pipeline
@@ -150,14 +155,6 @@ CREATE INDEX IF NOT EXISTS "IDX_AUTO_MJ_FKEY_Relationship_SeniorityLevelID" ON _
 
 -- ===================== Helper Functions (fn*) =====================
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnActivityParentActivityID_GetHierarchyMeta'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnActivityParentActivityID_GetHierarchyMeta"(
     p_RecordID UUID,
     p_ParentID UUID
@@ -209,14 +206,6 @@ WITH RECURSIVE CTE_Ancestors AS (
 LIMIT 1
 $$ LANGUAGE sql;
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnActivityParentActivityID_GetDescendants'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnActivityParentActivityID_GetDescendants"(
     p_RootID UUID,
     p_MaxDepth INTEGER = NULL
@@ -258,14 +247,6 @@ WITH RECURSIVE CTE_Descendants AS (
         CTE_Descendants d
 $$ LANGUAGE sql;
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnActivityParentActivityID_GetAncestors'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnActivityParentActivityID_GetAncestors"(
     p_RecordID UUID
 )
@@ -303,14 +284,6 @@ WITH RECURSIVE CTE_Ancestors AS (
         CTE_Ancestors a
 $$ LANGUAGE sql;
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnActivityParentActivityID_GetRootID'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnActivityParentActivityID_GetRootID"(
     p_RecordID UUID,
     p_ParentID UUID
@@ -352,14 +325,6 @@ WITH RECURSIVE CTE_RootParent AS (
 LIMIT 1
 $$ LANGUAGE sql;
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnOrganizationParentID_GetHierarchyMeta'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnOrganizationParentID_GetHierarchyMeta"(
     p_RecordID UUID,
     p_ParentID UUID
@@ -411,14 +376,6 @@ WITH RECURSIVE CTE_Ancestors AS (
 LIMIT 1
 $$ LANGUAGE sql;
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnOrganizationParentID_GetDescendants'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnOrganizationParentID_GetDescendants"(
     p_RootID UUID,
     p_MaxDepth INTEGER = NULL
@@ -460,14 +417,6 @@ WITH RECURSIVE CTE_Descendants AS (
         CTE_Descendants d
 $$ LANGUAGE sql;
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnOrganizationParentID_GetAncestors'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnOrganizationParentID_GetAncestors"(
     p_RecordID UUID
 )
@@ -505,14 +454,6 @@ WITH RECURSIVE CTE_Ancestors AS (
         CTE_Ancestors a
 $$ LANGUAGE sql;
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnOrganizationParentID_GetRootID'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnOrganizationParentID_GetRootID"(
     p_RecordID UUID,
     p_ParentID UUID
@@ -554,14 +495,6 @@ WITH RECURSIVE CTE_RootParent AS (
 LIMIT 1
 $$ LANGUAGE sql;
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnPersonSupervisorPersonID_GetHierarchyMeta'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnPersonSupervisorPersonID_GetHierarchyMeta"(
     p_RecordID UUID,
     p_ParentID UUID
@@ -613,14 +546,6 @@ WITH RECURSIVE CTE_Ancestors AS (
 LIMIT 1
 $$ LANGUAGE sql;
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnPersonSupervisorPersonID_GetDescendants'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnPersonSupervisorPersonID_GetDescendants"(
     p_RootID UUID,
     p_MaxDepth INTEGER = NULL
@@ -662,14 +587,6 @@ WITH RECURSIVE CTE_Descendants AS (
         CTE_Descendants d
 $$ LANGUAGE sql;
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnPersonSupervisorPersonID_GetAncestors'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnPersonSupervisorPersonID_GetAncestors"(
     p_RecordID UUID
 )
@@ -707,14 +624,6 @@ WITH RECURSIVE CTE_Ancestors AS (
         CTE_Ancestors a
 $$ LANGUAGE sql;
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnPersonSupervisorPersonID_GetRootID'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnPersonSupervisorPersonID_GetRootID"(
     p_RecordID UUID,
     p_ParentID UUID
@@ -2184,6 +2093,161 @@ BEGIN
   EXECUTE vsql;
 EXCEPTION WHEN invalid_table_definition THEN
   -- Column list changed; need CASCADE. Preserve dependent views first.
+  SELECT c.oid INTO v_target_oid
+  FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid
+  WHERE n.nspname = v_target_schema AND c.relname = v_target_name AND c.relkind = 'v';
+  IF v_target_oid IS NOT NULL THEN
+    FOR v_dep IN
+      WITH RECURSIVE deps AS (
+        SELECT c.oid, c.relname AS name, n.nspname AS schema, 1 AS depth
+        FROM pg_rewrite r
+        JOIN pg_depend d ON d.objid = r.oid
+        JOIN pg_class c ON c.oid = r.ev_class
+        JOIN pg_namespace n ON c.relnamespace = n.oid
+        WHERE d.refobjid = v_target_oid AND d.deptype = 'n'
+          AND c.oid <> v_target_oid AND c.relkind = 'v'
+        UNION
+        SELECT c.oid, c.relname, n.nspname, p.depth + 1
+        FROM deps p
+        JOIN pg_rewrite r ON TRUE
+        JOIN pg_depend d ON d.objid = r.oid AND d.refobjid = p.oid
+        JOIN pg_class c ON c.oid = r.ev_class
+        JOIN pg_namespace n ON c.relnamespace = n.oid
+        WHERE c.relkind = 'v' AND c.oid <> p.oid
+      )
+      SELECT oid, name, schema, MAX(depth) AS max_depth,
+             pg_catalog.pg_get_viewdef(oid, true) AS viewdef
+      FROM deps GROUP BY oid, name, schema
+      ORDER BY MAX(depth) ASC
+    LOOP
+      v_captured := v_captured || jsonb_build_object(
+        'schema', v_dep.schema, 'name', v_dep.name, 'def', v_dep.viewdef);
+    END LOOP;
+  END IF;
+  EXECUTE format('DROP VIEW IF EXISTS %I.%I CASCADE', v_target_schema, v_target_name);
+  EXECUTE vsql;
+  IF v_captured IS NOT NULL AND array_length(v_captured, 1) > 0 THEN
+    FOR v_n IN 1..array_length(v_captured, 1) LOOP
+      BEGIN
+        EXECUTE format('CREATE VIEW %I.%I AS %s',
+          v_captured[v_n]->>'schema', v_captured[v_n]->>'name', v_captured[v_n]->>'def');
+      EXCEPTION WHEN others THEN
+        RAISE WARNING 'Could not restore dependent view %.%: %',
+          v_captured[v_n]->>'schema', v_captured[v_n]->>'name', SQLERRM;
+      END;
+    END LOOP;
+  END IF;
+END;
+$do$;
+
+-- Rebuild layered vwPeople over vwPeopleGenerated so it carries the 5 new SupervisorPersonID
+-- hierarchy columns (PostgreSQL equivalent of T-SQL sp_refreshview).
+DO $do$
+DECLARE
+  v_target_schema CONSTANT TEXT := '__mj_bizappscommon';
+  v_target_name CONSTANT TEXT := 'vwPeople';
+  vsql CONSTANT TEXT := $vsql$CREATE OR REPLACE VIEW __mj_bizappscommon."vwPeople"
+AS SELECT
+    g.*,
+    addr."Line1"          AS "PrimaryAddressLine1",
+    addr."Line2"          AS "PrimaryAddressLine2",
+    addr."City"           AS "PrimaryAddressCity",
+    addr."StateProvince"  AS "PrimaryAddressState",
+    addr."PostalCode"     AS "PrimaryAddressPostalCode",
+    addr."Country"        AS "PrimaryAddressCountry",
+    addr."Latitude"       AS "PrimaryAddressLatitude",
+    addr."Longitude"      AS "PrimaryAddressLongitude",
+    addrType."Name"       AS "PrimaryAddressType",
+    COALESCE(cm_email."Value", g."Email") AS "PrimaryEmail",
+    COALESCE(cm_phone."Value", g."Phone") AS "PrimaryPhone",
+    emp_org."ID"          AS "CurrentOrganizationID",
+    emp_org."Name"        AS "CurrentOrganizationName",
+    emp_rel."Title"       AS "CurrentJobTitle",
+    primary_jf."JobFunctionID"   AS "PrimaryJobFunctionID",
+    primary_jf."JobFunctionName" AS "PrimaryJobFunction"
+FROM
+    __mj_bizappscommon."vwPeopleGenerated" AS g
+LEFT OUTER JOIN
+    __mj_bizappscommon."AddressLink" AS al
+  ON
+    al."RecordID" = g."ID"::varchar(700)
+    AND al."EntityID" = (
+        SELECT "ID" FROM ${mjSchema}."Entity"
+        WHERE "Name" = 'MJ_BizApps_Common: People'
+    )
+    AND al."IsPrimary" = TRUE
+LEFT OUTER JOIN
+    __mj_bizappscommon."Address" AS addr
+  ON
+    addr."ID" = al."AddressID"
+LEFT OUTER JOIN
+    __mj_bizappscommon."AddressType" AS addrType
+  ON
+    addrType."ID" = al."AddressTypeID"
+LEFT OUTER JOIN
+    __mj_bizappscommon."ContactMethod" AS cm_email
+  ON
+    cm_email."PersonID" = g."ID"
+    AND cm_email."IsPrimary" = TRUE
+    AND cm_email."ContactTypeID" = (
+        SELECT "ID" FROM __mj_bizappscommon."ContactType"
+        WHERE "Name" = 'Email'
+    )
+LEFT OUTER JOIN
+    __mj_bizappscommon."ContactMethod" AS cm_phone
+  ON
+    cm_phone."PersonID" = g."ID"
+    AND cm_phone."IsPrimary" = TRUE
+    AND cm_phone."ContactTypeID" = (
+        SELECT "ID" FROM __mj_bizappscommon."ContactType"
+        WHERE "Name" = 'Mobile Phone'
+    )
+LEFT JOIN LATERAL (
+    SELECT
+        r."Title",
+        r."ToOrganizationID"
+    FROM
+        __mj_bizappscommon."Relationship" AS r
+    INNER JOIN
+        __mj_bizappscommon."RelationshipType" AS rt
+      ON
+        rt."ID" = r."RelationshipTypeID"
+    WHERE
+        rt."Name" = 'Employee'
+        AND r."FromPersonID" = g."ID"
+        AND r."Status" = 'Active'
+    ORDER BY
+        r."StartDate" DESC
+    LIMIT 1
+) AS emp_rel ON TRUE
+LEFT OUTER JOIN
+    __mj_bizappscommon."Organization" AS emp_org
+  ON
+    emp_org."ID" = emp_rel."ToOrganizationID"
+LEFT JOIN LATERAL (
+    SELECT
+        pjf."JobFunctionID",
+        jf."Name" AS "JobFunctionName"
+    FROM
+        __mj_bizappscommon."PersonJobFunction" AS pjf
+    INNER JOIN
+        __mj_bizappscommon."JobFunction" AS jf
+      ON
+        jf."ID" = pjf."JobFunctionID"
+    WHERE
+        pjf."PersonID" = g."ID"
+    ORDER BY
+        pjf."Sequence" ASC,
+        jf."Name" ASC
+    LIMIT 1
+) AS primary_jf ON TRUE$vsql$;
+  v_target_oid OID;
+  v_dep RECORD;
+  v_captured JSONB[] := ARRAY[]::JSONB[];
+  v_n INTEGER;
+BEGIN
+  EXECUTE vsql;
+EXCEPTION WHEN invalid_table_definition THEN
   SELECT c.oid INTO v_target_oid
   FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid
   WHERE n.nspname = v_target_schema AND c.relname = v_target_name AND c.relkind = 'v';
@@ -10753,12 +10817,12 @@ DO $$ BEGIN GRANT EXECUTE ON FUNCTION __mj_BizAppsCommon."spCreateOrganizationTy
 -- Index for foreign key OrganizationTypeID in table Organization
 -- Skipped when the index exists or another unfiltered index already leads with the column.;
 
-DO $ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwOrganizations" FROM "cdp_Developer"; EXCEPTION WHEN others THEN NULL; END $;
+DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwOrganizations" FROM "cdp_Developer"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwOrganizations" FROM "cdp_Integration"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwOrganizations" FROM "cdp_UI"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN GRANT SELECT ON __mj_BizAppsCommon."vwOrganizations" TO "cdp_UI", "cdp_Developer", "cdp_Integration"; EXCEPTION WHEN others THEN NULL; END $$;
 
-DO $ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwOrganizations" FROM "cdp_Developer"; EXCEPTION WHEN others THEN NULL; END $;
+DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwOrganizations" FROM "cdp_Developer"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwOrganizations" FROM "cdp_Integration"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwOrganizations" FROM "cdp_UI"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN GRANT SELECT ON __mj_BizAppsCommon."vwOrganizations" TO "cdp_UI", "cdp_Developer", "cdp_Integration"; EXCEPTION WHEN others THEN NULL; END $$;
@@ -10825,12 +10889,12 @@ DO $$ BEGIN GRANT EXECUTE ON FUNCTION __mj_BizAppsCommon."spDeleteOrganization" 
 -- Index for foreign key LinkedUserID in table Person
 -- Skipped when the index exists or another unfiltered index already leads with the column.;
 
-DO $ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwPeople" FROM "cdp_Developer"; EXCEPTION WHEN others THEN NULL; END $;
+DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwPeople" FROM "cdp_Developer"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwPeople" FROM "cdp_Integration"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwPeople" FROM "cdp_UI"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN GRANT SELECT ON __mj_BizAppsCommon."vwPeople" TO "cdp_UI", "cdp_Developer", "cdp_Integration"; EXCEPTION WHEN others THEN NULL; END $$;
 
-DO $ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwPeople" FROM "cdp_Developer"; EXCEPTION WHEN others THEN NULL; END $;
+DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwPeople" FROM "cdp_Developer"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwPeople" FROM "cdp_Integration"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwPeople" FROM "cdp_UI"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN GRANT SELECT ON __mj_BizAppsCommon."vwPeople" TO "cdp_UI", "cdp_Developer", "cdp_Integration"; EXCEPTION WHEN others THEN NULL; END $$;
@@ -11096,12 +11160,12 @@ DO $$ BEGIN GRANT EXECUTE ON FUNCTION __mj_BizAppsCommon."spDeleteRelationshipTy
 -- Index for foreign key RelationshipTypeID in table Relationship
 -- Skipped when the index exists or another unfiltered index already leads with the column.;
 
-DO $ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwRelationships" FROM "cdp_Developer"; EXCEPTION WHEN others THEN NULL; END $;
+DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwRelationships" FROM "cdp_Developer"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwRelationships" FROM "cdp_Integration"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwRelationships" FROM "cdp_UI"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN GRANT SELECT ON __mj_BizAppsCommon."vwRelationships" TO "cdp_UI", "cdp_Developer", "cdp_Integration"; EXCEPTION WHEN others THEN NULL; END $$;
 
-DO $ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwRelationships" FROM "cdp_Developer"; EXCEPTION WHEN others THEN NULL; END $;
+DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwRelationships" FROM "cdp_Developer"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwRelationships" FROM "cdp_Integration"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN REVOKE SELECT ON __mj_BizAppsCommon."vwRelationships" FROM "cdp_UI"; EXCEPTION WHEN others THEN NULL; END $$;
 DO $$ BEGIN GRANT SELECT ON __mj_BizAppsCommon."vwRelationships" TO "cdp_UI", "cdp_Developer", "cdp_Integration"; EXCEPTION WHEN others THEN NULL; END $$;

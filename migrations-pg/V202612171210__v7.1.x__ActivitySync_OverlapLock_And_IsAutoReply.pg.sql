@@ -1,3 +1,7 @@
+-- Provenance: converted from V202612171210__v7.1.x__ActivitySync_OverlapLock_And_IsAutoReply.sql via @memberjunction/cli@6.3.0-edge.6
+-- Post-fixes: lowercased v_target_schema, replaced spCreate* SELECT TOP p_InsertedRow with RETURNING "ID" INTO p___mj_InsertedID,
+--             removed DROP FUNCTION ... CASCADE on fn* hierarchy functions (CREATE OR REPLACE in-place preserves views),
+--             and converted named DEFAULT constraint on Activity.IsAutoReply to native DEFAULT FALSE.
 -- ============================================================================
 -- MemberJunction PostgreSQL Migration
 -- Converted from SQL Server using TypeScript conversion pipeline
@@ -77,14 +81,6 @@ CREATE INDEX IF NOT EXISTS "IDX_AUTO_MJ_FKEY_ActivitySyncConnection_StorageProvi
 
 -- ===================== Helper Functions (fn*) =====================
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnActivityParentActivityID_GetHierarchyMeta'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnActivityParentActivityID_GetHierarchyMeta"(
     p_RecordID UUID,
     p_ParentID UUID
@@ -136,14 +132,6 @@ WITH RECURSIVE CTE_Ancestors AS (
 LIMIT 1
 $$ LANGUAGE sql;
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnActivityParentActivityID_GetDescendants'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnActivityParentActivityID_GetDescendants"(
     p_RootID UUID,
     p_MaxDepth INTEGER = NULL
@@ -185,14 +173,6 @@ WITH RECURSIVE CTE_Descendants AS (
         CTE_Descendants d
 $$ LANGUAGE sql;
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnActivityParentActivityID_GetAncestors'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnActivityParentActivityID_GetAncestors"(
     p_RecordID UUID
 )
@@ -230,14 +210,6 @@ WITH RECURSIVE CTE_Ancestors AS (
         CTE_Ancestors a
 $$ LANGUAGE sql;
 
-DO $$ DECLARE r record;
-BEGIN
-  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
-           WHERE proname = 'fnActivityParentActivityID_GetRootID'
-             AND pronamespace = '__mj_BizAppsCommon'::regnamespace
-  LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
-  END LOOP;
-END $$;
 CREATE OR REPLACE FUNCTION __mj_BizAppsCommon."fnActivityParentActivityID_GetRootID"(
     p_RecordID UUID,
     p_ParentID UUID
