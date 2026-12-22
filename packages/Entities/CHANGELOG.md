@@ -1,5 +1,21 @@
 # Change Log - mj_generatedentities
 
+## 7.1.0
+
+### Minor Changes
+
+- f1e0705: Add per-connection overlap lock/lease on `ActivitySyncConnection` (`LockedAt`, `LockToken`, `LockedByInstance`, `LockExpiresAt`) and `Activity.IsAutoReply` (`BIT NOT NULL DEFAULT 0`):
+  - `ActivitySyncEngine` acquires a token-scoped overlap lock (default 20-minute lease matching the hourly job's `MaxRuntimeMinutes`, configured in `limits.config.ts`) via dialect-neutral conditional `ExecuteSQL` (mirroring `ScheduledJobEngine`) once per connection in `RunConnections` (or in standalone `Run`), renews it after `Fetch`, after `Gather`, throttled every 60 s in the item loop, and before finalization/position stamping (`setAsideStuckItems`, extensions, consent sweep, calendar backfill, and surface watermark), aborting via `failClosed` without stamping health if the lock is lost, and conditionally releases it in `finally`.
+  - On contention (`Locked: true`), no failed `ActivitySyncRun` is written, `stampConnectionHealth` is skipped, `FleetRunResult.Success` is not cleared, and `FleetRunResult.Locked` counts skipped connections (reported in the action summary when non-zero).
+  - Adds `Activity.IsAutoReply` (`BIT NOT NULL DEFAULT 0`) schema column and edit-mode checkbox in `ActivityIdentityComponent`; the automated-reply header detector is deferred pending real-mailbox header verification.
+- d99d45c: Regeneration-only `@memberjunction/cli@6.3.0-edge.4` CodeGen catch-up on `next` (no schema DDL changes):
+  - Captures verbatim `EntityUniqueKey`, `EntityIndex`, `EntityFieldValue`, base view, FK index, and CRUD stored-procedure updates emitted by `6.3.0-edge.4` in `migrations/V202612171200__v7.1.x__MJ_6_3_Edge4_CodeGen_Regen.sql` (PostgreSQL twin is release work per `CLAUDE.md`).
+  - Regenerates `packages/Server/src/generated/graphql-schemas/__mj_BizAppsCommon.ts` (removes legacy per-entity `Run<E>View*` / `<E>(pk)` read operations and `Run<E>ViewResult` wrapper types dropped by `@memberjunction/codegen-lib@6.3.0-edge.4`; zero hand-written callers found in Common, Sales, Marketing, `aidp-next`, or `edge5-browser-host`).
+  - Regenerates entity/schema outputs and generated Angular form templates from the same CLI run, appends an entity-scoped `spUpdateExistingEntityFieldsFromSchema` call for the 3 entities whose virtual view-joined columns became nullable (`AllowsNull` 0 → 1) after base-view regeneration (5 fields total), and adds the matching `|| ''` null guard in `contact-method-list.component.ts`.
+  - Adds `@memberjunction/core-entities` (`>=6.3.0-edge.4 <6.4.0`) as a peer dependency on `@mj-biz-apps/common-entities` and exports the generated typed query wrappers (`packages/Entities/src/generated/queries/`) for Common's three approved reusable queries (`Common: Activity With Contact History`, `Common: Party Lookup Organizations`, `Common: Party Lookup People`).
+- a392074: Add PostgreSQL counterparts (`.pg.sql` and `MJ: Query SQLs` entries) for all five stored queries under `metadata/queries/`, remove SQL Server schema brackets from the Job Function & Seniority `ScopeFilter` and `packages/IntegrationTests/src/sandbox-sync.ts` subquery filters, and add a self-tested CI parity guard (`.github/scripts/check-pg-query-parity.mjs`) wired into `.github/workflows/repo-checks.yml`.
+- 8c5a24f: Add PostgreSQL counterparts for V202612171200 and V202612171210 and add consolidated v7.1.x Metadata_Sync migration (SQL Server + PostgreSQL) shipping new Common widgets, Person.Email BeginsWith search predicate, PostgreSQL QuerySQL variants, and bracket-free RecordProcess ScopeFilter.
+
 ## 7.0.2
 
 ## 7.0.1
