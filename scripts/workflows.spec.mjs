@@ -55,8 +55,9 @@ test('a PR touching only ordinary source or the integration harness does not sta
 
 // ── sqlcmd install steps: fail loudly, and the same in both workflows (issue #320) ──────────────
 
+// Note: changes.yml now delegates parse-migrations (and its Install sqlcmd step) to
+// MemberJunction/mj-ci/.github/workflows/reusable-changes.yml, which enforces the same commands.
 const SQLCMD_INSTALL_WORKFLOWS = [
-    '.github/workflows/changes.yml',
     '.github/workflows/clean-room-gate.yml',
     '.github/workflows/prepare-metadata-sync.yml',
 ];
