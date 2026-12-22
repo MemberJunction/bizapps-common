@@ -1,3 +1,4 @@
+import { createInMemoryLockProvider } from './lock-mock.js';
 /**
  * `Settings.CalendarBackfill` (#518 item 2): where a calendar backfill starts, how its progress is kept,
  * and the engine's part — asking the transport, then recording progress only after the slice was written.
@@ -216,7 +217,7 @@ async function run(settings: Record<string, unknown>, plugin: FixtureActivitySyn
             ({ Items: [...batch], Prior: new Map(), Issues: [], SweptThrough: null }),
         Withdraw: async (): Promise<WithdrawResult> => ({ Withdrawn: 0, Unknown: 0, Issues: [], Revoked: [] }),
     } as unknown as ConsentIntake;
-    const provider = { Entities: [], GetEntityObject: async () => recordingEntity(saved) } as unknown as IMetadataProvider;
+    const provider = { Entities: [], ...createInMemoryLockProvider().sql, GetEntityObject: async () => recordingEntity(saved) } as unknown as IMetadataProvider;
     const engine = new ActivitySyncEngine(resolver, writer, undefined, null, null, intake);
     const result = await engine.Run(CONN, { DryRun: dryRun, TriggerType: 'Manual', Limit: 10 }, provider, { ID: 'user-1' } as UserInfo, plugin);
     const progress = saved

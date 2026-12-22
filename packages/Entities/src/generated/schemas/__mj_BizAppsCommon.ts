@@ -159,6 +159,12 @@ export const mjBizAppsCommonActivitySchema = z.object({
         * * SQL Data Type: uniqueidentifier
         * * Related Entity/Foreign Key: MJ: Artifacts (vwArtifacts.ID)
         * * Description: Optional foreign key to an MJ: Artifacts (MJ Doc) record linked to this activity. Remains NULL for frictionless quick notes, calls, meetings, and emails; populated only when a user explicitly links or expands an activity into a rich MJ Doc.`),
+    IsAutoReply: z.boolean().describe(`
+        * * Field Name: IsAutoReply
+        * * Display Name: Is Auto Reply
+        * * SQL Data Type: bit
+        * * Default Value: 0
+        * * Description: True when an inbound synced message was classified as an automated reply (such as an out-of-office or vacation response). Defaults to false.`),
     ActivityType: z.string().nullable().describe(`
         * * Field Name: ActivityType
         * * Display Name: Activity Type Name
@@ -335,6 +341,11 @@ export const mjBizAppsCommonActivityLinkSchema = z.object({
         * * Display Name: Updated At
         * * SQL Data Type: datetimeoffset
         * * Default Value: getutcdate()`),
+    RecordUUID: z.string().nullable().describe(`
+        * * Field Name: RecordUUID
+        * * Display Name: Record UUID
+        * * SQL Data Type: uniqueidentifier
+        * * Description: Persisted computed UUID extracted deterministically from RecordID (raw UUID or 'ID|<uuid>' CompositeKey format) for indexed RecordAccessGrant RLS seeks.`),
     Activity: z.string().nullable().describe(`
         * * Field Name: Activity
         * * Display Name: Activity
@@ -387,11 +398,11 @@ export const mjBizAppsCommonActivitySyncConnectionRuleSetSchema = z.object({
         * * Display Name: Updated At
         * * SQL Data Type: datetimeoffset
         * * Default Value: getutcdate()`),
-    ActivitySyncConnection: z.string().describe(`
+    ActivitySyncConnection: z.string().nullable().describe(`
         * * Field Name: ActivitySyncConnection
         * * Display Name: Connection Name
         * * SQL Data Type: nvarchar(200)`),
-    ActivitySyncRuleSet: z.string().describe(`
+    ActivitySyncRuleSet: z.string().nullable().describe(`
         * * Field Name: ActivitySyncRuleSet
         * * Display Name: Rule Set Name
         * * SQL Data Type: nvarchar(200)`),
@@ -527,6 +538,26 @@ export const mjBizAppsCommonActivitySyncConnectionSchema = z.object({
         * * Field Name: MaxAttachmentBytes
         * * Display Name: Max Attachment Bytes
         * * SQL Data Type: bigint`),
+    LockedAt: z.date().nullable().describe(`
+        * * Field Name: LockedAt
+        * * Display Name: Locked At
+        * * SQL Data Type: datetimeoffset
+        * * Description: UTC timestamp when the current activity-sync overlap lock was acquired (host clock). Cleared when released.`),
+    LockToken: z.string().nullable().describe(`
+        * * Field Name: LockToken
+        * * Display Name: Lock Token
+        * * SQL Data Type: uniqueidentifier
+        * * Description: Unique UUIDv4 token identifying the active sync run holding the overlap lock. Used for conditional lease renewal and release so a stale worker cannot clear another worker's lock.`),
+    LockedByInstance: z.string().nullable().describe(`
+        * * Field Name: LockedByInstance
+        * * Display Name: Locked By Instance
+        * * SQL Data Type: nvarchar(255)
+        * * Description: Human-readable worker identifier (hostname:pid) holding the overlap lock, recorded for diagnostics.`),
+    LockExpiresAt: z.date().nullable().describe(`
+        * * Field Name: LockExpiresAt
+        * * Display Name: Lock Expires At
+        * * SQL Data Type: datetimeoffset
+        * * Description: UTC timestamp after which an unreleased overlap lock is considered expired and may be reclaimed by another worker (default 10-minute lease).`),
     OwnerUser: z.string().nullable().describe(`
         * * Field Name: OwnerUser
         * * Display Name: Owner User
@@ -1379,11 +1410,11 @@ export const mjBizAppsCommonAddressLinkSchema = z.object({
         * * Field Name: Address
         * * Display Name: Address
         * * SQL Data Type: nvarchar(400)`),
-    Entity: z.string().describe(`
+    Entity: z.string().nullable().describe(`
         * * Field Name: Entity
         * * Display Name: Entity Name
         * * SQL Data Type: nvarchar(255)`),
-    AddressType: z.string().describe(`
+    AddressType: z.string().nullable().describe(`
         * * Field Name: AddressType
         * * Display Name: Address Type Name
         * * SQL Data Type: nvarchar(100)`),
@@ -1817,7 +1848,7 @@ export const mjBizAppsCommonContactMethodSchema = z.object({
         * * Field Name: Organization
         * * Display Name: Organization Name
         * * SQL Data Type: nvarchar(255)`),
-    ContactType: z.string().describe(`
+    ContactType: z.string().nullable().describe(`
         * * Field Name: ContactType
         * * Display Name: Contact Type Name
         * * SQL Data Type: nvarchar(100)`),
@@ -2307,6 +2338,26 @@ export const mjBizAppsCommonPersonSchema = z.object({
         * * Field Name: SupervisorPerson
         * * Display Name: Supervisor Name
         * * SQL Data Type: nvarchar(250)`),
+    RootSupervisorPersonID: z.string().nullable().describe(`
+        * * Field Name: RootSupervisorPersonID
+        * * Display Name: Root Supervisor Person ID
+        * * SQL Data Type: uniqueidentifier`),
+    SupervisorPersonIDDepth: z.number().nullable().describe(`
+        * * Field Name: SupervisorPersonIDDepth
+        * * Display Name: Supervisor Person ID Depth
+        * * SQL Data Type: int`),
+    SupervisorPersonIDPath: z.string().nullable().describe(`
+        * * Field Name: SupervisorPersonIDPath
+        * * Display Name: Supervisor Person ID Path
+        * * SQL Data Type: nvarchar(MAX)`),
+    SupervisorPersonIDIsLeaf: z.boolean().nullable().describe(`
+        * * Field Name: SupervisorPersonIDIsLeaf
+        * * Display Name: Supervisor Person ID Is Leaf
+        * * SQL Data Type: bit`),
+    SupervisorPersonIDChildCount: z.number().nullable().describe(`
+        * * Field Name: SupervisorPersonIDChildCount
+        * * Display Name: Supervisor Person ID Child Count
+        * * SQL Data Type: int`),
     PrimaryAddressLine1: z.string().nullable().describe(`
         * * Field Name: PrimaryAddressLine1
         * * Display Name: Primary Address Line 1

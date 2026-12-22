@@ -1,3 +1,4 @@
+import { createInMemoryLockProvider } from './lock-mock.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { IMetadataProvider, UserInfo } from '@memberjunction/core';
 
@@ -91,7 +92,7 @@ describe('ActivitySyncEngine.Run with a fixture source', () => {
         });
         const provider = {
             Entities: [],
-            GetEntityObject: async () => entity(),
+            ...createInMemoryLockProvider().sql, GetEntityObject: async () => entity(),
         } as unknown as IMetadataProvider;
 
         const engine = new ActivitySyncEngine(resolver, writer);
@@ -163,7 +164,7 @@ describe('ActivitySyncEngine.Run with a fixture source', () => {
         const reasons: Array<string | null> = [];
         const provider = {
             Entities: [],
-            GetEntityObject: async (name: string) => ({
+            ...createInMemoryLockProvider().sql, GetEntityObject: async (name: string) => ({
                 NewRecord: () => undefined,
                 Load: async () => true,
                 Save: async () => true,

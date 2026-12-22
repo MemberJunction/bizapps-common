@@ -89,9 +89,20 @@ import {
 import { ExclusionsExtraFilter, FromRunView, RulesExtraFilter, type ViewLoad } from './load.js';
 import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from './limits.config.js';
 import { ActivityWriter, StoreBodyFromSettings, SyncVisibilityFromSettings } from './writer.js';
+import {
+    AcquireConnectionLock,
+    ExtendConnectionLock,
+    ReleaseConnectionLock,
+    ShouldRenewConnectionLock,
+    type ConnectionLockHandle,
+} from './connection-lock.js';
 
 export interface SyncEngineResult {
     Success: boolean;
+    /** True when another worker held a live overlap lock on this connection (no failed run or health stamp written). */
+    Locked?: boolean;
+    /** True when a previously held overlap lock was lost during renewal (aborted without further writes or position stamps). */
+    LockLost?: boolean;
     RunID: string | null;
     Fetched: number;
     Included: number;
@@ -125,6 +136,8 @@ const ITEM_FAILURE_STAGES = ['Write'] as const;
 export interface FleetRunResult {
     Success: boolean;
     ConnectionsAttempted: number;
+    /** Number of connections skipped because another active sync run held the overlap lock. */
+    Locked: number;
     Results: Array<{ ConnectionID: string; Surface: string; Result: SyncEngineResult }>;
     Issues: string[];
 }
@@ -203,6 +216,8 @@ interface RunSurfaceOptions {
     connection?: ConnectionRow;
     /** Skip the type reload when the fleet already loaded it. */
     typeRow?: ProviderTypeRow | null;
+    /** Overlap lock already acquired by `RunConnections` (held across primary and calendar surfaces). */
+    lockHandle?: ConnectionLockHandle | null;
 }
 
 /**
@@ -282,6 +297,22 @@ function failedSurfaceResult(issues: readonly string[]): SyncEngineResult {
         ExtensionErrors: 0,
         WatermarkAdvancedTo: null,
         Issues: [...issues],
+    };
+}
+
+function lockedSurfaceResult(): SyncEngineResult {
+    return {
+        Success: false,
+        Locked: true,
+        RunID: null,
+        Fetched: 0,
+        Included: 0,
+        Excluded: 0,
+        Duplicates: 0,
+        Failed: 0,
+        ExtensionErrors: 0,
+        WatermarkAdvancedTo: null,
+        Issues: ['Connection is locked by another active sync run.'],
     };
 }
 
@@ -527,6 +558,34 @@ export class ActivitySyncEngine {
         }
         const backfill = backfillRead.Backfill;
 
+        let lockHandle: ConnectionLockHandle | null = surface?.lockHandle ?? null;
+        let ownsLock = false;
+        if (!options.DryRun && !lockHandle) {
+            const acquired = await AcquireConnectionLock(connection.ID, provider, contextUser, { Now: now });
+            if (acquired.Status === 'locked') {
+                return lockedSurfaceResult();
+            }
+            if (acquired.Status === 'error') {
+                return this.failClosed(connection, options, result, since, provider, contextUser, acquired.Issue, stampHealth);
+            }
+            lockHandle = acquired.Handle;
+            ownsLock = true;
+        }
+
+        const lockLostIssue = 'Connection sync lock was lost; aborting without further writes or position stamps.';
+        const ensureLockHeld = async (force: boolean): Promise<boolean> => {
+            if (!lockHandle) return true;
+            if (!force && !ShouldRenewConnectionLock(lockHandle)) return true;
+            const extended = await ExtendConnectionLock(lockHandle, provider, contextUser);
+            if (!extended) {
+                lockHandle = null;
+                result.LockLost = true;
+                return false;
+            }
+            return true;
+        };
+
+        try {
         const extensions = await this.loadExtensions(connection.ID, typeRow?.ID ?? null, contextUser, provider);
         if (extensions.Failed) {
             return this.failClosed(connection, options, result, since, provider, contextUser, extensions.Issue, stampHealth);
@@ -553,6 +612,9 @@ export class ActivitySyncEngine {
             CalendarBackfillFrom: backfill ? CalendarBackfillStart(backfill) : undefined,
         };
         const batch = await plugin.Fetch(fetchQuery);
+        if (!(await ensureLockHeld(true))) {
+            return this.failClosed(connection, options, result, since, provider, contextUser, lockLostIssue, false);
+        }
         result.Fetched = batch.Items.length;
         result.Issues.push(...batch.Issues);
         if (batch.Failed) {
@@ -572,6 +634,9 @@ export class ActivitySyncEngine {
         const gathered = tagged
             ? await this.consentIntake.Gather(plugin, fetchQuery, batch.Items, tagged, connection.ID, consentStore)
             : null;
+        if (tagged && !(await ensureLockHeld(true))) {
+            return this.failClosed(connection, options, result, since, provider, contextUser, lockLostIssue, false);
+        }
         if (gathered) {
             result.Issues.push(...gathered.Issues);
             if (gathered.Failure) {
@@ -670,6 +735,9 @@ export class ActivitySyncEngine {
                 : null;
         const stages = tagged ? ConsentStages() : this.stages;
         for (const item of batch.Items) {
+            if (!(await ensureLockHeld(false))) {
+                return this.failClosed(connection, options, result, since, provider, contextUser, lockLostIssue, false);
+            }
             const ctx: EngineQualificationContext | ConsentQualificationContext =
                 tagged && grants
                     ? { ...base, Consent: grants, Kind: plugin.Kind, Tag: tagged.Tag, SkipTag: tagged.SkipTag, StandingIgnoresSensitivity: tagged.StandingIgnoresSensitivity }
@@ -845,6 +913,10 @@ export class ActivitySyncEngine {
             });
         }
 
+        if (!(await ensureLockHeld(true))) {
+            return this.failClosed(connection, options, result, since, provider, contextUser, lockLostIssue, false);
+        }
+
         // Failures that hold the sync position. An item set aside is still counted in `Failed` (the run
         // and the connection show it), but it no longer stops the backfill, the sweep or the watermark.
         const holding = result.Failed - (options.DryRun ? 0 : await this.setAsideStuckItems(connectionID, details, result, contextUser, provider));
@@ -930,6 +1002,11 @@ export class ActivitySyncEngine {
             );
         }
         return result;
+        } finally {
+            if (ownsLock && lockHandle) {
+                await ReleaseConnectionLock(lockHandle, provider, contextUser);
+            }
+        }
     }
 
     /**
@@ -947,7 +1024,7 @@ export class ActivitySyncEngine {
         contextUser: UserInfo,
     ): Promise<FleetRunResult> {
         const MAX_RUNNABLE_CONNECTIONS = ResolveActivitySyncLimits().ResourceGuards.MaxRunnableConnections;
-        const fleet: FleetRunResult = { Success: true, ConnectionsAttempted: 0, Results: [], Issues: [] };
+        const fleet: FleetRunResult = { Success: true, ConnectionsAttempted: 0, Locked: 0, Results: [], Issues: [] };
         const loaded = await this.loadRunnableConnections(options, contextUser, MAX_RUNNABLE_CONNECTIONS, provider);
         if (loaded.Failed) {
             fleet.Success = false;
@@ -969,6 +1046,34 @@ export class ActivitySyncEngine {
         const providerTypeCache = new Map<string, ViewLoad<ProviderTypeRow>>();
         for (const connection of rows) {
             fleet.ConnectionsAttempted++;
+            let connLock: ConnectionLockHandle | null = null;
+            if (!options.DryRun) {
+                const acquired = await AcquireConnectionLock(connection.ID, provider, contextUser);
+                if (acquired.Status === 'locked') {
+                    const locked = lockedSurfaceResult();
+                    fleet.Locked++;
+                    fleet.Results.push({ ConnectionID: connection.ID, Surface: 'primary', Result: locked });
+                    fleet.Issues.push(...locked.Issues);
+                    continue;
+                }
+                if (acquired.Status === 'error') {
+                    const failed = failedSurfaceResult([acquired.Issue]);
+                    fleet.Results.push({ ConnectionID: connection.ID, Surface: 'primary', Result: failed });
+                    fleet.Success = false;
+                    fleet.Issues.push(...failed.Issues);
+                    await this.stampConnectionHealth(
+                        connection.ID,
+                        false,
+                        healthErrorFromResults([failed]),
+                        contextUser,
+                        provider,
+                    );
+                    continue;
+                }
+                connLock = acquired.Handle;
+            }
+            let anyLockLost = false;
+            try {
             let typeRow: ProviderTypeRow | null = null;
             if (connection.ActivitySyncProviderTypeID) {
                 const typeKey = NormalizeUUID(connection.ActivitySyncProviderTypeID);
@@ -999,6 +1104,7 @@ export class ActivitySyncEngine {
                 stampHealth: false,
                 connection,
                 typeRow,
+                lockHandle: connLock,
             });
             fleet.Results.push({ ConnectionID: connection.ID, Surface: 'primary', Result: primary });
             // Issues travel whether or not the surface succeeded; only `Success` keys on failure. The
@@ -1010,7 +1116,7 @@ export class ActivitySyncEngine {
             }
             const surfaces: SyncEngineResult[] = [primary];
             const calendarDriver = typeRow?.CalendarDriverClass?.trim();
-            if (calendarDriver) {
+            if (calendarDriver && !primary.LockLost) {
                 const calendarPlugin = this.resolvePlugin(calendarDriver);
                 if (!calendarPlugin) {
                     const missing = failedSurfaceResult([
@@ -1026,6 +1132,7 @@ export class ActivitySyncEngine {
                         connection,
                         typeRow,
                         source: calendarPlugin,
+                        lockHandle: connLock,
                     });
                     fleet.Results.push({ ConnectionID: connection.ID, Surface: 'Calendar', Result: calendar });
                     // Same as the primary surface above: issues travel regardless of success.
@@ -1036,7 +1143,8 @@ export class ActivitySyncEngine {
                     surfaces.push(calendar);
                 }
             }
-            if (!options.DryRun) {
+            anyLockLost = surfaces.some((s) => s.LockLost === true);
+            if (!options.DryRun && !anyLockLost) {
                 const combinedSuccess = surfaces.every((s) => s.Success);
                 await this.stampConnectionHealth(
                     connection.ID,
@@ -1045,6 +1153,11 @@ export class ActivitySyncEngine {
                     contextUser,
                     provider,
                 );
+            }
+            } finally {
+                if (connLock && !anyLockLost) {
+                    await ReleaseConnectionLock(connLock, provider, contextUser);
+                }
             }
         }
         return fleet;

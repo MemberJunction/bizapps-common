@@ -172,7 +172,7 @@ import { ExpandActivityToArtifact, LinkExistingArtifactToActivity, LoadActivityA
         .mja-content__label {
             display: flex;
             align-items: center;
-            justify-content: space-between;
+            justify-content: space-between; flex-wrap: wrap; gap: 6px;
             font-size: 12px;
             font-weight: 600;
             color: var(--mj-text-secondary);
@@ -217,7 +217,7 @@ import { ExpandActivityToArtifact, LinkExistingArtifactToActivity, LoadActivityA
         .mja-content__toolbar {
             display: flex;
             align-items: center;
-            justify-content: space-between;
+            justify-content: space-between; flex-wrap: wrap; gap: 8px;
             padding: 10px 14px;
             background: var(--mj-bg-surface-card);
             border-bottom: 1px solid var(--mj-border-default);
@@ -226,7 +226,7 @@ import { ExpandActivityToArtifact, LinkExistingArtifactToActivity, LoadActivityA
         .mja-content__stats {
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 8px; flex-wrap: wrap;
         }
 
         .mja-pill.mj-badge {

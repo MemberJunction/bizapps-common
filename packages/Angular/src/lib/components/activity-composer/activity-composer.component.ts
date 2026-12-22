@@ -230,6 +230,7 @@ const DEFAULT_QUICK_TYPES: ReadonlyArray<QuickActivityTypeOption> = [
             flex-direction: column;
             gap: var(--mj-space-3, 12px);
             padding: var(--mj-space-4, 16px);
+            min-width: 0;
             background: var(--mj-bg-surface-card);
             border: 1px solid var(--mj-border-default);
             border-radius: var(--mj-radius-md, 10px);
@@ -339,6 +340,9 @@ const DEFAULT_QUICK_TYPES: ReadonlyArray<QuickActivityTypeOption> = [
             display: inline-flex;
             align-items: center;
             gap: 6px;
+            flex-wrap: wrap;
+            min-width: 0;
+            max-width: 100%;
             font-size: 12px;
             font-weight: 600;
             color: var(--mj-status-info-text);
@@ -358,6 +362,7 @@ const DEFAULT_QUICK_TYPES: ReadonlyArray<QuickActivityTypeOption> = [
             flex-direction: column;
             gap: 8px;
             padding: 10px 12px;
+            min-width: 0;
             border-radius: var(--mj-radius-sm, 6px);
             background: var(--mj-bg-surface-sunken);
             border: 1px solid var(--mj-border-default);
@@ -367,10 +372,12 @@ const DEFAULT_QUICK_TYPES: ReadonlyArray<QuickActivityTypeOption> = [
             display: flex;
             align-items: center;
             gap: 8px;
+            min-width: 0;
         }
 
         .mjac-picker__input {
             flex: 1;
+            min-width: 0;
             font-size: 12px;
             padding: 6px 10px;
             border-radius: var(--mj-radius-sm, 6px);
@@ -399,6 +406,8 @@ const DEFAULT_QUICK_TYPES: ReadonlyArray<QuickActivityTypeOption> = [
             flex-direction: column;
             gap: 2px;
             padding: 7px 10px;
+            min-width: 0;
+            max-width: 100%;
             border-radius: var(--mj-radius-sm, 6px);
             border: 1px solid var(--mj-border-default);
             background: var(--mj-bg-surface);
@@ -418,17 +427,22 @@ const DEFAULT_QUICK_TYPES: ReadonlyArray<QuickActivityTypeOption> = [
             display: flex;
             align-items: center;
             gap: 6px;
+            min-width: 0;
+            max-width: 100%;
             font-size: 12px;
             font-weight: 600;
         }
 
         .mjac-picker__option-name {
+            min-width: 0;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
         }
 
         .mjac-picker__option-desc {
+            min-width: 0;
+            max-width: 100%;
             font-size: 11px;
             color: var(--mj-text-muted);
             overflow: hidden;
@@ -460,6 +474,7 @@ const DEFAULT_QUICK_TYPES: ReadonlyArray<QuickActivityTypeOption> = [
             display: flex;
             align-items: center;
             gap: 8px;
+            flex-wrap: wrap;
         }
 
         .mjac-optin-btn,
@@ -483,6 +498,16 @@ const DEFAULT_QUICK_TYPES: ReadonlyArray<QuickActivityTypeOption> = [
             color: var(--mj-brand-primary);
             border-color: var(--mj-brand-primary);
             background: var(--mj-bg-surface-hover);
+        }
+
+        @media (max-width: 640px) {
+            .mjac-card {
+                padding: 12px;
+            }
+
+            .mjac-picker__bar {
+                flex-wrap: wrap;
+            }
         }
     `],
 })

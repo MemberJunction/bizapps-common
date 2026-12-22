@@ -1,3 +1,4 @@
+import { createInMemoryLockProvider } from './lock-mock.js';
 /**
  * A meeting whose iCalUId is longer than the ExternalID column must not stop the calendar for good.
  *
@@ -136,7 +137,7 @@ async function hourlyRun(settings: Record<string, unknown>, plugin: BackfillingF
     const provider = {
         Entities: [],
         BeginEntityTransaction: async () => ({ Commit: async () => undefined, Rollback: async () => undefined }),
-        GetEntityObject: async (name: string) => entity(name, settingsSaved),
+        ...createInMemoryLockProvider().sql, GetEntityObject: async (name: string) => entity(name, settingsSaved),
     } as unknown as IMetadataProvider;
     const engine = new ActivitySyncEngine(resolver, new ActivityWriter(), undefined, null, null, intake);
     const result = await engine.Run(CONN, { DryRun: false, TriggerType: 'Scheduled', Limit: 10 }, provider, { ID: 'user-1' } as UserInfo, plugin);

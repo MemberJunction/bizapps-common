@@ -6,8 +6,16 @@ import { describe, expect, it } from 'vitest';
 import { MJGlobal } from '@memberjunction/global';
 import { BaseDashboardPart } from '@memberjunction/ng-dashboard-viewer';
 import {
+    COMMON_ACTIVITY_SUMMARY_WIDGET_CLASS,
+    COMMON_ACTIVITY_SYNC_HEALTH_WIDGET_CLASS,
+    COMMON_DIRECTORY_SUMMARY_WIDGET_CLASS,
+    COMMON_ORGANIZATION_DIRECTORY_WIDGET_CLASS,
     COMMON_PEOPLE_DIRECTORY_WIDGET_CLASS,
     COMMON_RECENT_ACTIVITY_WIDGET_CLASS,
+    CommonActivitySummaryWidgetComponent,
+    CommonActivitySyncHealthWidgetComponent,
+    CommonDirectorySummaryWidgetComponent,
+    CommonOrganizationDirectoryWidgetComponent,
     CommonPeopleDirectoryWidgetComponent,
     CommonRecentActivityWidgetComponent,
     LoadBizAppsCommonClient,
@@ -15,6 +23,7 @@ import {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ANGULAR_PKG_ROOT = resolve(HERE, '..', '..', '..');
+const REPO_ROOT = resolve(ANGULAR_PKG_ROOT, '..', '..');
 
 function collectWidgetFiles(dir: string): string[] {
     const out: string[] = [];
@@ -36,32 +45,37 @@ function collectWidgetFiles(dir: string): string[] {
 }
 
 describe('Pluggable Common Widget Registration & Static Hygiene', () => {
-    it('exports both widget components from public-api.ts and retains them via LoadBizAppsCommonClient()', () => {
+    it('exports all 6 widget components from public-api.ts and retains them via LoadBizAppsCommonClient()', () => {
         LoadBizAppsCommonClient();
 
-        const recentReg = MJGlobal.Instance.ClassFactory.GetRegistration(
-            BaseDashboardPart,
-            COMMON_RECENT_ACTIVITY_WIDGET_CLASS,
-        );
-        const peopleReg = MJGlobal.Instance.ClassFactory.GetRegistration(
-            BaseDashboardPart,
-            COMMON_PEOPLE_DIRECTORY_WIDGET_CLASS,
-        );
+        const expectedPairs = [
+            [COMMON_RECENT_ACTIVITY_WIDGET_CLASS, CommonRecentActivityWidgetComponent],
+            [COMMON_PEOPLE_DIRECTORY_WIDGET_CLASS, CommonPeopleDirectoryWidgetComponent],
+            [COMMON_DIRECTORY_SUMMARY_WIDGET_CLASS, CommonDirectorySummaryWidgetComponent],
+            [COMMON_ORGANIZATION_DIRECTORY_WIDGET_CLASS, CommonOrganizationDirectoryWidgetComponent],
+            [COMMON_ACTIVITY_SUMMARY_WIDGET_CLASS, CommonActivitySummaryWidgetComponent],
+            [COMMON_ACTIVITY_SYNC_HEALTH_WIDGET_CLASS, CommonActivitySyncHealthWidgetComponent],
+        ] as const;
 
-        expect(recentReg).toBeDefined();
-        expect(recentReg?.SubClass).toBe(CommonRecentActivityWidgetComponent);
-        expect(peopleReg).toBeDefined();
-        expect(peopleReg?.SubClass).toBe(CommonPeopleDirectoryWidgetComponent);
+        for (const [className, ctor] of expectedPairs) {
+            const reg = MJGlobal.Instance.ClassFactory.GetRegistration(BaseDashboardPart, className);
+            expect(reg, `Registration missing for ${className}`).toBeDefined();
+            expect(reg?.SubClass).toBe(ctor);
+        }
     });
 
     it('enforces unique IDs, classRegistrationKey parity, fa-solid icons, sourceApp Common, and kind compiled-angular', () => {
         const allMeta = [
             CommonRecentActivityWidgetComponent.WidgetDiscoveryMetadata,
             CommonPeopleDirectoryWidgetComponent.WidgetDiscoveryMetadata,
+            CommonDirectorySummaryWidgetComponent.WidgetDiscoveryMetadata,
+            CommonOrganizationDirectoryWidgetComponent.WidgetDiscoveryMetadata,
+            CommonActivitySummaryWidgetComponent.WidgetDiscoveryMetadata,
+            CommonActivitySyncHealthWidgetComponent.WidgetDiscoveryMetadata,
         ];
 
         const ids = new Set(allMeta.map((m) => m.id));
-        expect(ids.size).toBe(2);
+        expect(ids.size).toBe(6);
 
         for (const meta of allMeta) {
             expect(meta.kind).toBe('compiled-angular');
@@ -79,9 +93,70 @@ describe('Pluggable Common Widget Registration & Static Hygiene', () => {
         }
     });
 
+    it('matches MJ: Components metadata entries in metadata/applications/.common-application.json', () => {
+        const rawApp = readFileSync(
+            resolve(REPO_ROOT, 'metadata', 'applications', '.common-application.json'),
+            'utf8',
+        );
+        const appRows = JSON.parse(rawApp) as Array<{
+            relatedEntities?: {
+                'MJ: Components'?: Array<{
+                    fields: {
+                        Name: string;
+                        DriverClass: string;
+                        Type: string;
+                        Status: string;
+                        ApprovalStatus: string;
+                        ExecutionMode: string;
+                        Icon: string;
+                        SupportedSurfaces: string;
+                        Specification: {
+                            name: string;
+                            driverClass: string;
+                            supportedSurfaces: string[];
+                        };
+                    };
+                    primaryKey: { ID: string };
+                }>;
+            };
+        }>;
+        const components = appRows[0]?.relatedEntities?.['MJ: Components'] ?? [];
+        expect(components).toHaveLength(6);
+
+        const pks = new Set(components.map((c) => c.primaryKey.ID));
+        expect(pks.size).toBe(6);
+
+        const allMeta = [
+            CommonRecentActivityWidgetComponent.WidgetDiscoveryMetadata,
+            CommonPeopleDirectoryWidgetComponent.WidgetDiscoveryMetadata,
+            CommonDirectorySummaryWidgetComponent.WidgetDiscoveryMetadata,
+            CommonOrganizationDirectoryWidgetComponent.WidgetDiscoveryMetadata,
+            CommonActivitySummaryWidgetComponent.WidgetDiscoveryMetadata,
+            CommonActivitySyncHealthWidgetComponent.WidgetDiscoveryMetadata,
+        ];
+        const byName = new Map(components.map((c) => [c.fields.Name, c]));
+
+        for (const meta of allMeta) {
+            const entry = byName.get(meta.id);
+            expect(entry, `Missing MJ: Components row for ${meta.id}`).toBeDefined();
+            expect(entry?.fields.Type).toBe('Widget');
+            expect(entry?.fields.Status).toBe('Published');
+            expect(entry?.fields.ApprovalStatus).toBe('Approved');
+            expect(entry?.fields.ExecutionMode).toBe('Compiled');
+            expect(entry?.fields.DriverClass).toBe(meta.classRegistrationKey);
+            expect(entry?.fields.Icon).toBe(meta.icon);
+            expect(entry?.fields.SupportedSurfaces).toBe(meta.SupportedSurfaces.join(','));
+            expect(entry?.fields.Specification.name).toBe(meta.id);
+            expect(entry?.fields.Specification.driverClass).toBe(meta.classRegistrationKey);
+            expect(entry?.fields.Specification.supportedSurfaces).toEqual([
+                ...meta.SupportedSurfaces,
+            ]);
+        }
+    });
+
     it('passes static hygiene checks across widget sources and @angular/* ^21.1.3 devDependencies', () => {
         const files = collectWidgetFiles(HERE);
-        expect(files.length).toBeGreaterThanOrEqual(8);
+        expect(files.length).toBeGreaterThanOrEqual(20);
 
         const forbiddenStorageRe = new RegExp('\\b(local' + 'Storage|session' + 'Storage)\\b');
         const forbiddenPrintRe = new RegExp('window\\.print' + '\\s*\\(');

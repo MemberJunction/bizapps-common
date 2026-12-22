@@ -55,6 +55,10 @@ export interface ActivitySyncTuningConfig {
     MessageIdBatchSize: number;
     /** Maximum characters persisted when StoreBody policy is `Snippet`. */
     BodySnippetChars: number;
+    /** Overlap lock lease duration in milliseconds (matches hourly job MaxRuntimeMinutes = 20). */
+    ConnectionLockLeaseMs: number;
+    /** Minimum interval in milliseconds between throttled mid-loop lock renewals. */
+    ConnectionLockHeartbeatMs: number;
 }
 
 /** Complete resolved limits configuration for `@mj-biz-apps/common-activity-sync`. */
@@ -106,6 +110,10 @@ export const DEFAULT_ACTIVITY_SYNC_LIMITS: Readonly<ActivitySyncLimitsConfig> = 
         MessageIdBatchSize: 10,
         // Tuning: Maximum characters persisted when StoreBody policy is Snippet.
         BodySnippetChars: 500,
+        // Tuning: Overlap lock lease duration (20 min = 1_200_000 ms, matches hourly job MaxRuntimeMinutes).
+        ConnectionLockLeaseMs: 1_200_000,
+        // Tuning: Minimum interval (60 s = 60_000 ms) between throttled mid-loop lock renewals.
+        ConnectionLockHeartbeatMs: 60_000,
     },
 };
 
@@ -131,6 +139,8 @@ export const ACTIVITY_SYNC_LIMITS_BOUNDS: Readonly<{
         ForwardHorizonDays: { Min: 1, Max: 365, Integer: true },
         MessageIdBatchSize: { Min: 1, Max: 50, Integer: true },
         BodySnippetChars: { Min: 50, Max: 10_000, Integer: true },
+        ConnectionLockLeaseMs: { Min: 1_000, Max: 7_200_000, Integer: true },
+        ConnectionLockHeartbeatMs: { Min: 100, Max: 600_000, Integer: true },
     },
 };
 
@@ -217,6 +227,8 @@ export function ResolveActivitySyncLimits(
             ForwardHorizonDays: pickTuning('ForwardHorizonDays'),
             MessageIdBatchSize: pickTuning('MessageIdBatchSize'),
             BodySnippetChars: pickTuning('BodySnippetChars'),
+            ConnectionLockLeaseMs: pickTuning('ConnectionLockLeaseMs'),
+            ConnectionLockHeartbeatMs: pickTuning('ConnectionLockHeartbeatMs'),
         },
     };
 }
