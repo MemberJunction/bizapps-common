@@ -1,5 +1,28 @@
 # @mj-biz-apps/common-ng
 
+## 7.1.0
+
+### Minor Changes
+
+- 3932e97: Keep Contact Methods and Job Functions visible in edit mode on People and Organization forms by removing `Variant="related-entity"` (which the form shell hides when no `mj-join-grid` is present) and aligning `PersonJobFunctionsPanel` `contributionKey` with `SectionKey`. Also change `Person.Email` `UserSearchPredicateAPI` metadata from `Exact` to `BeginsWith` (served by `IX_Person_Email` on SQL Server).
+- 21fb65e: Expose four additional compiled Home and dashboard widgets alongside `CommonRecentActivityWidget` and `CommonPeopleDirectoryWidget`:
+
+  - `CommonDirectorySummaryWidget` — party headline counts, top organization type, and data completeness queues backed by saved query `Common: Directory Dashboard Summary`.
+  - `CommonOrganizationDirectoryWidget` — bounded organization directory with type, location, active staff count, and status filter.
+  - `CommonActivitySummaryWidget` — window-scoped activity KPI counts (total, inbound, outbound, scheduled) and preview list backed by a single batched `RunViews` call.
+  - `CommonActivitySyncHealthWidget` — Activity Sync connection status, latest run pairing, active lock indicator, and error alerts.
+
+  Register all four widgets in `MJ: Components` metadata (`metadata/applications/.common-application.json`), export them and their tree-shaking retention helpers from `public-api.ts`, and expand widget unit tests to verify discovery metadata parity.
+
+### Patch Changes
+
+- 5029d6e: Add responsive mobile layouts (<=640px) and overflow containment for Common Angular components, form panels, and the Activities dashboard so forms, rows, filters, and drawers fit cleanly on mobile viewports without horizontal overflow or desktop regressions.
+- Updated dependencies [f1e0705]
+- Updated dependencies [d99d45c]
+- Updated dependencies [a392074]
+- Updated dependencies [8c5a24f]
+  - @mj-biz-apps/common-entities@7.1.0
+
 ## 7.0.2
 
 ### Patch Changes
