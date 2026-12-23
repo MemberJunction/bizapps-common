@@ -161,3 +161,51 @@ test('fails closed on unresolvable --base ref', (t) => {
   assert.equal(res.passed, false);
   assert.ok(res.errors.some((e) => e.code === 'UNRESOLVABLE_BASE_REF'));
 });
+
+test('rejects duplicate primaryKey.ID across distinct test IDs (case-insensitive)', (t) => {
+  const dir = makeRepo(t);
+  writeJson(dir, 'metadata-optional/integration-test/tests/IT-COMMON-0001.json', [
+    testRecord({ id: 'IT-COMMON-0001', pk: 'aaaaaaaa-1111-4111-8111-111111111111' }),
+  ]);
+  writeJson(dir, 'metadata-optional/integration-test/tests/IT-COMMON-0002.json', [
+    testRecord({ id: 'IT-COMMON-0002', pk: 'AAAAAAAA-1111-4111-8111-111111111111' }),
+  ]);
+
+  const res = checkTestIds({ rootDir: dir });
+  assert.equal(res.passed, false);
+  const dup = res.errors.find((e) => e.code === 'DUPLICATE_PRIMARY_KEY');
+  assert.ok(dup, 'expected DUPLICATE_PRIMARY_KEY error');
+  assert.match(dup.message, /IT-COMMON-0001/);
+  assert.match(dup.message, /IT-COMMON-0002/);
+});
+
+test('rejects a base primaryKey.ID reused by a different test ID', (t) => {
+  const dir = makeRepo(t);
+  writeJson(dir, 'metadata-optional/integration-test/tests/IT-COMMON-0001.json', [
+    testRecord({ id: 'IT-COMMON-0001', pk: 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA' }),
+  ]);
+  commitAll(dir, 'base commit');
+
+  // Case 1: IT-COMMON-0001 moves to a new PK and IT-COMMON-0099 takes its base PK (no duplicate in working tree).
+  writeJson(dir, 'metadata-optional/integration-test/tests/IT-COMMON-0001.json', [
+    testRecord({ id: 'IT-COMMON-0001', pk: 'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB' }),
+  ]);
+  writeJson(dir, 'metadata-optional/integration-test/tests/IT-COMMON-0099.json', [
+    testRecord({ id: 'IT-COMMON-0099', pk: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }),
+  ]);
+
+  const resMoved = checkTestIds({ rootDir: dir, baseRef: 'HEAD' });
+  assert.equal(resMoved.passed, false);
+  assert.ok(resMoved.errors.some((e) => e.code === 'TEST_ID_REUSED' && e.testId === 'IT-COMMON-0001'));
+  assert.ok(resMoved.errors.some((e) => e.code === 'TEST_ID_REUSED' && e.testId === 'IT-COMMON-0099'));
+
+  // Case 2: IT-COMMON-0001 stays on base PK and IT-COMMON-0099 shares that same base PK.
+  writeJson(dir, 'metadata-optional/integration-test/tests/IT-COMMON-0001.json', [
+    testRecord({ id: 'IT-COMMON-0001', pk: 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA' }),
+  ]);
+
+  const resShared = checkTestIds({ rootDir: dir, baseRef: 'HEAD' });
+  assert.equal(resShared.passed, false);
+  assert.ok(resShared.errors.some((e) => e.code === 'DUPLICATE_PRIMARY_KEY' && e.testId === 'IT-COMMON-0099'));
+  assert.ok(resShared.errors.some((e) => e.code === 'TEST_ID_REUSED' && e.testId === 'IT-COMMON-0099'));
+});

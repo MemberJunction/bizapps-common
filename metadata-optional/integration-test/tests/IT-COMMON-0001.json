@@ -21,7 +21,7 @@
       "Configuration": {
         "testId": "IT-COMMON-0001",
         "tier": "deterministic",
-        "transport": "graphql",
+        "transport": "client",
         "noTeardown": true,
         "worldManifestInput": "world-manifest.core-mj.json",
         "worldManifestOutput": "world-manifest.common.json",
@@ -29,7 +29,9 @@
           {
             "type": "common-world",
             "config": {
-              "runMutationTests": true
+              "runMutationTests": true,
+              "worldManifestInput": "world-manifest.core-mj.json",
+              "worldManifestOutput": "world-manifest.common.json"
             }
           }
         ]

@@ -19,7 +19,7 @@
       "Configuration": {
         "testId": "IT-COMMON-0002",
         "tier": "deterministic",
-        "transport": "graphql",
+        "transport": "client",
         "worldManifestInput": "world-manifest.common.json",
         "checks": [
           {

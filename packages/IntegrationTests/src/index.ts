@@ -7,7 +7,7 @@
  * Save / RunView / Load goes through MJAPI.
  *
  * BUNDLES
- *   common-world         CW1       commit COM-WORLD (people, orgs, addresses, contacts, relationships)
+ *   common-world         CW1–CW3   commit COM-WORLD, verify all 99 canonical IDs, emit world-manifest.common.json
  *   people               P1–P5     person CRUD, filters, RunViews batch, entity_object
  *   organizations        O1–O3     hierarchy, every shipped type, denormalized type filter
  *   contacts-addresses   CA1–CA3   address links, contact exclusivity, primary email

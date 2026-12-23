@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { NormalizeUUID } from '@memberjunction/global';
 import { COMMON_ENTITIES } from '../entity-names.js';
@@ -24,6 +25,8 @@ import {
 
 const FIXED_TIMESTAMP = '2026-12-22T00:00:00.000Z';
 const FIXED_SHA = '7ffe30e000000000000000000000000000000000';
+const HERE = dirname(fileURLToPath(import.meta.url));
+const FIXTURE_PATH = join(HERE, '__fixtures__', 'world-manifest.common.json');
 
 describe('world-manifest.common.json emitter', () => {
     it('exports all 99 canonical common-world records with deterministic RFC-4122 UUIDs', () => {
@@ -77,7 +80,7 @@ describe('world-manifest.common.json emitter', () => {
         expect(first.Records['bizapps-common.relationships.nora-calhoun-riv']?.Id).toBe('929E1582-A78E-4F9E-A050-40DD6BFB1468');
     });
 
-    it('matches the committed deterministic fixture snapshot keys and metadata', () => {
+    it('matches the committed deterministic fixture snapshot byte-for-byte', () => {
         const manifest = BuildCommonWorldManifest({
             Version: '7.1.0',
             GitSha: FIXED_SHA,
@@ -85,6 +88,8 @@ describe('world-manifest.common.json emitter', () => {
             GeneratedAt: FIXED_TIMESTAMP,
         });
 
+        const fixtureText = readFileSync(FIXTURE_PATH, 'utf8');
+        expect(SerializeWorldManifest(manifest)).toBe(fixtureText);
         expect(manifest.SecurityExpectations.length).toBeGreaterThanOrEqual(6);
         expect(manifest.SecurityExpectations.some((s) => s.Identity === 'noGrant' && s.Expect === 'deny')).toBe(true);
         expect(manifest.UiCoverageMap.map((u) => u.DashboardOrResource)).toEqual([

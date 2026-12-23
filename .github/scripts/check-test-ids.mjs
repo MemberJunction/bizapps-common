@@ -402,9 +402,11 @@ function compareAgainstBase(baseRecords, byId, currentByPk, errors) {
     if (!baseRec.testId || seenBaseIds.has(baseRec.testId)) continue;
     seenBaseIds.add(baseRec.testId);
 
+    const basePk = baseRec.primaryKeyId ? baseRec.primaryKeyId.toUpperCase() : null;
+    const pkHolders = basePk ? (currentByPk.get(basePk) ?? []) : [];
+
     if (byId.has(baseRec.testId)) {
-      if (baseRec.primaryKeyId) {
-        const basePk = baseRec.primaryKeyId.toUpperCase();
+      if (basePk) {
         for (const currRec of byId.get(baseRec.testId)) {
           if (currRec.primaryKeyId && currRec.primaryKeyId.toUpperCase() !== basePk) {
             errors.push({
@@ -415,15 +417,23 @@ function compareAgainstBase(baseRecords, byId, currentByPk, errors) {
             });
           }
         }
+        for (const holder of pkHolders) {
+          if (holder.testId && holder.testId !== baseRec.testId) {
+            errors.push({
+              code: 'TEST_ID_REUSED',
+              file: holder.file,
+              testId: holder.testId,
+              message: `primaryKey.ID '${baseRec.primaryKeyId}' (from base ${baseRec.file}, test ID '${baseRec.testId}') was reused for test ID '${holder.testId}' in ${holder.file}. Test IDs and primary keys are append-only.`,
+            });
+          }
+        }
       }
       continue;
     }
 
-    const pkMatch = baseRec.primaryKeyId
-      ? currentByPk.get(baseRec.primaryKeyId.toUpperCase())
-      : null;
+    const pkMatch = pkHolders.find((holder) => holder.testId && holder.testId !== baseRec.testId);
 
-    if (pkMatch && pkMatch.testId && pkMatch.testId !== baseRec.testId) {
+    if (pkMatch) {
       errors.push({
         code: 'TEST_ID_RENAMED',
         file: pkMatch.file,
@@ -464,6 +474,22 @@ export function validateTestRecords({
       });
     }
 
+    if (rec.primaryKeyId) {
+      const normPk = rec.primaryKeyId.toUpperCase();
+      const existingList = currentByPk.get(normPk) ?? [];
+      if (existingList.length > 0) {
+        const first = existingList[0];
+        errors.push({
+          code: 'DUPLICATE_PRIMARY_KEY',
+          file: rec.file,
+          ...(rec.testId ? { testId: rec.testId } : {}),
+          message: `${rec.label}: primaryKey.ID '${rec.primaryKeyId}' duplicates ${first.label} (test IDs '${first.testId ?? 'unknown'}' and '${rec.testId ?? 'unknown'}'). Each MJ: Tests record must have a unique primaryKey.ID.`,
+        });
+      }
+      existingList.push(rec);
+      currentByPk.set(normPk, existingList);
+    }
+
     if (!rec.testId) {
       if (!rec.hasDeleteRecord) {
         errors.push({
@@ -496,10 +522,6 @@ export function validateTestRecords({
     const list = byId.get(rec.testId) ?? [];
     list.push(rec);
     byId.set(rec.testId, list);
-
-    if (rec.primaryKeyId) {
-      currentByPk.set(rec.primaryKeyId.toUpperCase(), rec);
-    }
 
     if (rec.status !== '' && !LEGAL_STATUSES.has(rec.status)) {
       errors.push({
