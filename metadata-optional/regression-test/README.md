@@ -10,11 +10,11 @@ Native MemberJunction `MJ: Tests` (`Computer Use`) metadata for Stage B Level 1 
 ## `world-manifest.common.json` Variable Resolution
 
 Tests reference persisted records through MemberJunction's `ResolveWorldVariables` / `world-vars.mjs` syntax:
-- `{{world.records.bizapps-common.people.nora-calhoun}}`
-- `{{world.records.bizapps-common.organizations.riv}}`
-- `{{world.records.bizapps-common.organizations.bcp}}`
-- `{{world.records.bizapps-common.addresses.bcp-hq}}`
-- `{{world.records.bizapps-common.relationships.nora-calhoun-riv}}`
+- `{{world.records.mj-bizapps-common.people.nora-calhoun}}`
+- `{{world.records.mj-bizapps-common.organizations.riv}}`
+- `{{world.records.mj-bizapps-common.organizations.bcp}}`
+- `{{world.records.mj-bizapps-common.addresses.bcp-hq}}`
+- `{{world.records.mj-bizapps-common.relationships.nora-calhoun-riv}}`
 
 Zero record UUIDs are hardcoded in regression test definitions; unresolved placeholders fail closed before launching the browser.
 

@@ -10,8 +10,8 @@
       "Status": "Active",
       "Tags": "release-fortress,regression-test,ui-regression,smoke,bizapps-common",
       "InputDefinition": {
-        "goal": "Open the Common application in MJ Explorer. On the People tab (CommonPeopleResource), confirm the seeded record for Nora Calhoun ({{world.records.bizapps-common.people.nora-calhoun}}) is visible and opens cleanly. Switch to the Organizations tab (CommonOrganizationsResource) and confirm Riverside Library ({{world.records.bizapps-common.organizations.riv}}) renders with Active status and no console errors.",
-        "startUrl": "{{baseUrl}}/app/Common/People?recordId={{world.records.bizapps-common.people.nora-calhoun}}",
+        "goal": "Open the Common application in MJ Explorer. On the People tab (CommonPeopleResource), confirm the seeded record for Nora Calhoun ({{world.records.mj-bizapps-common.people.nora-calhoun}}) is visible and opens cleanly. Switch to the Organizations tab (CommonOrganizationsResource) and confirm Riverside Library ({{world.records.mj-bizapps-common.organizations.riv}}) renders with Active status and no console errors.",
+        "startUrl": "{{baseUrl}}/app/Common/People?recordId={{world.records.mj-bizapps-common.people.nora-calhoun}}",
         "allowedDomains": [
           "localhost"
         ]
@@ -31,8 +31,8 @@
         "testId": "REG-COMMON-0001",
         "worldManifestInput": "world-manifest.common.json",
         "targetRecordRefs": [
-          "{{world.records.bizapps-common.people.nora-calhoun}}",
-          "{{world.records.bizapps-common.organizations.riv}}"
+          "{{world.records.mj-bizapps-common.people.nora-calhoun}}",
+          "{{world.records.mj-bizapps-common.organizations.riv}}"
         ],
         "headless": true,
         "maxSteps": 20,

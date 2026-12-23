@@ -6,6 +6,7 @@ import {
     type NamedCheck,
 } from '@memberjunction/testing-integration/registry';
 import { WORLD_EMAIL_DOMAIN } from '../entity-names.js';
+import { COMMON_WORLD_APP_SLUG } from '../world/canonical-ids.js';
 import {
     EXPECTED_CANONICAL_RECORD_COUNT,
     LoadWorld,
@@ -66,7 +67,7 @@ const checks: NamedCheck[] = [
             await LoadWorld(ctx);
             const manifest = await VerifyAndEmitCommonWorldManifest(ctx);
             const ownCount = Object.values(manifest.Records).filter(
-                (r) => r.AppSlug === 'bizapps-common' && r.Scratch !== true,
+                (r) => r.AppSlug === COMMON_WORLD_APP_SLUG && r.Scratch !== true,
             ).length;
             AssertEqual(ownCount, EXPECTED_CANONICAL_RECORD_COUNT, 'emitted canonical record count');
         },

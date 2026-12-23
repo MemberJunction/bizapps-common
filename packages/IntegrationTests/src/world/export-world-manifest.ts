@@ -24,6 +24,8 @@ export const WORLD_MANIFEST_SCHEMA_VERSION = 1;
 export const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 export const RFC4122_UUID_REGEX =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const GIT_SHA_REGEX = /^[0-9a-fA-F]{40}$/;
+export const APP_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export type CommonWorldSecurityOperation = 'read' | 'create' | 'update' | 'delete' | 'execute';
 
@@ -106,6 +108,26 @@ export function IsStrictRFC4122UUID(value: string | null | undefined): boolean {
         return false;
     }
     return RFC4122_UUID_REGEX.test(trimmed);
+}
+
+/**
+ * Checks whether a value is a strict 40-character hexadecimal git commit SHA.
+ */
+export function IsStrictGitSha(value: string | null | undefined): boolean {
+    if (typeof value !== 'string') {
+        return false;
+    }
+    return GIT_SHA_REGEX.test(value);
+}
+
+/**
+ * Checks whether a value is a canonical lowercase kebab-case app slug.
+ */
+export function IsCanonicalAppSlug(value: string | null | undefined): boolean {
+    if (typeof value !== 'string') {
+        return false;
+    }
+    return APP_SLUG_REGEX.test(value);
 }
 
 function buildCanonicalRecords(): Record<string, CommonWorldManifestRecord> {
@@ -250,20 +272,20 @@ function buildUiCoverageMap(): CommonWorldManifestUiCoverageEntry[] {
 }
 
 function validateManifestLayer(layer: CommonWorldManifestLayer, label: string, errors: string[]): void {
-    if (!layer.AppSlug || layer.AppSlug.trim().length === 0) {
-        errors.push(`${label}.AppSlug must be a non-empty string`);
+    if (!IsCanonicalAppSlug(layer.AppSlug)) {
+        errors.push(`${label}.AppSlug '${layer.AppSlug}' must be a canonical lowercase slug matching ${APP_SLUG_REGEX.source}`);
     }
     if (!layer.Version || layer.Version.trim().length === 0) {
         errors.push(`${label}.Version must be a non-empty string`);
     }
-    if (!layer.GitSha || layer.GitSha.trim().length === 0) {
-        errors.push(`${label}.GitSha must be a non-empty string`);
+    if (!IsStrictGitSha(layer.GitSha)) {
+        errors.push(`${label}.GitSha '${layer.GitSha}' must be a 40-character hexadecimal git commit SHA`);
     }
     if (typeof layer.HasNewCommitsSincePriorEdge !== 'boolean') {
         errors.push(`${label}.HasNewCommitsSincePriorEdge must be a boolean`);
     }
-    if (!Array.isArray(layer.DependsOn)) {
-        errors.push(`${label}.DependsOn must be an array`);
+    if (!Array.isArray(layer.DependsOn) || !layer.DependsOn.every((dep) => IsCanonicalAppSlug(dep))) {
+        errors.push(`${label}.DependsOn must be an array of canonical lowercase slugs matching ${APP_SLUG_REGEX.source}`);
     }
 }
 
@@ -286,8 +308,8 @@ function validateManifestIdentities(
         if (!identity.Email || identity.Email.trim().length === 0) {
             errors.push(`${prefix}.Email must be a non-empty string`);
         }
-        if (!identity.AppSlug || identity.AppSlug.trim().length === 0) {
-            errors.push(`${prefix}.AppSlug must be a non-empty string`);
+        if (!IsCanonicalAppSlug(identity.AppSlug)) {
+            errors.push(`${prefix}.AppSlug '${identity.AppSlug}' must be a canonical lowercase slug matching ${APP_SLUG_REGEX.source}`);
         }
     }
 }
@@ -307,8 +329,8 @@ function validateManifestRecords(
             errors.push(`${prefix}.Id '${record.Id}' must be a non-nil RFC-4122 UUID`);
             continue;
         }
-        if (!record.AppSlug || record.AppSlug.trim().length === 0) {
-            errors.push(`${prefix}.AppSlug must be a non-empty string`);
+        if (!IsCanonicalAppSlug(record.AppSlug)) {
+            errors.push(`${prefix}.AppSlug '${record.AppSlug}' must be a canonical lowercase slug matching ${APP_SLUG_REGEX.source}`);
         }
         const normalizedId = NormalizeUUID(record.Id);
         const entityMap = idsByEntity.get(record.Entity) ?? new Map<string, string>();

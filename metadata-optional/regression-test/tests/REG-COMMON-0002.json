@@ -10,8 +10,8 @@
       "Status": "Active",
       "Tags": "release-fortress,regression-test,ui-regression,relationships,activities,bizapps-common",
       "InputDefinition": {
-        "goal": "Open Blue Cypress Press ({{world.records.bizapps-common.organizations.bcp}}) in the Common application and verify its primary HQ address ({{world.records.bizapps-common.addresses.bcp-hq}}) and contact details render. Open the Relationships tab (CommonRelationshipGraphResource) and confirm the employment link between Nora Calhoun and Riverside Library ({{world.records.bizapps-common.relationships.nora-calhoun-riv}}) is represented. Open the Activities tab (CommonActivitiesResource) and verify the timeline loads cleanly with no unhandled errors.",
-        "startUrl": "{{baseUrl}}/app/Common/Organizations?recordId={{world.records.bizapps-common.organizations.bcp}}",
+        "goal": "Open Blue Cypress Press ({{world.records.mj-bizapps-common.organizations.bcp}}) in the Common application and verify its primary HQ address ({{world.records.mj-bizapps-common.addresses.bcp-hq}}) and contact details render. Open the Relationships tab (CommonRelationshipGraphResource) and confirm the employment link between Nora Calhoun and Riverside Library ({{world.records.mj-bizapps-common.relationships.nora-calhoun-riv}}) is represented. Open the Activities tab (CommonActivitiesResource) and verify the timeline loads cleanly with no unhandled errors.",
+        "startUrl": "{{baseUrl}}/app/Common/Organizations?recordId={{world.records.mj-bizapps-common.organizations.bcp}}",
         "allowedDomains": [
           "localhost"
         ]
@@ -31,9 +31,9 @@
         "testId": "REG-COMMON-0002",
         "worldManifestInput": "world-manifest.common.json",
         "targetRecordRefs": [
-          "{{world.records.bizapps-common.organizations.bcp}}",
-          "{{world.records.bizapps-common.addresses.bcp-hq}}",
-          "{{world.records.bizapps-common.relationships.nora-calhoun-riv}}"
+          "{{world.records.mj-bizapps-common.organizations.bcp}}",
+          "{{world.records.mj-bizapps-common.addresses.bcp-hq}}",
+          "{{world.records.mj-bizapps-common.relationships.nora-calhoun-riv}}"
         ],
         "headless": true,
         "maxSteps": 25,

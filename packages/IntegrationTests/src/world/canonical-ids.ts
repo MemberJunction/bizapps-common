@@ -8,7 +8,7 @@
  */
 import { WORLD_EMAIL_DOMAIN } from '../entity-names.js';
 
-export const COMMON_WORLD_APP_SLUG = 'bizapps-common';
+export const COMMON_WORLD_APP_SLUG = 'mj-bizapps-common';
 export const COMMON_WORLD_SEED_TEST_ID = 'IT-COMMON-0001';
 
 export interface CanonicalOrganizationDef {

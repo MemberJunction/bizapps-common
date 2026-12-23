@@ -492,9 +492,23 @@ describe('LoadWorld & CW3 VerifyAndEmitCommonWorldManifest', () => {
             expect(manifest.Records['core-mj.queries.smoke']?.Entity).toBe('MJ: Queries');
 
             const written = JSON.parse(readFileSync(outPath, 'utf8')) as CommonWorldManifest;
-            expect(written.Layers?.map((l) => l.AppSlug)).toEqual(['core-mj', 'bizapps-common']);
+            expect(written.Layers?.map((l) => l.AppSlug)).toEqual(['core-mj', 'mj-bizapps-common']);
             expect(written.Identities.noGrant?.Email).toBe('nogrant@core-mj.test');
             expect(written.GeneratedAt).toBe(FIXED_TIMESTAMP);
+
+            // Non-40-hex gitSha must fail closed without writing the manifest.
+            const badShaOut = join(dir, 'bad-sha.json');
+            await expect(
+                VerifyAndEmitCommonWorldManifest(
+                    db.createContext({
+                        worldManifestOutput: badShaOut,
+                        worldManifestVersion: '7.1.0',
+                        gitSha: 'HEAD',
+                        generatedAt: FIXED_TIMESTAMP,
+                    }),
+                ),
+            ).rejects.toThrow(/40-character hexadecimal git commit SHA/);
+            expect(existsSync(badShaOut)).toBe(false);
 
             // Removing one canonical row must fail closed.
             db.getRows(COMMON_ENTITIES.Relationship).pop();

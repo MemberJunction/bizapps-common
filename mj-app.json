@@ -25,6 +25,18 @@
   "metadata": {
     "directory": "metadata"
   },
+  "certification": {
+    "suiteNames": [
+      "BizApps Common — Integration Tests"
+    ],
+    "testMetadataDirs": [
+      "metadata-optional/integration-test",
+      "metadata-optional/regression-test"
+    ],
+    "worldManifestPath": "world-manifest.common.json",
+    "regressionSuiteName": "BizApps Common — UI Regression",
+    "uiRegressionEnabled": true
+  },
   "packages": {
     "server": [
       {
