@@ -225,3 +225,26 @@ test('mj-app.json declares certification.worldSeedScript and worldManifestPath',
     assert.equal(appManifest.certification?.worldManifestPath, DEFAULT_WORLD_MANIFEST_FILENAME);
     assert.equal(existsSync(join(REAL_REPO_ROOT, appManifest.certification.worldSeedScript)), true);
 });
+
+test('.gitignore ignores root world-manifest.*.json without ignoring integration test fixtures', () => {
+    const rootCheck = spawnSync('git', ['check-ignore', '-q', DEFAULT_WORLD_MANIFEST_FILENAME], {
+        cwd: REAL_REPO_ROOT,
+        encoding: 'utf8',
+    });
+    assert.equal(
+        rootCheck.status,
+        0,
+        `expected git check-ignore -q ${DEFAULT_WORLD_MANIFEST_FILENAME} to exit 0, got ${rootCheck.status}\nstderr:\n${rootCheck.stderr}`,
+    );
+
+    const fixturePath = 'packages/IntegrationTests/src/__tests__/__fixtures__/world-manifest.common.json';
+    const fixtureCheck = spawnSync('git', ['check-ignore', '--no-index', '-q', fixturePath], {
+        cwd: REAL_REPO_ROOT,
+        encoding: 'utf8',
+    });
+    assert.equal(
+        fixtureCheck.status,
+        1,
+        `expected git check-ignore --no-index -q ${fixturePath} to exit 1 (not ignored), got ${fixtureCheck.status}\nstderr:\n${fixtureCheck.stderr}`,
+    );
+});

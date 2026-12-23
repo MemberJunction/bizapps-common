@@ -49,3 +49,4 @@ report.json
 *.tsbuildinfo
 
 metadata/sql_logging
+/world-manifest.*.json
