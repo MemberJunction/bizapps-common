@@ -9,6 +9,7 @@ interface AppManifest {
     certification?: {
         suiteNames?: string[];
         testMetadataDirs?: string[];
+        worldSeedScript?: string;
         worldManifestPath?: string;
         regressionSuiteName?: string;
         uiRegressionEnabled?: boolean;
@@ -159,6 +160,14 @@ describe('mj-app.json certification test suites metadata', () => {
             'REG-COMMON-0001',
             'REG-COMMON-0002',
         ]);
+    });
+
+    it('declares an existing worldSeedScript and worldManifestPath', () => {
+        const appManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'mj-app.json'), 'utf8')) as AppManifest;
+        const cert = appManifest.certification;
+        expect(cert?.worldSeedScript).toBe('test-harnesses/seed-common-world.mjs');
+        expect(cert?.worldManifestPath).toBe('world-manifest.common.json');
+        expect(existsSync(join(REPO_ROOT, cert!.worldSeedScript!))).toBe(true);
     });
 
     it('keeps IT-COMMON-0003 free of unconsumed declarative securityChecks claims', () => {

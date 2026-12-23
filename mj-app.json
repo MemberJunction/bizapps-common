@@ -33,6 +33,7 @@
       "metadata-optional/integration-test",
       "metadata-optional/regression-test"
     ],
+    "worldSeedScript": "test-harnesses/seed-common-world.mjs",
     "worldManifestPath": "world-manifest.common.json",
     "regressionSuiteName": "BizApps Common — UI Regression",
     "uiRegressionEnabled": true
