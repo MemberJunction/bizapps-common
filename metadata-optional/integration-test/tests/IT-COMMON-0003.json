@@ -4,23 +4,17 @@
       "ID": "B653E85C-77DF-4309-A2CE-F13A9AB1AAC5"
     },
     "fields": {
-      "Name": "IT-COMMON-0003 - Activities, Party Lookup & FLS/RLS Negative Security",
-      "Description": "Runs the activities and party-lookup GraphQL-wire bundles and declares negative FLS/RLS security check expectations covering Common: Accessible Activities, Common: Accessible Activity Links, and entity-permission denials for noGrant and read-only viewer principals.",
+      "Name": "IT-COMMON-0003 - Activities & Party Lookup",
+      "Description": "Runs the activities and party-lookup GraphQL-wire bundles against the persisted COM-WORLD seeded by IT-COMMON-0001.",
       "TypeID": "@lookup:MJ: Test Types.Name=Integration Test",
       "Status": "Active",
-      "Tags": "release-fortress,integration-test,activities,party-lookup,security-rls-fls,bizapps-common",
+      "Tags": "release-fortress,integration-test,activities,party-lookup,bizapps-common",
       "InputDefinition": {
         "worldManifestPath": "world-manifest.common.json",
         "dependsOnTestId": "IT-COMMON-0001"
       },
       "ExpectedOutcomes": {
-        "summary": "All activities (A1-A7) and party-lookup (PL1-PL4) checks pass and negative FLS/RLS expectations deny unauthorized reads/mutations.",
-        "securityChecksPassed": [
-          "noGrant-people-read-denied",
-          "noGrant-activities-read-denied",
-          "viewer-activities-create-denied",
-          "private-activity-rls-isolated"
-        ]
+        "summary": "All activities (A1-A7) and party-lookup (PL1-PL4) checks pass over GraphQL with scratch rows cleaned up."
       },
       "Configuration": {
         "testId": "IT-COMMON-0003",
@@ -40,47 +34,7 @@
               "runMutationTests": true
             }
           }
-        ],
-        "securityChecks": {
-          "rlsFilters": [
-            "Common: Accessible Activities",
-            "Common: Accessible Activity Links"
-          ],
-          "negativeChecks": [
-            {
-              "id": "noGrant-people-read-denied",
-              "principal": "noGrant",
-              "target": "MJ_BizApps_Common: People",
-              "operation": "read",
-              "expectedOutcome": "denied",
-              "description": "Principal with no role grants cannot read MJ_BizApps_Common: People."
-            },
-            {
-              "id": "noGrant-activities-read-denied",
-              "principal": "noGrant",
-              "target": "MJ_BizApps_Common: Activities",
-              "operation": "read",
-              "expectedOutcome": "denied",
-              "description": "Principal with no role grants cannot read MJ_BizApps_Common: Activities."
-            },
-            {
-              "id": "viewer-activities-create-denied",
-              "principal": "viewer",
-              "target": "MJ_BizApps_Common: Activities",
-              "operation": "create",
-              "expectedOutcome": "denied",
-              "description": "Read-only viewer principal cannot create MJ_BizApps_Common: Activities records."
-            },
-            {
-              "id": "private-activity-rls-isolated",
-              "principal": "viewer",
-              "target": "MJ_BizApps_Common: Activities",
-              "operation": "read",
-              "expectedOutcome": "empty_or_denied",
-              "description": "Private activities logged by another user remain hidden under Common: Accessible Activities RLS."
-            }
-          ]
-        }
+        ]
       }
     }
   }

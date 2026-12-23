@@ -45,6 +45,7 @@ export const SCAN_DIRS = [
   'metadata-optional/regression-test',
   'metadata/tests',
 ];
+export const SKIPPED_DIRS = new Set(['node_modules', '.git', 'test-suites']);
 
 export const TEST_ID_RE = /^(?:IT|REG|EVAL)-[A-Z0-9]+-\d{4,}$/;
 export const LEGACY_TEST_ID_RE = /^(?:T|IT)\d+$/;
@@ -233,7 +234,7 @@ function walkJsonFiles(dirPath) {
   entries.sort((a, b) => a.name.localeCompare(b.name));
 
   for (const entry of entries) {
-    if (entry.name === 'node_modules' || entry.name === '.git') continue;
+    if (SKIPPED_DIRS.has(entry.name)) continue;
     const fullPath = join(dirPath, entry.name);
     if (entry.isDirectory()) {
       results.push(...walkJsonFiles(fullPath));
@@ -315,7 +316,13 @@ function readBaseRefRecords(rootDir, baseRef, scanDirs = SCAN_DIRS) {
     );
     listedFiles = out
       .split('\0')
-      .filter((line) => line.length > 0 && line.endsWith('.json') && basename(line) !== '.mj-sync.json')
+      .filter(
+        (line) =>
+          line.length > 0 &&
+          line.endsWith('.json') &&
+          basename(line) !== '.mj-sync.json' &&
+          !toPosix(line).split('/').includes('test-suites'),
+      )
       .sort();
   } catch (err) {
     const detail = err.stderr?.toString().trim() || err.message;

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -19,9 +20,11 @@ import {
     IsStrictRFC4122UUID,
     LoadUpstreamManifest,
     NIL_UUID,
+    ResolveGitSha,
     SerializeWorldManifest,
     ValidateCommonWorldManifest,
     WriteCommonWorldManifest,
+    ZERO_GIT_SHA,
     type CommonWorldManifest,
 } from '../world/export-world-manifest.js';
 
@@ -162,6 +165,7 @@ describe('world-manifest.common.json emitter', () => {
         for (const badSha of [
             '',
             'HEAD',
+            ZERO_GIT_SHA,
             '7ffe30e',
             '7ffe30e00000000000000000000000000000000',
             '7ffe30e0000000000000000000000000000000000',
@@ -218,6 +222,37 @@ describe('world-manifest.common.json emitter', () => {
         expect(slugResult.Errors.some((e) => e.includes('Layers[0].GitSha'))).toBe(true);
         expect(slugResult.Errors.some((e) => e.includes('Identities.viewer.AppSlug'))).toBe(true);
         expect(slugResult.Errors.some((e) => e.includes('Records.mj-bizapps-common.organizations.riv.AppSlug'))).toBe(true);
+    });
+
+    it('resolves real HEAD SHA when GIT_SHA is unset and fails closed otherwise', () => {
+        const repoRoot = dirname(APP_MANIFEST_PATH);
+        const expectedHead = execFileSync('git', ['rev-parse', '--verify', 'HEAD'], {
+            cwd: repoRoot,
+            encoding: 'utf8',
+        }).trim();
+        expect(IsStrictGitSha(expectedHead)).toBe(true);
+
+        const prevGitSha = process.env.GIT_SHA;
+        const nonGitDir = mkdtempSync(join(tmpdir(), 'common-world-nogit-'));
+        try {
+            delete process.env.GIT_SHA;
+            expect(ResolveGitSha()).toBe(expectedHead);
+            expect(() => ResolveGitSha({ RepoRoot: nonGitDir })).toThrow(/Could not resolve GitSha/);
+            expect(() => ResolveGitSha({ ExplicitSha: ZERO_GIT_SHA })).toThrow(/non-zero 40-character/);
+
+            process.env.GIT_SHA = ZERO_GIT_SHA;
+            expect(() => ResolveGitSha()).toThrow(/non-zero 40-character/);
+
+            process.env.GIT_SHA = 'not-a-sha';
+            expect(() => ResolveGitSha()).toThrow(/non-zero 40-character/);
+        } finally {
+            if (prevGitSha === undefined) {
+                delete process.env.GIT_SHA;
+            } else {
+                process.env.GIT_SHA = prevGitSha;
+            }
+            rmSync(nonGitDir, { recursive: true, force: true });
+        }
     });
 
     it('merges an upstream world-manifest.core-mj.json and round-trips through disk', () => {

@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { RunViewParams, RunViewResult, UserInfo } from '@memberjunction/core';
 import { NormalizeUUID, UUIDsEqual } from '@memberjunction/global';
@@ -12,7 +14,7 @@ import {
     CANONICAL_PEOPLE,
     CANONICAL_RELATIONSHIPS,
 } from '../world/canonical-ids.js';
-import type { CommonWorldManifest } from '../world/export-world-manifest.js';
+import { ZERO_GIT_SHA, type CommonWorldManifest } from '../world/export-world-manifest.js';
 import {
     EXPECTED_CANONICAL_RECORD_COUNT,
     LoadWorld,
@@ -525,6 +527,56 @@ describe('LoadWorld & CW3 VerifyAndEmitCommonWorldManifest', () => {
             ).rejects.toThrow(/missing from the database/i);
             expect(existsSync(missingOut)).toBe(false);
         } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('CW3 resolves repo HEAD when neither config.gitSha nor GIT_SHA is set and rejects all-zero SHA', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'common-world-gitsha-'));
+        const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
+        const expectedHead = execFileSync('git', ['rev-parse', '--verify', 'HEAD'], {
+            cwd: repoRoot,
+            encoding: 'utf8',
+        }).trim();
+        const prevGitSha = process.env.GIT_SHA;
+
+        try {
+            delete process.env.GIT_SHA;
+            const db = new FakeWorldDatabase();
+            await LoadWorld(db.createContext());
+
+            const outPath = join(dir, 'world-manifest.common.json');
+            const manifest = await VerifyAndEmitCommonWorldManifest(
+                db.createContext({
+                    worldManifestOutput: outPath,
+                    worldManifestVersion: '7.1.0',
+                    generatedAt: FIXED_TIMESTAMP,
+                }),
+            );
+            expect(manifest.Layer.GitSha).toBe(expectedHead);
+            expect(manifest.Layer.GitSha).not.toBe(ZERO_GIT_SHA);
+
+            const written = JSON.parse(readFileSync(outPath, 'utf8')) as CommonWorldManifest;
+            expect(written.Layer.GitSha).toBe(expectedHead);
+
+            const zeroShaOut = join(dir, 'zero-sha.json');
+            await expect(
+                VerifyAndEmitCommonWorldManifest(
+                    db.createContext({
+                        worldManifestOutput: zeroShaOut,
+                        worldManifestVersion: '7.1.0',
+                        gitSha: ZERO_GIT_SHA,
+                        generatedAt: FIXED_TIMESTAMP,
+                    }),
+                ),
+            ).rejects.toThrow(/non-zero 40-character/);
+            expect(existsSync(zeroShaOut)).toBe(false);
+        } finally {
+            if (prevGitSha === undefined) {
+                delete process.env.GIT_SHA;
+            } else {
+                process.env.GIT_SHA = prevGitSha;
+            }
             rmSync(dir, { recursive: true, force: true });
         }
     });

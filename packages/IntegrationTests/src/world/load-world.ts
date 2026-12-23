@@ -31,6 +31,7 @@ import {
 import {
     BuildCommonWorldManifest,
     LoadUpstreamManifest,
+    ResolveGitSha,
     WriteCommonWorldManifest,
     type CommonWorldManifest,
 } from './export-world-manifest.js';
@@ -123,10 +124,9 @@ export async function VerifyAndEmitCommonWorldManifest(
         readConfigString(ctx.Config, 'worldManifestVersion') ??
         readEnvString('APP_VERSION') ??
         '7.1.0';
-    const gitSha =
-        readConfigString(ctx.Config, 'gitSha') ??
-        readEnvString('GIT_SHA') ??
-        '0000000000000000000000000000000000000000';
+    const gitSha = ResolveGitSha({
+        ExplicitSha: readConfigString(ctx.Config, 'gitSha'),
+    });
     const hasNewCommits =
         readConfigBoolean(ctx.Config, 'hasNewCommitsSincePriorEdge') ??
         process.env.HAS_NEW_COMMITS_SINCE_PRIOR_EDGE !== 'false';

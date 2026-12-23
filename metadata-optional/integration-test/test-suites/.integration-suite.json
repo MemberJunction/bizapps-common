@@ -1,0 +1,49 @@
+[
+  {
+    "primaryKey": {
+      "ID": "7A524621-B0BA-4CCE-B183-1208CBE87233"
+    },
+    "fields": {
+      "Name": "BizApps Common — Integration Tests",
+      "Description": "Release Fortress Layer 1 integration test suite for BizApps Common. Runs IT-COMMON-0001 first (COM-WORLD seed with noTeardown enabled and world-manifest.common.json emission), followed by IT-COMMON-0002 and IT-COMMON-0003.",
+      "Status": "Active"
+    },
+    "relatedEntities": {
+      "MJ: Test Suite Tests": [
+        {
+          "primaryKey": {
+            "ID": "9C599E2E-FC5C-4D87-9604-86F85EAFFEAE"
+          },
+          "fields": {
+            "SuiteID": "@parent:ID",
+            "TestID": "9F774F84-3F6B-405B-8CDC-BFEE9A0B94DE",
+            "Sequence": 1,
+            "Status": "Active"
+          }
+        },
+        {
+          "primaryKey": {
+            "ID": "B019D045-41DA-4A96-8899-3131D3B6729C"
+          },
+          "fields": {
+            "SuiteID": "@parent:ID",
+            "TestID": "A98A61E2-83CF-480D-BD6A-2AED016C297C",
+            "Sequence": 2,
+            "Status": "Active"
+          }
+        },
+        {
+          "primaryKey": {
+            "ID": "F15E7BA8-7901-408E-B989-CCB7FAF7E132"
+          },
+          "fields": {
+            "SuiteID": "@parent:ID",
+            "TestID": "B653E85C-77DF-4309-A2CE-F13A9AB1AAC5",
+            "Sequence": 3,
+            "Status": "Active"
+          }
+        }
+      ]
+    }
+  }
+]
