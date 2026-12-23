@@ -1,0 +1,39 @@
+[
+  {
+    "primaryKey": {
+      "ID": "9F774F84-3F6B-405B-8CDC-BFEE9A0B94DE"
+    },
+    "fields": {
+      "Name": "IT-COMMON-0001 - Seed COM-WORLD Canonical Party Directory",
+      "Description": "Seeds the deterministic COM-WORLD party directory (7 organizations, 40 people, 3 addresses, 3 address links, 40 contact methods, 6 relationships) with hardcoded RFC-4122 UUIDs and noTeardown enabled, emitting world-manifest.common.json for downstream Layer 1 regression tests and Layer 2/3 consumer Open Apps.",
+      "TypeID": "@lookup:MJ: Test Types.Name=Integration Test",
+      "Status": "Active",
+      "Tags": "release-fortress,integration-test,world-seed,bizapps-common",
+      "InputDefinition": {
+        "worldManifestInput": "world-manifest.core-mj.json",
+        "seedMode": "additive-no-teardown"
+      },
+      "ExpectedOutcomes": {
+        "summary": "All 99 canonical COM-WORLD records exist with deterministic RFC-4122 UUIDs and world-manifest.common.json validates cleanly.",
+        "worldManifestWritten": "world-manifest.common.json",
+        "canonicalRecordCount": 99
+      },
+      "Configuration": {
+        "testId": "IT-COMMON-0001",
+        "tier": "deterministic",
+        "transport": "graphql",
+        "noTeardown": true,
+        "worldManifestInput": "world-manifest.core-mj.json",
+        "worldManifestOutput": "world-manifest.common.json",
+        "checks": [
+          {
+            "type": "common-world",
+            "config": {
+              "runMutationTests": true
+            }
+          }
+        ]
+      }
+    }
+  }
+]

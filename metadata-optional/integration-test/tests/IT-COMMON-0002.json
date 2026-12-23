@@ -1,0 +1,53 @@
+[
+  {
+    "primaryKey": {
+      "ID": "A98A61E2-83CF-480D-BD6A-2AED016C297C"
+    },
+    "fields": {
+      "Name": "IT-COMMON-0002 - People, Organizations, Contacts, Addresses & Relationships",
+      "Description": "Runs the core BizApps Common GraphQL-wire bundles (people, organizations, contacts-addresses, relationships) against the persisted COM-WORLD seeded by IT-COMMON-0001.",
+      "TypeID": "@lookup:MJ: Test Types.Name=Integration Test",
+      "Status": "Active",
+      "Tags": "release-fortress,integration-test,party-directory,bizapps-common",
+      "InputDefinition": {
+        "worldManifestPath": "world-manifest.common.json",
+        "dependsOnTestId": "IT-COMMON-0001"
+      },
+      "ExpectedOutcomes": {
+        "summary": "All people (P1-P5), organizations (O1-O3), contacts-addresses (CA1-CA3), and relationships (R1-R4) checks pass over GraphQL with scratch rows cleaned up."
+      },
+      "Configuration": {
+        "testId": "IT-COMMON-0002",
+        "tier": "deterministic",
+        "transport": "graphql",
+        "worldManifestInput": "world-manifest.common.json",
+        "checks": [
+          {
+            "type": "people",
+            "config": {
+              "runMutationTests": true
+            }
+          },
+          {
+            "type": "organizations",
+            "config": {
+              "runMutationTests": true
+            }
+          },
+          {
+            "type": "contacts-addresses",
+            "config": {
+              "runMutationTests": true
+            }
+          },
+          {
+            "type": "relationships",
+            "config": {
+              "runMutationTests": true
+            }
+          }
+        ]
+      }
+    }
+  }
+]
