@@ -30,6 +30,7 @@ const H = vi.hoisted(() => ({
     loadFactory: vi.fn(),
     loadPolicy: vi.fn(() => false),
     loadCipher: vi.fn(),
+    loadConsentBridge: vi.fn(),
     loadSandbox: vi.fn(() => null),
 }));
 
@@ -60,6 +61,12 @@ vi.mock('../custom/activity-content-cipher.js', () => ({
     MJActivityContentCipher: class {},
     LoadActivityContentCipher: H.loadCipher,
 }));
+vi.mock('../custom/consent-bridge.js', () => ({
+    BIZAPPS_COMMON_BRIDGE_KEY: 'bizapps-common',
+    BizAppsCommonConsentBridge: class {},
+    LoadBizAppsCommonConsentBridge: H.loadConsentBridge,
+    MapCoreConsentSource: vi.fn(),
+}));
 vi.mock('../custom/activity-sync-sandbox.js', () => ({
     ENV_SANDBOX_DIR: 'ACTIVITY_SYNC_SANDBOX_DIR',
     SANDBOX_REF_PREFIX: 'sandbox:',
@@ -78,6 +85,7 @@ describe('MJAPI startup wires the seams this package adds', () => {
         H.loadPolicy.mockClear();
         H.loadEngine.mockClear();
         H.loadCipher.mockClear();
+        H.loadConsentBridge.mockClear();
         H.loadSandbox.mockClear();
     });
 
@@ -111,6 +119,14 @@ describe('MJAPI startup wires the seams this package adds', () => {
             H.loadCipher,
             'without this a connection that asks for audit retention refuses, blaming the policy',
         ).toHaveBeenCalled();
+    });
+
+    it('registers the communication consent bridge', () => {
+        LoadBizAppsCommonServer();
+        expect(
+            H.loadConsentBridge,
+            'without this MJ Core communication compliance checks never see Common consent records',
+        ).toHaveBeenCalledTimes(1);
     });
 
     it('still loads the engine and the actions it was already responsible for', () => {

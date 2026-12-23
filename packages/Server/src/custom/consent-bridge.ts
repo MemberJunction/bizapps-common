@@ -1,0 +1,843 @@
+/**
+ * Communication consent bridge connecting BizApps Common's `ContactPreferenceEngine`
+ * (`ContactMethodConsent` / `ContactMethodConsentHistory`) to MemberJunction's pluggable
+ * `BaseCommunicationConsentBridge` seam (`@memberjunction/communication-types`).
+ *
+ * ## Multi-Method Roll-Up Policy (Intentional Divergence from `ContactPreferenceEngine.DecideContact`)
+ *
+ * `ContactPreferenceEngine.CanContact` / `DecideContact` asks whether *any* usable address exists
+ * for a subject ("an opt-in anywhere wins"). By contrast, MJ Core calls
+ * `EvaluateExternalConsent` **before** endpoint selection, without supplying the destination
+ * address. Because this bridge does not know which address Core will mail, it fails closed across
+ * a principal's contact methods on the channel:
+ *
+ * - **Any** contact method on the channel resolves to `'Opted Out'` -> returns `'Opted Out'`
+ *   with `ConsentAt = max(ConsentStatusAt)` across opted-out methods.
+ * - Else **every** contact method on the channel (at least one) resolves to `'Opted In'` ->
+ *   returns `'Opted In'` with `ConsentAt = min(ConsentStatusAt)` (strictly conservative for both
+ *   recency comparison and `ConsentExpiry`).
+ * - Else (zero methods, mix of `'Opted In'` and `'Not Specified'`, or all `'Not Specified'`) ->
+ *   returns `{ State: 'Unknown' }`.
+ *
+ * ## Execution User & RLS Limit Note
+ *
+ * - **`EvaluateExternalConsent` (read path)** executes all reads as the caller's `contextUser`
+ *   using `ctx.Provider` when supplied. On a host that adds custom Row-Level Security (RLS) to
+ *   `MJ_BizApps_Common: Contact Methods`, a caller who cannot read a principal's contact methods
+ *   receives `{ State: 'Unknown' }` from this bridge.
+ * - **`OnConsentChanged` (write path)** executes Common consent writes as
+ *   `WellKnownUserSource.Instance.GetSystemUser()` because `UI` holds read-only permissions on
+ *   `Contact Method Consents` and `Contact Method Consent Histories`, and records the acting
+ *   `contextUser.ID` inside `ConsentDetails` JSON for auditability.
+ *
+ * @module @mj-biz-apps/common-server
+ */
+import {
+    LogError,
+    LogStatus,
+    Metadata,
+    RunView,
+    WellKnownUserSource,
+    type IMetadataProvider,
+    type IRunViewProvider,
+    type UserInfo,
+} from '@memberjunction/core';
+import {
+    BaseCommunicationConsentBridge,
+    type ConsentChangeEvent,
+    type ExternalConsentDecision,
+    type ExternalConsentEvalContext,
+    type MessageClass,
+} from '@memberjunction/communication-types';
+import { EscapeSQLString, IsValidUUID, RegisterClass, UUIDsEqual } from '@memberjunction/global';
+import {
+    ContactPreferenceEngine,
+    type ConsentPurposeRow,
+    type ContactConsentSource,
+    type ContactTypeChannelRow,
+} from '@mj-biz-apps/common-entities';
+
+/** Stable unique bridge key registered with MJ's ClassFactory and used for OriginBridgeKey loop prevention. */
+export const BIZAPPS_COMMON_BRIDGE_KEY = 'bizapps-common';
+
+const PEOPLE_ENTITY = 'MJ_BizApps_Common: People';
+const ORGANIZATIONS_ENTITY = 'MJ_BizApps_Common: Organizations';
+const COMPANIES_ENTITY = 'MJ: Companies';
+const CONTACT_TYPES_ENTITY = 'MJ_BizApps_Common: Contact Types';
+const CONSENT_PURPOSES_ENTITY = 'MJ_BizApps_Common: Consent Purposes';
+const CONTACT_METHODS_ENTITY = 'MJ_BizApps_Common: Contact Methods';
+const CONSENTS_ENTITY = 'MJ_BizApps_Common: Contact Method Consents';
+const CONSENT_HISTORIES_ENTITY = 'MJ_BizApps_Common: Contact Method Consent Histories';
+const SENDERS_ENTITY = 'MJ: Communication Senders';
+const SENDER_TYPES_ENTITY = 'MJ: Communication Sender Types';
+const PREFERENCES_ENTITY = 'MJ: Communication Preferences';
+const COMMUNICATION_LOGS_ENTITY = 'MJ: Communication Logs';
+const BRIDGE_SOURCE_LABEL = 'BizApps Common';
+
+interface ContactMethodRow {
+    ID: string;
+    Value: string;
+    ContactTypeID: string;
+}
+
+interface ConsentDetailRow {
+    ID: string;
+    ContactMethodID: string;
+    ConsentPurposeID: string | null;
+    RequestingOrganizationID: string | null;
+    ConsentStatus: 'Not Specified' | 'Opted In' | 'Opted Out';
+}
+
+interface ConsentHistoryTimestampRow {
+    ContactMethodConsentID: string;
+    ConsentStatusAt: Date | string;
+}
+
+interface SenderRow {
+    ID: string;
+    CommunicationSenderTypeID: string;
+    RecordID: string | null;
+}
+
+interface SenderTypeRow {
+    ID: string;
+    EntityID: string | null;
+}
+
+interface MirroredOrgRow {
+    ID: string;
+}
+
+interface PreferenceRow {
+    ID: string;
+    MessageClass: MessageClass;
+}
+
+interface CommunicationLogRow {
+    ID: string;
+    RecipientAddress: string | null;
+}
+
+interface ReferenceCacheEntry {
+    contactTypes: ContactTypeChannelRow[];
+    purposes: ConsentPurposeRow[];
+    senderOrgMap: Map<string, string | null>;
+}
+
+/**
+ * Maps an MJ Core `ConsentChangeEvent.Source` to BizApps Common's
+ * `CK_ContactMethodConsentHistory_ConsentSource` vocabulary.
+ */
+export function MapCoreConsentSource(
+    source: ConsentChangeEvent['Source'],
+    state: 'Opted In' | 'Opted Out',
+): ContactConsentSource {
+    switch (source) {
+        case 'One-Click Header':
+        case 'Provider Webhook':
+            return state === 'Opted Out' ? 'Unsubscribe Link' : 'Other';
+        case 'Preference Center':
+        case 'Signup Form':
+            return 'Web Form';
+        case 'Import':
+            return 'Import';
+        case 'Admin':
+            return 'Staff';
+        default:
+            return 'Other';
+    }
+}
+
+function toValidDate(value: Date | string | null | undefined): Date | undefined {
+    if (!value) return undefined;
+    const d = value instanceof Date ? value : new Date(value);
+    return Number.isNaN(d.getTime()) ? undefined : d;
+}
+
+@RegisterClass(BaseCommunicationConsentBridge, BIZAPPS_COMMON_BRIDGE_KEY)
+export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
+    private readonly _cacheByProvider = new WeakMap<IMetadataProvider, ReferenceCacheEntry>();
+
+    public get BridgeKey(): string {
+        return BIZAPPS_COMMON_BRIDGE_KEY;
+    }
+
+    /**
+     * Clears per-provider cached lookup tables (ContactTypes, ConsentPurposes, Sender -> Organization map).
+     * Intended for tests or when reference data changes inside a long-lived process.
+     */
+    public ClearCache(provider?: IMetadataProvider): void {
+        if (provider) {
+            this._cacheByProvider.delete(provider);
+        }
+    }
+
+    public AppliesToEntity(entityID: string, entityName?: string): boolean {
+        const resolvedName = this.resolveEntityName(entityID, entityName, Metadata.Provider);
+        return resolvedName === PEOPLE_ENTITY || resolvedName === ORGANIZATIONS_ENTITY;
+    }
+
+    public async EvaluateExternalConsent(
+        ctx: ExternalConsentEvalContext,
+        contextUser: UserInfo,
+    ): Promise<ExternalConsentDecision> {
+        const provider = ctx.Provider ?? Metadata.Provider;
+        if (!provider) {
+            return { State: 'Unknown' };
+        }
+
+        const entityName = this.resolveEntityName(ctx.Principal.EntityID, ctx.EntityName, provider);
+        if (entityName !== PEOPLE_ENTITY && entityName !== ORGANIZATIONS_ENTITY) {
+            return { State: 'Unknown' };
+        }
+
+        if (!ctx.ChannelID || !IsValidUUID(ctx.ChannelID) || !ctx.Principal.RecordID || !IsValidUUID(ctx.Principal.RecordID)) {
+            return { State: 'Unknown' };
+        }
+
+        const rv = new RunView(provider as unknown as IRunViewProvider);
+        const refData = await this.getReferenceData(provider, rv, contextUser);
+
+        // 1. Channel mapping: active ContactType rows whose CommunicationBaseMessageTypeID matches ctx.ChannelID.
+        const matchingTypeIDs = refData.contactTypes
+            .filter((t) => t.IsActive && UUIDsEqual(t.CommunicationBaseMessageTypeID, ctx.ChannelID!))
+            .map((t) => t.ID);
+        if (matchingTypeIDs.length === 0) {
+            return { State: 'Unknown' };
+        }
+
+        // 2. Purpose mapping per MessageClass.
+        const purposeResolution = this.resolvePurposeForMessageClass(ctx.MessageClass, refData.purposes, Boolean(ctx.PreferenceID), ctx.Now);
+        if (purposeResolution.shortCircuit) {
+            return purposeResolution.shortCircuit;
+        }
+        const purposeID = purposeResolution.purposeID;
+
+        // 3. Sender -> RequestingOrganizationID resolution.
+        const requestingOrgID = ctx.SenderID
+            ? await this.resolveSenderOrganizationID(ctx.SenderID, provider, rv, refData, contextUser)
+            : null;
+
+        // 4. Load the principal's contact methods on the channel (as contextUser — honors host RLS).
+        const subjectCol = entityName === PEOPLE_ENTITY ? 'PersonID' : 'OrganizationID';
+        const typeList = matchingTypeIDs.map((id) => `'${EscapeSQLString(id)}'`).join(',');
+        const methodsRes = await rv.RunView<ContactMethodRow>(
+            {
+                EntityName: CONTACT_METHODS_ENTITY,
+                ExtraFilter: `${subjectCol} = '${EscapeSQLString(ctx.Principal.RecordID)}' AND ContactTypeID IN (${typeList})`,
+                Fields: ['ID', 'Value', 'ContactTypeID'],
+                ResultType: 'simple',
+                CacheLocal: false,
+            },
+            contextUser,
+        );
+        if (!methodsRes.Success) {
+            throw new Error(`BizAppsCommonConsentBridge: failed reading contact methods: ${methodsRes.ErrorMessage}`);
+        }
+        const methods = methodsRes.Results ?? [];
+        if (methods.length === 0) {
+            return { State: 'Unknown' };
+        }
+
+        // 5. Load matching consent rows for those contact methods.
+        const methodIdList = methods.map((m) => `'${EscapeSQLString(m.ID)}'`).join(',');
+        const purposeFilter = purposeID
+            ? `(ConsentPurposeID = '${EscapeSQLString(purposeID)}' OR ConsentPurposeID IS NULL)`
+            : 'ConsentPurposeID IS NULL';
+        const consentsRes = await rv.RunView<ConsentDetailRow>(
+            {
+                EntityName: CONSENTS_ENTITY,
+                ExtraFilter: `${purposeFilter} AND ContactMethodID IN (${methodIdList})`,
+                Fields: ['ID', 'ContactMethodID', 'ConsentPurposeID', 'RequestingOrganizationID', 'ConsentStatus'],
+                ResultType: 'simple',
+                CacheLocal: false,
+            },
+            contextUser,
+        );
+        if (!consentsRes.Success) {
+            throw new Error(`BizAppsCommonConsentBridge: failed reading contact method consents: ${consentsRes.ErrorMessage}`);
+        }
+        const consentRows = consentsRes.Results ?? [];
+        if (consentRows.length === 0) {
+            return { State: 'Unknown' };
+        }
+
+        // 6. Resolve each method's governing consent row(s).
+        //    - Mapped sender (requestingOrgID !== null): standard 4-rung scope ladder via ResolveConsentForScope.
+        //    - Unmapped / null sender (requestingOrgID === null): fail closed across organizations — ANY
+        //      'Opted Out' row on the method for (purposeID or NULL) at ANY RequestingOrganizationID blocks;
+        //      otherwise fall back to general (RequestingOrganizationID IS NULL) scope resolution for Opted In.
+        const optedOutConsents: ConsentDetailRow[] = [];
+        const optedInConsents: ConsentDetailRow[] = [];
+        let hasUnspecifiedMethod = false;
+
+        for (const method of methods) {
+            const mine = consentRows.filter((c) => UUIDsEqual(c.ContactMethodID, method.ID));
+            if (requestingOrgID === null) {
+                const anyOptOut = mine.filter((c) => c.ConsentStatus === 'Opted Out');
+                if (anyOptOut.length > 0) {
+                    optedOutConsents.push(...anyOptOut);
+                    continue;
+                }
+                const resolved = ContactPreferenceEngine.ResolveConsentForScope(mine, {
+                    PurposeID: purposeID,
+                    RequestingOrganizationID: null,
+                });
+                if (resolved?.ConsentStatus === 'Opted In') {
+                    optedInConsents.push(resolved);
+                } else {
+                    hasUnspecifiedMethod = true;
+                }
+            } else {
+                const resolved = ContactPreferenceEngine.ResolveConsentForScope(mine, {
+                    PurposeID: purposeID,
+                    RequestingOrganizationID: requestingOrgID,
+                });
+                if (resolved?.ConsentStatus === 'Opted Out') {
+                    optedOutConsents.push(resolved);
+                } else if (resolved?.ConsentStatus === 'Opted In') {
+                    optedInConsents.push(resolved);
+                } else {
+                    hasUnspecifiedMethod = true;
+                }
+            }
+        }
+
+        // 7. Fail-closed roll-up (Option R1): any Opted Out blocks; Opted In only if ALL methods are Opted In.
+        if (optedOutConsents.length > 0) {
+            const latestByConsent = await this.loadLatestHistoryTimestamps(
+                optedOutConsents.map((c) => c.ID),
+                rv,
+                contextUser,
+            );
+            let maxAt: Date | undefined;
+            for (const c of optedOutConsents) {
+                const ts = latestByConsent.get(c.ID.toLowerCase());
+                if (ts && (!maxAt || ts.getTime() > maxAt.getTime())) {
+                    maxAt = ts;
+                }
+            }
+            return {
+                State: 'Opted Out',
+                ...(maxAt ? { ConsentAt: maxAt } : {}),
+                Reason: requestingOrgID
+                    ? 'Contact method is opted out in BizApps Common.'
+                    : 'Contact method is opted out in BizApps Common (fail-closed across organizations for unmapped sender).',
+                Source: BRIDGE_SOURCE_LABEL,
+            };
+        }
+
+        if (!hasUnspecifiedMethod && optedInConsents.length === methods.length) {
+            const latestByConsent = await this.loadLatestHistoryTimestamps(
+                optedInConsents.map((c) => c.ID),
+                rv,
+                contextUser,
+            );
+            // Strictly conservative: if ANY opted-in method lacks history, omit ConsentAt so ComplianceGate fails closed.
+            let minAt: Date | undefined;
+            let allHaveHistory = true;
+            for (const c of optedInConsents) {
+                const ts = latestByConsent.get(c.ID.toLowerCase());
+                if (!ts) {
+                    allHaveHistory = false;
+                    break;
+                }
+                if (!minAt || ts.getTime() < minAt.getTime()) {
+                    minAt = ts;
+                }
+            }
+            return {
+                State: 'Opted In',
+                ...(allHaveHistory && minAt ? { ConsentAt: minAt } : {}),
+                Source: BRIDGE_SOURCE_LABEL,
+            };
+        }
+
+        return { State: 'Unknown' };
+    }
+
+    public async OnConsentChanged(event: ConsentChangeEvent, contextUser: UserInfo): Promise<void> {
+        // Core already skips bridges matching OriginBridgeKey, but guard defensively here as well.
+        if (event.OriginBridgeKey === BIZAPPS_COMMON_BRIDGE_KEY) {
+            return;
+        }
+        // Common has no 'Pending' consent state.
+        if (event.State === 'Pending') {
+            return;
+        }
+
+        const provider = Metadata.Provider;
+        if (!provider) {
+            throw new Error('BizAppsCommonConsentBridge.OnConsentChanged: no active Metadata.Provider');
+        }
+
+        const entityName = this.resolveEntityName(event.Principal.EntityID, event.EntityName, provider);
+        if (entityName !== PEOPLE_ENTITY && entityName !== ORGANIZATIONS_ENTITY) {
+            return;
+        }
+        if (!event.Principal.RecordID || !IsValidUUID(event.Principal.RecordID)) {
+            return;
+        }
+
+        const writeUser = await this.resolveSystemWriteUser(provider, contextUser);
+        const rv = new RunView(provider as unknown as IRunViewProvider);
+        const refData = await this.getReferenceData(provider, rv, writeUser);
+
+        // Configure ContactPreferenceEngine with writeUser + active provider so writes run cleanly under System user.
+        const engine = ContactPreferenceEngine.Instance;
+        await engine.Config(false, writeUser, provider);
+
+        // Resolve Purpose from event.PreferenceID -> MessageClass.
+        const purposeName = await this.resolvePurposeNameForEvent(event.PreferenceID ?? null, refData.purposes, rv, writeUser);
+        // Resolve RequestingOrganizationID from event.SenderID (null when unmapped -> general scope, fail-closed Option M1).
+        const requestingOrgID = event.SenderID
+            ? await this.resolveSenderOrganizationID(event.SenderID, provider, rv, refData, writeUser)
+            : null;
+
+        const consentSource = MapCoreConsentSource(event.Source, event.State);
+        const consentDetails = JSON.stringify({
+            CoreSource: event.Source,
+            PreferenceID: event.PreferenceID ?? null,
+            SenderID: event.SenderID ?? null,
+            ChannelID: event.ChannelID ?? null,
+            CommunicationLogID: event.CommunicationLogID ?? null,
+            OriginBridgeKey: event.OriginBridgeKey ?? null,
+            ActingUserID: contextUser?.ID ?? null,
+        });
+
+        const recipientAddress = event.CommunicationLogID
+            ? await this.loadCommunicationLogRecipientAddress(event.CommunicationLogID, rv, writeUser)
+            : null;
+
+        if (event.State === 'Opted Out') {
+            if (recipientAddress) {
+                const out = await engine.OptOutByValue(
+                    recipientAddress,
+                    { Purpose: purposeName, RequestingOrganizationID: requestingOrgID },
+                    consentSource,
+                    event.ConsentAt,
+                    consentDetails,
+                    writeUser,
+                );
+                if (out.Errors.length > 0) {
+                    LogError(`BizAppsCommonConsentBridge: OptOutByValue reported errors: ${out.Errors.join('; ')}`);
+                }
+                if (out.Matched > 0) {
+                    return;
+                }
+                // Matched 0 rows by address: fall through to opt out all principal methods on the channel so opt-out is never dropped.
+            }
+
+            const targetMethods = await this.loadPrincipalMethodsForEvent(
+                entityName,
+                event.Principal.RecordID,
+                event.ChannelID ?? null,
+                refData.contactTypes,
+                rv,
+                writeUser,
+            );
+            for (const method of targetMethods) {
+                const res = await engine.SetConsent(
+                    {
+                        ContactMethodID: method.ID,
+                        Purpose: purposeName,
+                        RequestingOrganizationID: requestingOrgID,
+                        Status: 'Opted Out',
+                        Source: consentSource,
+                        Details: consentDetails,
+                        At: event.ConsentAt,
+                    },
+                    writeUser,
+                );
+                if (!res.Success) {
+                    LogError(`BizAppsCommonConsentBridge: failed opting out contact method ${method.ID}: ${res.ErrorMessage ?? 'unknown error'}`);
+                }
+            }
+            return;
+        }
+
+        // event.State === 'Opted In': strictly address-matched — NEVER spreads across unconfirmed addresses.
+        if (!recipientAddress) {
+            LogStatus(
+                `BizAppsCommonConsentBridge: skipping Opted In sync for ${entityName} ${event.Principal.RecordID} because no CommunicationLog RecipientAddress was resolved.`,
+            );
+            return;
+        }
+
+        const principalMethods = await this.loadPrincipalMethodsForEvent(
+            entityName,
+            event.Principal.RecordID,
+            event.ChannelID ?? null,
+            refData.contactTypes,
+            rv,
+            writeUser,
+        );
+        const normalizedTarget = recipientAddress.trim().toLowerCase();
+        const matchedMethods = principalMethods.filter((m) => (m.Value ?? '').trim().toLowerCase() === normalizedTarget);
+        if (matchedMethods.length === 0) {
+            LogStatus(
+                `BizAppsCommonConsentBridge: skipping Opted In sync for ${entityName} ${event.Principal.RecordID} — no contact method matched the resolved recipient address.`,
+            );
+            return;
+        }
+
+        for (const method of matchedMethods) {
+            const res = await engine.SetConsent(
+                {
+                    ContactMethodID: method.ID,
+                    Purpose: purposeName,
+                    RequestingOrganizationID: requestingOrgID,
+                    Status: 'Opted In',
+                    Source: consentSource,
+                    Details: consentDetails,
+                    At: event.ConsentAt,
+                },
+                writeUser,
+            );
+            if (!res.Success) {
+                LogError(`BizAppsCommonConsentBridge: failed opting in contact method ${method.ID}: ${res.ErrorMessage ?? 'unknown error'}`);
+            }
+        }
+    }
+
+    private async resolveSystemWriteUser(provider: IMetadataProvider, fallbackUser: UserInfo): Promise<UserInfo> {
+        try {
+            const sysUser = await WellKnownUserSource.Instance.GetSystemUser(provider);
+            if (sysUser) {
+                return sysUser;
+            }
+        } catch (err) {
+            LogError(`BizAppsCommonConsentBridge: WellKnownUserSource.GetSystemUser() failed, falling back to contextUser: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        return fallbackUser;
+    }
+
+    private resolveEntityName(entityID: string, entityName: string | undefined, provider: IMetadataProvider | null | undefined): string | null {
+        if (entityName && entityName.trim().length > 0) {
+            return entityName.trim();
+        }
+        if (!entityID || !provider?.Entities) {
+            return null;
+        }
+        const found = provider.Entities.find((e) => UUIDsEqual(e.ID, entityID));
+        return found?.Name ?? null;
+    }
+
+    private resolvePurposeForMessageClass(
+        messageClass: MessageClass,
+        purposes: ReadonlyArray<ConsentPurposeRow>,
+        hasPreference: boolean,
+        now: Date,
+    ): { purposeID: string | null; shortCircuit?: ExternalConsentDecision } {
+        const findByName = (name: string): string | null => {
+            const lower = name.toLowerCase();
+            return purposes.find((p) => p.Name.trim().toLowerCase() === lower)?.ID ?? null;
+        };
+
+        if (messageClass === 'Marketing') {
+            const id = findByName('Marketing');
+            if (!id) {
+                return {
+                    purposeID: null,
+                    shortCircuit: {
+                        State: 'Opted Out',
+                        ConsentAt: now,
+                        Reason: "Common consent purpose 'Marketing' is not configured.",
+                        Source: BRIDGE_SOURCE_LABEL,
+                    },
+                };
+            }
+            return { purposeID: id };
+        }
+
+        if (messageClass === 'Transactional') {
+            const id = findByName('Transactional');
+            if (!id) {
+                if (hasPreference) {
+                    return {
+                        purposeID: null,
+                        shortCircuit: {
+                            State: 'Opted Out',
+                            ConsentAt: now,
+                            Reason: "Common consent purpose 'Transactional' is not configured.",
+                            Source: BRIDGE_SOURCE_LABEL,
+                        },
+                    };
+                }
+                return { purposeID: null, shortCircuit: { State: 'Unknown' } };
+            }
+            return { purposeID: id };
+        }
+
+        // 'Operational': falls back to general row (ConsentPurposeID IS NULL) when not seeded.
+        return { purposeID: findByName('Operational') };
+    }
+
+    private async resolvePurposeNameForEvent(
+        preferenceID: string | null,
+        purposes: ReadonlyArray<ConsentPurposeRow>,
+        rv: RunView,
+        user: UserInfo,
+    ): Promise<string | null> {
+        if (!preferenceID || !IsValidUUID(preferenceID)) {
+            return null;
+        }
+        const prefRes = await rv.RunView<PreferenceRow>(
+            {
+                EntityName: PREFERENCES_ENTITY,
+                ExtraFilter: `ID = '${EscapeSQLString(preferenceID)}'`,
+                Fields: ['ID', 'MessageClass'],
+                MaxRows: 1,
+                ResultType: 'simple',
+                CacheLocal: false,
+            },
+            user,
+        );
+        if (!prefRes.Success) {
+            throw new Error(`BizAppsCommonConsentBridge: failed reading preference ${preferenceID}: ${prefRes.ErrorMessage}`);
+        }
+        const messageClass = prefRes.Results?.[0]?.MessageClass;
+        if (!messageClass) {
+            return null;
+        }
+        const match = purposes.find((p) => p.Name.trim().toLowerCase() === messageClass.toLowerCase());
+        return match ? match.Name : null;
+    }
+
+    private async getReferenceData(
+        provider: IMetadataProvider,
+        rv: RunView,
+        user: UserInfo,
+    ): Promise<ReferenceCacheEntry> {
+        const cached = this._cacheByProvider.get(provider);
+        if (cached) {
+            return cached;
+        }
+
+        const [typesRes, purposesRes] = await rv.RunViews(
+            [
+                {
+                    EntityName: CONTACT_TYPES_ENTITY,
+                    Fields: ['ID', 'Name', 'IsActive', 'CommunicationBaseMessageTypeID'],
+                    ResultType: 'simple',
+                    CacheLocal: false,
+                },
+                {
+                    EntityName: CONSENT_PURPOSES_ENTITY,
+                    Fields: ['ID', 'Name', 'IsActive', 'Sequence'],
+                    ResultType: 'simple',
+                    CacheLocal: false,
+                },
+            ],
+            user,
+        );
+
+        if (!typesRes.Success) {
+            throw new Error(`BizAppsCommonConsentBridge: failed loading contact types: ${typesRes.ErrorMessage}`);
+        }
+        if (!purposesRes.Success) {
+            throw new Error(`BizAppsCommonConsentBridge: failed loading consent purposes: ${purposesRes.ErrorMessage}`);
+        }
+
+        const entry: ReferenceCacheEntry = {
+            contactTypes: (typesRes.Results ?? []) as ContactTypeChannelRow[],
+            purposes: (purposesRes.Results ?? []) as ConsentPurposeRow[],
+            senderOrgMap: new Map<string, string | null>(),
+        };
+        this._cacheByProvider.set(provider, entry);
+        return entry;
+    }
+
+    private async resolveSenderOrganizationID(
+        senderID: string,
+        provider: IMetadataProvider,
+        rv: RunView,
+        refData: ReferenceCacheEntry,
+        user: UserInfo,
+    ): Promise<string | null> {
+        if (!IsValidUUID(senderID)) {
+            return null;
+        }
+        const cacheKey = senderID.toLowerCase();
+        if (refData.senderOrgMap.has(cacheKey)) {
+            return refData.senderOrgMap.get(cacheKey) ?? null;
+        }
+
+        const senderRes = await rv.RunView<SenderRow>(
+            {
+                EntityName: SENDERS_ENTITY,
+                ExtraFilter: `ID = '${EscapeSQLString(senderID)}'`,
+                Fields: ['ID', 'CommunicationSenderTypeID', 'RecordID'],
+                MaxRows: 1,
+                ResultType: 'simple',
+                CacheLocal: false,
+            },
+            user,
+        );
+        if (!senderRes.Success) {
+            throw new Error(`BizAppsCommonConsentBridge: failed loading sender ${senderID}: ${senderRes.ErrorMessage}`);
+        }
+        const sender = senderRes.Results?.[0];
+        if (!sender || !sender.CommunicationSenderTypeID || !sender.RecordID || !IsValidUUID(sender.RecordID)) {
+            refData.senderOrgMap.set(cacheKey, null);
+            return null;
+        }
+
+        const typeRes = await rv.RunView<SenderTypeRow>(
+            {
+                EntityName: SENDER_TYPES_ENTITY,
+                ExtraFilter: `ID = '${EscapeSQLString(sender.CommunicationSenderTypeID)}'`,
+                Fields: ['ID', 'EntityID'],
+                MaxRows: 1,
+                ResultType: 'simple',
+                CacheLocal: false,
+            },
+            user,
+        );
+        if (!typeRes.Success) {
+            throw new Error(`BizAppsCommonConsentBridge: failed loading sender type ${sender.CommunicationSenderTypeID}: ${typeRes.ErrorMessage}`);
+        }
+        const senderType = typeRes.Results?.[0];
+        if (!senderType?.EntityID) {
+            refData.senderOrgMap.set(cacheKey, null);
+            return null;
+        }
+
+        const targetEntityName = this.resolveEntityName(senderType.EntityID, undefined, provider);
+        if (targetEntityName === ORGANIZATIONS_ENTITY) {
+            refData.senderOrgMap.set(cacheKey, sender.RecordID);
+            return sender.RecordID;
+        }
+
+        if (targetEntityName === COMPANIES_ENTITY) {
+            const orgRes = await rv.RunView<MirroredOrgRow>(
+                {
+                    EntityName: ORGANIZATIONS_ENTITY,
+                    ExtraFilter: `LinkedCompanyID = '${EscapeSQLString(sender.RecordID)}'`,
+                    Fields: ['ID'],
+                    MaxRows: 1,
+                    ResultType: 'simple',
+                    CacheLocal: false,
+                },
+                user,
+            );
+            if (!orgRes.Success) {
+                throw new Error(`BizAppsCommonConsentBridge: failed resolving mirrored organization for company ${sender.RecordID}: ${orgRes.ErrorMessage}`);
+            }
+            const orgID = orgRes.Results?.[0]?.ID ?? null;
+            refData.senderOrgMap.set(cacheKey, orgID);
+            return orgID;
+        }
+
+        refData.senderOrgMap.set(cacheKey, null);
+        return null;
+    }
+
+    private async loadLatestHistoryTimestamps(
+        consentIDs: ReadonlyArray<string>,
+        rv: RunView,
+        user: UserInfo,
+    ): Promise<Map<string, Date>> {
+        const result = new Map<string, Date>();
+        const uniqueIDs = Array.from(new Set(consentIDs.filter((id) => IsValidUUID(id))));
+        if (uniqueIDs.length === 0) {
+            return result;
+        }
+
+        const idList = uniqueIDs.map((id) => `'${EscapeSQLString(id)}'`).join(',');
+        const histRes = await rv.RunView<ConsentHistoryTimestampRow>(
+            {
+                EntityName: CONSENT_HISTORIES_ENTITY,
+                ExtraFilter: `ContactMethodConsentID IN (${idList})`,
+                Fields: ['ContactMethodConsentID', 'ConsentStatusAt'],
+                OrderBy: 'ConsentStatusAt DESC',
+                ResultType: 'simple',
+                CacheLocal: false,
+            },
+            user,
+        );
+        if (!histRes.Success) {
+            throw new Error(`BizAppsCommonConsentBridge: failed reading consent history timestamps: ${histRes.ErrorMessage}`);
+        }
+        for (const row of histRes.Results ?? []) {
+            const key = row.ContactMethodConsentID.toLowerCase();
+            const parsed = toValidDate(row.ConsentStatusAt);
+            if (!parsed) continue;
+            const prev = result.get(key);
+            if (!prev || parsed.getTime() > prev.getTime()) {
+                result.set(key, parsed);
+            }
+        }
+        return result;
+    }
+
+    private async loadCommunicationLogRecipientAddress(
+        communicationLogID: string,
+        rv: RunView,
+        user: UserInfo,
+    ): Promise<string | null> {
+        if (!IsValidUUID(communicationLogID)) {
+            return null;
+        }
+        const logRes = await rv.RunView<CommunicationLogRow>(
+            {
+                EntityName: COMMUNICATION_LOGS_ENTITY,
+                ExtraFilter: `ID = '${EscapeSQLString(communicationLogID)}'`,
+                Fields: ['ID', 'RecipientAddress'],
+                MaxRows: 1,
+                ResultType: 'simple',
+                CacheLocal: false,
+            },
+            user,
+        );
+        if (!logRes.Success) {
+            throw new Error(`BizAppsCommonConsentBridge: failed reading communication log ${communicationLogID}: ${logRes.ErrorMessage}`);
+        }
+        const addr = logRes.Results?.[0]?.RecipientAddress?.trim() ?? '';
+        return addr.length > 0 ? addr : null;
+    }
+
+    private async loadPrincipalMethodsForEvent(
+        entityName: string,
+        recordID: string,
+        channelID: string | null,
+        contactTypes: ReadonlyArray<ContactTypeChannelRow>,
+        rv: RunView,
+        user: UserInfo,
+    ): Promise<ContactMethodRow[]> {
+        const subjectCol = entityName === PEOPLE_ENTITY ? 'PersonID' : 'OrganizationID';
+        const matchingTypeIDs = channelID && IsValidUUID(channelID)
+            ? contactTypes
+                .filter((t) => t.IsActive && UUIDsEqual(t.CommunicationBaseMessageTypeID, channelID))
+                .map((t) => t.ID)
+            : contactTypes
+                .filter((t) => t.IsActive && t.CommunicationBaseMessageTypeID !== null)
+                .map((t) => t.ID);
+        if (matchingTypeIDs.length === 0) {
+            return [];
+        }
+        const typeList = matchingTypeIDs.map((id) => `'${EscapeSQLString(id)}'`).join(',');
+        const methodsRes = await rv.RunView<ContactMethodRow>(
+            {
+                EntityName: CONTACT_METHODS_ENTITY,
+                ExtraFilter: `${subjectCol} = '${EscapeSQLString(recordID)}' AND ContactTypeID IN (${typeList})`,
+                Fields: ['ID', 'Value', 'ContactTypeID'],
+                ResultType: 'simple',
+                CacheLocal: false,
+            },
+            user,
+        );
+        if (!methodsRes.Success) {
+            throw new Error(`BizAppsCommonConsentBridge: failed loading principal contact methods: ${methodsRes.ErrorMessage}`);
+        }
+        return methodsRes.Results ?? [];
+    }
+}
+
+/**
+ * Registers `BizAppsCommonConsentBridge` with MJ's ClassFactory.
+ * Called from `LoadBizAppsCommonServer()` at MJAPI startup.
+ */
+export function LoadBizAppsCommonConsentBridge(): void {
+    void BizAppsCommonConsentBridge;
+}

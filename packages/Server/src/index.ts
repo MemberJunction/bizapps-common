@@ -21,6 +21,7 @@ import { LoadGraphTransportFactory } from './custom/graph-transport-factory.js';
 import { LoadLiveMailboxPolicyFromEnv } from './custom/live-mailbox-policy.js';
 import { LoadActivitySyncSandboxFromEnv } from './custom/activity-sync-sandbox.js';
 import { LoadActivityContentCipher } from './custom/activity-content-cipher.js';
+import { LoadBizAppsCommonConsentBridge } from './custom/consent-bridge.js';
 
 // Import generated GraphQL resolvers
 import './generated/generated.js';
@@ -70,6 +71,9 @@ export function LoadBizAppsCommonServer(): void {
     // make the engine's refusal, when a policy DOES ask, be about the policy rather than about this
     // host being half-wired.
     LoadActivityContentCipher();
+    // Registers the communication consent bridge connecting Common's ContactPreferenceEngine
+    // to MemberJunction Core's BaseCommunicationConsentBridge seam.
+    LoadBizAppsCommonConsentBridge();
 }
 
 export { SyncActivitiesAction, LoadSyncActivitiesAction } from './custom/sync-activities.action.js';
@@ -100,6 +104,12 @@ export {
     SandboxUnreadableSource,
 } from './custom/activity-sync-sandbox.js';
 export { MJActivityContentCipher, LoadActivityContentCipher } from './custom/activity-content-cipher.js';
+export {
+    BIZAPPS_COMMON_BRIDGE_KEY,
+    BizAppsCommonConsentBridge,
+    LoadBizAppsCommonConsentBridge,
+    MapCoreConsentSource,
+} from './custom/consent-bridge.js';
 export {
     LoadLiveMailboxPolicyFromEnv,
     ENV_GROUP,
