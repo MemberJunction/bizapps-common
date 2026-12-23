@@ -1,3 +1,4 @@
+import { IsUniqueViolation } from '@memberjunction/core';
 import { MJCompanyEntity } from '@memberjunction/core-entities';
 import { Assert, IntegrationCheckRegistry, type IntegrationCheckContext, type NamedCheck } from '@memberjunction/testing-integration/registry';
 import { CompanySenderIdentityEntity } from '@mj-biz-apps/common-entities';
@@ -137,8 +138,12 @@ const checks: NamedCheck[] = [
                 const saved = await duplicate.Save();
                 if (saved) fx.made.push(duplicate);
                 Assert(!saved, `${fx.company.Name}: duplicate of ${address} was saved`);
+                const violation = duplicate.LatestResult?.ConstraintViolation ?? null;
                 const message = duplicate.LatestResult?.CompleteMessage ?? duplicate.LatestResult?.Message ?? '';
-                Assert(message.toLowerCase().includes(address), `${fx.company.Name}: refusal message should name ${address}, got "${message}"`);
+                Assert(
+                    IsUniqueViolation(duplicate.LatestResult) && (violation?.FieldNames ?? []).includes('Address'),
+                    `${fx.company.Name}: refusal should report a unique-constraint violation on Address, got ConstraintViolation=${JSON.stringify(violation)}, message="${message}"`,
+                );
                 const rows = await listIdentities(ctx, fx);
                 Assert(rows.length === 1, `${fx.company.Name}: expected 1 identity after refused duplicate, found ${rows.length}`);
             }),
