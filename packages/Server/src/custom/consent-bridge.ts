@@ -32,6 +32,16 @@
  *   `Contact Method Consents` and `Contact Method Consent Histories`, and records the acting
  *   `contextUser.ID` inside `ConsentDetails` JSON for auditability.
  *
+ * ## Address Case-Sensitivity on PostgreSQL
+ *
+ * On `Opted Out`, this bridge passes the trimmed original `RecipientAddress` (never lowercased)
+ * to `ContactPreferenceEngine.OptOutByValue`, which filters `Value = '<input>'`. Because Common
+ * does not normalize stored `ContactMethod.Value` strings (`ActivitySync/src/identity.ts:96-99`),
+ * exact-case matches succeed on both SQL Server and PostgreSQL; case-differing duplicates across
+ * records match on SQL Server (default CI collation) but do not match on PostgreSQL (case-sensitive
+ * equality — known engine limit). The `Opted In` path filters the principal's methods in JavaScript
+ * using case-insensitive comparison.
+ *
  * @module @mj-biz-apps/common-server
  */
 import {
@@ -140,8 +150,8 @@ function toValidDate(value: Date | string | null | undefined): Date | undefined 
 export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
     /**
      * Per-send instance cache of reference lookups (ContactTypes, ConsentPurposes, Sender -> Organization).
-     * Core constructs a fresh bridge instance per send (`ConsentService.ts:224-231`), so this cache lives
-     * only for the duration of a single send evaluation batch.
+     * Core constructs a fresh bridge instance per send (`ConsentBridgeDiscoveryCache.InstantiateBridges` /
+     * `EvaluateConsentBridgesBatch`), so this cache lives only for the duration of a single send evaluation batch.
      */
     private readonly _cacheByProvider = new WeakMap<IMetadataProvider, ReferenceCacheEntry>();
 
@@ -280,7 +290,7 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
             }
         }
 
-        // 7. Fail-closed roll-up (Option R1): any Opted Out blocks; Opted In only if ALL methods are Opted In.
+        // 7. Fail-closed roll-up across channel methods: any Opted Out blocks; Opted In only if ALL methods are Opted In.
         if (optedOutConsents.length > 0) {
             const latestByConsent = await this.loadLatestHistoryTimestamps(
                 optedOutConsents.map((c) => c.ID),
@@ -374,7 +384,7 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
 
         // Resolve Purpose from event.PreferenceID -> MessageClass.
         const purposeName = await this.resolvePurposeNameForEvent(event.PreferenceID ?? null, refData.purposes, rv, writeUser);
-        // Resolve RequestingOrganizationID from event.SenderID (null when unmapped -> general scope, fail-closed Option M1).
+        // Resolve RequestingOrganizationID from event.SenderID (null when unmapped -> general scope, fail-closed).
         const requestingOrgID = event.SenderID
             ? await this.resolveSenderOrganizationID(event.SenderID, provider, rv, refData, writeUser)
             : null;
@@ -399,10 +409,10 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
         if (event.State === 'Opted Out') {
             let addressedSucceeded = false;
             if (recipientAddress) {
-                // Lowercase address before OptOutByValue (matching identity.ts:45) so PostgreSQL's
-                // case-sensitive '=' matches mixed-case ContactMethod values across records.
+                // Pass trimmed original casing to OptOutByValue (Common does not normalize stored
+                // ContactMethod.Value; lowercasing would break mixed-case exact matches on PostgreSQL).
                 const out = await engine.OptOutByValue(
-                    recipientAddress.trim().toLowerCase(),
+                    recipientAddress.trim(),
                     { Purpose: purposeName, RequestingOrganizationID: requestingOrgID },
                     consentSource,
                     event.ConsentAt,
