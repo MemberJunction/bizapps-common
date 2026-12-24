@@ -139,6 +139,17 @@
                 "allowMultipleExpanded": true,
                 "panels": [
                   {
+                    "id": "person-360-dashboard",
+                    "type": "dashboard",
+                    "kind": "dashboard",
+                    "title": "Person 360 Dashboard",
+                    "icon": "fa-solid fa-gauge-high",
+                    "dashboardId": "5B3A4BD8-942E-40F9-B72E-59167B4265CD",
+                    "dashboardName": "Person 360 — Record Dashboard",
+                    "boundEntityName": "MJ_BizApps_Common: People",
+                    "showOpenFullButton": true
+                  },
+                  {
                     "id": "person-overview",
                     "type": "record-overview",
                     "title": "Person Summary",
@@ -341,6 +352,17 @@
                 "maxDepth": 4,
                 "allowMultipleExpanded": true,
                 "panels": [
+                  {
+                    "id": "org-360-dashboard",
+                    "type": "dashboard",
+                    "kind": "dashboard",
+                    "title": "Organization 360 Dashboard",
+                    "icon": "fa-solid fa-gauge-high",
+                    "dashboardId": "23587A2C-685D-41F0-8FDA-E1500C8324F9",
+                    "dashboardName": "Organization 360 — Record Dashboard",
+                    "boundEntityName": "MJ_BizApps_Common: Organizations",
+                    "showOpenFullButton": true
+                  },
                   {
                     "id": "org-overview",
                     "type": "record-overview",
