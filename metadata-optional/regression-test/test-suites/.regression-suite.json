@@ -1,0 +1,38 @@
+[
+  {
+    "primaryKey": {
+      "ID": "5AAF0C33-336D-4CB3-868E-51F3DD843E8F"
+    },
+    "fields": {
+      "Name": "BizApps Common — UI Regression",
+      "Description": "Release Fortress Layer 1 UI regression test suite for BizApps Common covering People, Organizations, Contacts/Addresses, Relationships, and Activities against persisted COM-WORLD records.",
+      "Status": "Active"
+    },
+    "relatedEntities": {
+      "MJ: Test Suite Tests": [
+        {
+          "primaryKey": {
+            "ID": "C451F3C9-FA29-4E27-A9E3-32BFDD1FB88A"
+          },
+          "fields": {
+            "SuiteID": "@parent:ID",
+            "TestID": "E70D339A-9462-4C56-90AC-A40ED30BCB26",
+            "Sequence": 1,
+            "Status": "Active"
+          }
+        },
+        {
+          "primaryKey": {
+            "ID": "3DBADA73-32E4-4B7C-AF4A-AF29042662C6"
+          },
+          "fields": {
+            "SuiteID": "@parent:ID",
+            "TestID": "4ADACBC0-F2A0-4DC6-9D22-FF625EAFA2A5",
+            "Sequence": 2,
+            "Status": "Active"
+          }
+        }
+      ]
+    }
+  }
+]

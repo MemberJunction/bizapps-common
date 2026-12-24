@@ -1,0 +1,77 @@
+[
+  {
+    "primaryKey": {
+      "ID": "4ADACBC0-F2A0-4DC6-9D22-FF625EAFA2A5"
+    },
+    "fields": {
+      "Name": "REG-COMMON-0002 - Contacts, Addresses, Relationships and Activity Timeline",
+      "Description": "Verifies the Contacts/Addresses detail sections on Blue Cypress Press, the Relationship Graph surface (CommonRelationshipGraphResource), and the Activity Timeline surface (CommonActivitiesResource) using persisted Layer 1 COM-WORLD records resolved from world-manifest.common.json.",
+      "TypeID": "@lookup:MJ: Test Types.Name=Computer Use",
+      "Status": "Active",
+      "Tags": "release-fortress,regression-test,ui-regression,relationships,activities,bizapps-common",
+      "InputDefinition": {
+        "goal": "Open Blue Cypress Press ({{world.records.mj-bizapps-common.organizations.bcp}}) in the Common application and verify its primary HQ address ({{world.records.mj-bizapps-common.addresses.bcp-hq}}) and contact details render. Open the Relationships tab (CommonRelationshipGraphResource) and confirm the employment link between Nora Calhoun and Riverside Library ({{world.records.mj-bizapps-common.relationships.nora-calhoun-riv}}) is represented. Open the Activities tab (CommonActivitiesResource) and verify the timeline loads cleanly with no unhandled errors.",
+        "startUrl": "{{baseUrl}}/app/Common/Organizations?recordId={{world.records.mj-bizapps-common.organizations.bcp}}",
+        "allowedDomains": [
+          "localhost"
+        ]
+      },
+      "ExpectedOutcomes": {
+        "goalCompleted": true,
+        "finalUrlPattern": "{{baseUrl}}",
+        "minConfidence": 0.7,
+        "maxSteps": 25,
+        "judgeValidationCriteria": [
+          "Blue Cypress Press displays its seeded address (44 Cypress Lane, Santa Clara, CA 95050) cleanly",
+          "The Common Relationships surface renders without errors and shows persisted organization-person links",
+          "The Common Activities timeline surface renders cleanly with no broken icons, blank screen, or error banner"
+        ]
+      },
+      "Configuration": {
+        "testId": "REG-COMMON-0002",
+        "worldManifestInput": "world-manifest.common.json",
+        "targetRecordRefs": [
+          "{{world.records.mj-bizapps-common.organizations.bcp}}",
+          "{{world.records.mj-bizapps-common.addresses.bcp-hq}}",
+          "{{world.records.mj-bizapps-common.relationships.nora-calhoun-riv}}"
+        ],
+        "headless": true,
+        "maxSteps": 25,
+        "maxExecutionTime": 300000,
+        "viewportWidth": 1280,
+        "viewportHeight": 720,
+        "controllerPromptName": "Computer Use - Controller",
+        "judgePromptName": "Computer Use - Judge",
+        "judgeFrequency": "EveryNSteps:3",
+        "oracles": [
+          {
+            "type": "goal-completion",
+            "weight": 0.5,
+            "config": {
+              "minConfidence": 0.7
+            }
+          },
+          {
+            "type": "url-match",
+            "weight": 0.3,
+            "config": {
+              "pattern": "{{baseUrl}}"
+            }
+          },
+          {
+            "type": "step-count",
+            "weight": 0.2,
+            "config": {
+              "maxSteps": 25
+            }
+          }
+        ],
+        "scoringWeights": {
+          "goal-completion": 0.5,
+          "url-match": 0.3,
+          "step-count": 0.2
+        }
+      }
+    }
+  }
+]

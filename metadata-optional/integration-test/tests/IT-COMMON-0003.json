@@ -1,0 +1,41 @@
+[
+  {
+    "primaryKey": {
+      "ID": "B653E85C-77DF-4309-A2CE-F13A9AB1AAC5"
+    },
+    "fields": {
+      "Name": "IT-COMMON-0003 - Activities & Party Lookup",
+      "Description": "Runs the activities and party-lookup GraphQL-wire bundles against the persisted COM-WORLD seeded by IT-COMMON-0001.",
+      "TypeID": "@lookup:MJ: Test Types.Name=Integration Test",
+      "Status": "Active",
+      "Tags": "release-fortress,integration-test,activities,party-lookup,bizapps-common",
+      "InputDefinition": {
+        "worldManifestPath": "world-manifest.common.json",
+        "dependsOnTestId": "IT-COMMON-0001"
+      },
+      "ExpectedOutcomes": {
+        "summary": "All activities (A1-A7) and party-lookup (PL1-PL4) checks pass over GraphQL with scratch rows cleaned up."
+      },
+      "Configuration": {
+        "testId": "IT-COMMON-0003",
+        "tier": "deterministic",
+        "transport": "client",
+        "worldManifestInput": "world-manifest.common.json",
+        "checks": [
+          {
+            "type": "activities",
+            "config": {
+              "runMutationTests": true
+            }
+          },
+          {
+            "type": "party-lookup",
+            "config": {
+              "runMutationTests": true
+            }
+          }
+        ]
+      }
+    }
+  }
+]

@@ -7,8 +7,10 @@
  * People, organizations, addresses, contact methods and relationships are
  * upserted through typed entity subclasses via ctx.Provider.
  */
+import { NormalizeUUID, UUIDsEqual } from '@memberjunction/global';
 import type { IntegrationCheckContext } from '@memberjunction/testing-integration/registry';
-import { Assert } from '@memberjunction/testing-integration/registry';
+import { Assert, AssertEqual } from '@memberjunction/testing-integration/registry';
+import { existsSync } from 'node:fs';
 import {
     mjBizAppsCommonAddressEntity,
     mjBizAppsCommonAddressLinkEntity,
@@ -18,8 +20,56 @@ import {
     mjBizAppsCommonRelationshipEntity,
 } from '@mj-biz-apps/common-entities';
 import { COMMON_ENTITIES, WORLD_EMAIL_DOMAIN, WorldAvatarURL } from '../entity-names.js';
-import { FindId, FindRows, Quote, RequireSave } from '../wire.js';
+import { FindId, FindRows, Quote, RequireSave, View } from '../wire.js';
+import {
+    CANONICAL_ADDRESSES,
+    CANONICAL_ORGANIZATIONS,
+    CANONICAL_PEOPLE,
+    CANONICAL_RELATIONSHIPS,
+    COMMON_WORLD_APP_SLUG,
+} from './canonical-ids.js';
+import {
+    BuildCommonWorldManifest,
+    LoadUpstreamManifest,
+    ResolveGitSha,
+    WriteCommonWorldManifest,
+    type CommonWorldManifest,
+} from './export-world-manifest.js';
 import { SetWorld, type WorldPerson, type WorldState } from './world.js';
+
+export const EXPECTED_CANONICAL_RECORD_COUNT =
+    CANONICAL_ORGANIZATIONS.length +
+    CANONICAL_PEOPLE.length * 2 +
+    CANONICAL_ADDRESSES.length * 2 +
+    CANONICAL_RELATIONSHIPS.length;
+
+function assertCanonicalId(entityLabel: string, naturalKey: string, existingId: string, expectedId: string): void {
+    Assert(
+        UUIDsEqual(existingId, expectedId),
+        `${entityLabel} '${naturalKey}' exists with ID '${existingId}', expected canonical ID '${expectedId}'. Reseed from a clean database so COM-WORLD matches world-manifest.common.json.`,
+    );
+}
+
+function readConfigString(config: IntegrationCheckContext['Config'], key: string): string | null {
+    if (!config) return null;
+    const value = config[key];
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+}
+
+function readConfigBoolean(config: IntegrationCheckContext['Config'], key: string): boolean | null {
+    if (!config) return null;
+    const value = config[key];
+    return typeof value === 'boolean' ? value : null;
+}
+
+function readEnvString(key: string): string | null {
+    const value = process.env[key];
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+}
 
 export async function LoadWorld(ctx: IntegrationCheckContext): Promise<WorldState> {
     const world: WorldState = {
@@ -54,6 +104,106 @@ export async function GetOrLoadWorld(ctx: IntegrationCheckContext): Promise<Worl
     return GetWorld() ?? LoadWorld(ctx);
 }
 
+/**
+ * Verifies all 99 canonical COM-WORLD records exist in the database with their
+ * exact hardcoded RFC-4122 UUIDs (in one batched RunViews call), optionally
+ * composes on top of an upstream `world-manifest.core-mj.json`, and writes
+ * `world-manifest.common.json`.
+ */
+export async function VerifyAndEmitCommonWorldManifest(
+    ctx: IntegrationCheckContext,
+): Promise<CommonWorldManifest> {
+    const upstreamPath =
+        readConfigString(ctx.Config, 'worldManifestInput') ??
+        readEnvString('WORLD_MANIFEST_INPUT');
+    const outputPath =
+        readConfigString(ctx.Config, 'worldManifestOutput') ??
+        readEnvString('WORLD_MANIFEST_OUTPUT') ??
+        'world-manifest.common.json';
+    const version =
+        readConfigString(ctx.Config, 'worldManifestVersion') ??
+        readEnvString('APP_VERSION') ??
+        '7.1.0';
+    const gitSha = ResolveGitSha({
+        ExplicitSha: readConfigString(ctx.Config, 'gitSha'),
+    });
+    const hasNewCommits =
+        readConfigBoolean(ctx.Config, 'hasNewCommitsSincePriorEdge') ??
+        process.env.HAS_NEW_COMMITS_SINCE_PRIOR_EDGE !== 'false';
+    const generatedAt = readConfigString(ctx.Config, 'generatedAt') ?? undefined;
+
+    let upstream: CommonWorldManifest | undefined;
+    if (upstreamPath) {
+        if (existsSync(upstreamPath)) {
+            upstream = LoadUpstreamManifest(upstreamPath);
+        } else if (readConfigBoolean(ctx.Config, 'requireUpstreamManifest') === true) {
+            Assert(false, `Required upstream manifest '${upstreamPath}' was not found.`);
+        }
+    }
+
+    const manifest = BuildCommonWorldManifest({
+        Version: version,
+        GitSha: gitSha,
+        HasNewCommitsSincePriorEdge: hasNewCommits,
+        GeneratedAt: generatedAt,
+        UpstreamManifest: upstream,
+    });
+
+    const ownRecords = Object.entries(manifest.Records).filter(
+        ([, rec]) => rec.AppSlug === COMMON_WORLD_APP_SLUG && rec.Scratch !== true,
+    );
+    AssertEqual(
+        ownRecords.length,
+        EXPECTED_CANONICAL_RECORD_COUNT,
+        'canonical COM-WORLD record count',
+    );
+
+    const recordsByEntity = new Map<string, Array<{ Key: string; Id: string }>>();
+    for (const [key, rec] of ownRecords) {
+        const list = recordsByEntity.get(rec.Entity) ?? [];
+        list.push({ Key: key, Id: rec.Id });
+        recordsByEntity.set(rec.Entity, list);
+    }
+
+    const entityNames = Array.from(recordsByEntity.keys());
+    const batchResults = await View(ctx).RunViews<{ ID: string }>(
+        entityNames.map((entityName) => {
+            const ids = recordsByEntity
+                .get(entityName)!
+                .map((entry) => `'${Quote(entry.Id)}'`)
+                .join(',');
+            return {
+                EntityName: entityName,
+                ExtraFilter: `ID IN (${ids})`,
+                Fields: ['ID'],
+                ResultType: 'simple' as const,
+            };
+        }),
+        ctx.User,
+    );
+
+    AssertEqual(batchResults.length, entityNames.length, 'RunViews batch result count');
+
+    for (let i = 0; i < entityNames.length; i += 1) {
+        const entityName = entityNames[i];
+        const res = batchResults[i];
+        Assert(res.Success, `RunView ${entityName} failed: ${res.ErrorMessage ?? 'unknown'}`);
+        const foundIds = new Set<string>();
+        for (const row of res.Results ?? []) {
+            foundIds.add(NormalizeUUID(row.ID));
+        }
+        for (const entry of recordsByEntity.get(entityName)!) {
+            Assert(
+                foundIds.has(NormalizeUUID(entry.Id)),
+                `Canonical record '${entry.Key}' (${entityName} ID '${entry.Id}') is missing from the database. Reseed COM-WORLD from a clean database.`,
+            );
+        }
+    }
+
+    WriteCommonWorldManifest(outputPath, manifest);
+    return manifest;
+}
+
 async function nameMap(ctx: IntegrationCheckContext, entityName: string): Promise<Record<string, string>> {
     const rows = await FindRows<{ ID: string; Name: string }>(ctx, entityName, '', ['ID', 'Name']);
     const map: Record<string, string> = {};
@@ -64,27 +214,19 @@ async function nameMap(ctx: IntegrationCheckContext, entityName: string): Promis
 }
 
 async function loadOrganizations(ctx: IntegrationCheckContext, world: WorldState): Promise<void> {
-    const defs: Array<{ Code: string; Name: string; Type: string; Email: string; Parent?: string }> = [
-        { Code: 'RIV', Name: 'Riverside Library', Type: 'Non-Profit', Email: `hello@riverside.${WORLD_EMAIL_DOMAIN}` },
-        { Code: 'BCP', Name: 'Blue Cypress Press', Type: 'Corporation', Email: `hello@bcp.${WORLD_EMAIL_DOMAIN}` },
-        { Code: 'HH', Name: 'Harbor House', Type: 'LLC', Email: `desk@harbor.${WORLD_EMAIL_DOMAIN}` },
-        { Code: 'NGS', Name: 'Northgate Schools', Type: 'Educational Institution', Email: `office@ngs.${WORLD_EMAIL_DOMAIN}` },
-        { Code: 'SUM', Name: 'Summit University', Type: 'Educational Institution', Email: `hello@summit.${WORLD_EMAIL_DOMAIN}` },
-        { Code: 'ATL', Name: 'Atlas Athletics', Type: 'LLC', Email: `desk@atlas.${WORLD_EMAIL_DOMAIN}` },
-        { Code: 'IMP', Name: 'Blue Cypress Imprint', Type: 'Corporation', Email: `imprint@bcp.${WORLD_EMAIL_DOMAIN}`, Parent: 'BCP' },
-    ];
-
-    for (const def of defs) {
+    for (const def of CANONICAL_ORGANIZATIONS) {
         const typeID = world.OrganizationTypeIDs[def.Type];
         Assert(!!typeID, `org type ${def.Type} missing`);
         const existing = await FindId(ctx, COMMON_ENTITIES.Organization, `Email = '${Quote(def.Email)}'`);
         const org = await ctx.Provider.GetEntityObject<mjBizAppsCommonOrganizationEntity>(COMMON_ENTITIES.Organization, ctx.User);
         if (existing) {
+            assertCanonicalId(COMMON_ENTITIES.Organization, `${def.Code} (${def.Email})`, existing, def.ID);
             const key = org.PrimaryKey;
             key.KeyValuePairs = [{ FieldName: 'ID', Value: existing }];
             await org.InnerLoad(key);
         } else {
             org.NewRecord();
+            org.ID = def.ID;
         }
         org.Name = def.Name;
         org.Email = def.Email;
@@ -100,58 +242,17 @@ async function loadOrganizations(ctx: IntegrationCheckContext, world: WorldState
 }
 
 async function loadPeople(ctx: IntegrationCheckContext, world: WorldState): Promise<void> {
-    const defs: Array<{ Email: string; First: string; Last: string; Title: string; Org?: string }> = [
-        { Email: `nora.calhoun@${WORLD_EMAIL_DOMAIN}`, First: 'Nora', Last: 'Calhoun', Title: 'Director', Org: 'RIV' },
-        { Email: `james.whitaker@${WORLD_EMAIL_DOMAIN}`, First: 'James', Last: 'Whitaker', Title: 'Acquisitions Librarian', Org: 'RIV' },
-        { Email: `elena.voss@${WORLD_EMAIL_DOMAIN}`, First: 'Elena', Last: 'Voss', Title: "Children's Librarian", Org: 'RIV' },
-        { Email: `ada.lovelace@${WORLD_EMAIL_DOMAIN}`, First: 'Ada', Last: 'Lovelace', Title: 'Editor in Chief', Org: 'BCP' },
-        { Email: `charles.babbage@${WORLD_EMAIL_DOMAIN}`, First: 'Charles', Last: 'Babbage', Title: 'Publisher', Org: 'BCP' },
-        { Email: `grace.hopper@${WORLD_EMAIL_DOMAIN}`, First: 'Grace', Last: 'Hopper', Title: 'Counsel', Org: 'HH' },
-        { Email: `alan.turing@${WORLD_EMAIL_DOMAIN}`, First: 'Alan', Last: 'Turing', Title: 'Faculty', Org: 'SUM' },
-        { Email: `jordan.blake@${WORLD_EMAIL_DOMAIN}`, First: 'Jordan', Last: 'Blake', Title: 'Independent' },
-        { Email: `marcus.webb@${WORLD_EMAIL_DOMAIN}`, First: 'Marcus', Last: 'Webb', Title: 'Coach', Org: 'ATL' },
-        { Email: `priya.shah@${WORLD_EMAIL_DOMAIN}`, First: 'Priya', Last: 'Shah', Title: 'CFO', Org: 'BCP' },
-        { Email: `alex.chen@${WORLD_EMAIL_DOMAIN}`, First: 'Alex', Last: 'Chen', Title: 'Controller', Org: 'BCP' },
-        { Email: `marcus.lee@${WORLD_EMAIL_DOMAIN}`, First: 'Marcus', Last: 'Lee', Title: 'General Counsel', Org: 'BCP' },
-        { Email: `dana.ortiz@${WORLD_EMAIL_DOMAIN}`, First: 'Dana', Last: 'Ortiz', Title: 'Internal Audit Director', Org: 'BCP' },
-        { Email: `jordan.hale@${WORLD_EMAIL_DOMAIN}`, First: 'Jordan', Last: 'Hale', Title: 'VP Membership', Org: 'BCP' },
-        { Email: `sam.rivera@${WORLD_EMAIL_DOMAIN}`, First: 'Sam', Last: 'Rivera', Title: 'Board Member', Org: 'BCP' },
-        { Email: `casey.ng@${WORLD_EMAIL_DOMAIN}`, First: 'Casey', Last: 'Ng', Title: 'Board Member', Org: 'BCP' },
-        { Email: `riley.brooks@${WORLD_EMAIL_DOMAIN}`, First: 'Riley', Last: 'Brooks', Title: 'Board Member', Org: 'BCP' },
-        { Email: `morgan.ellis@${WORLD_EMAIL_DOMAIN}`, First: 'Morgan', Last: 'Ellis', Title: 'Board Member', Org: 'BCP' },
-        { Email: `taylor.kim@${WORLD_EMAIL_DOMAIN}`, First: 'Taylor', Last: 'Kim', Title: 'Board Member', Org: 'BCP' },
-        { Email: `jamie.walsh@${WORLD_EMAIL_DOMAIN}`, First: 'Jamie', Last: 'Walsh', Title: 'Board Member', Org: 'BCP' },
-        { Email: `devon.patel@${WORLD_EMAIL_DOMAIN}`, First: 'Devon', Last: 'Patel', Title: 'Program Director', Org: 'BCP' },
-        { Email: `owen.park@${WORLD_EMAIL_DOMAIN}`, First: 'Owen', Last: 'Park', Title: 'Trustee', Org: 'BCP' },
-        { Email: `lea.okonkwo@${WORLD_EMAIL_DOMAIN}`, First: 'Lea', Last: 'Okonkwo', Title: 'Trustee', Org: 'BCP' },
-        { Email: `frank.ibarra@${WORLD_EMAIL_DOMAIN}`, First: 'Frank', Last: 'Ibarra', Title: 'Trustee', Org: 'BCP' },
-        { Email: `gita.raman@${WORLD_EMAIL_DOMAIN}`, First: 'Gita', Last: 'Raman', Title: 'Trustee', Org: 'BCP' },
-        { Email: `henry.cho@${WORLD_EMAIL_DOMAIN}`, First: 'Henry', Last: 'Cho', Title: 'Trustee', Org: 'BCP' },
-        { Email: `iris.bennett@${WORLD_EMAIL_DOMAIN}`, First: 'Iris', Last: 'Bennett', Title: 'Trustee', Org: 'BCP' },
-        { Email: `nico.alvarez@${WORLD_EMAIL_DOMAIN}`, First: 'Nico', Last: 'Alvarez', Title: 'Trustee', Org: 'BCP' },
-        { Email: `sasha.petrov@${WORLD_EMAIL_DOMAIN}`, First: 'Sasha', Last: 'Petrov', Title: 'Trustee', Org: 'BCP' },
-        { Email: `quinn.delgado@${WORLD_EMAIL_DOMAIN}`, First: 'Quinn', Last: 'Delgado', Title: 'Trustee', Org: 'BCP' },
-        { Email: `blake.nguyen@${WORLD_EMAIL_DOMAIN}`, First: 'Blake', Last: 'Nguyen', Title: 'Trustee', Org: 'BCP' },
-        { Email: `robin.shaw@${WORLD_EMAIL_DOMAIN}`, First: 'Robin', Last: 'Shaw', Title: 'Public Health Advisor', Org: 'RIV' },
-        { Email: `pat.iyer@${WORLD_EMAIL_DOMAIN}`, First: 'Pat', Last: 'Iyer', Title: 'Operations Lead', Org: 'BCP' },
-        { Email: `ruth.adeleke@${WORLD_EMAIL_DOMAIN}`, First: 'Ruth', Last: 'Adeleke', Title: 'Abstract Chair', Org: 'SUM' },
-        { Email: `mina.choi@${WORLD_EMAIL_DOMAIN}`, First: 'Mina', Last: 'Choi', Title: 'Reviewer', Org: 'SUM' },
-        { Email: `paul.okeke@${WORLD_EMAIL_DOMAIN}`, First: 'Paul', Last: 'Okeke', Title: 'Reviewer', Org: 'SUM' },
-        { Email: `yara.said@${WORLD_EMAIL_DOMAIN}`, First: 'Yara', Last: 'Said', Title: 'Reviewer', Org: 'NGS' },
-        { Email: `theo.brandt@${WORLD_EMAIL_DOMAIN}`, First: 'Theo', Last: 'Brandt', Title: 'Reviewer', Org: 'HH' },
-        { Email: `lin.zhao@${WORLD_EMAIL_DOMAIN}`, First: 'Lin', Last: 'Zhao', Title: 'Reviewer', Org: 'SUM' },
-        { Email: `cole.mendez@${WORLD_EMAIL_DOMAIN}`, First: 'Cole', Last: 'Mendez', Title: 'Reviewer', Org: 'ATL' },
-    ];
-
-    for (const def of defs) {
+    for (const def of CANONICAL_PEOPLE) {
         const existing = await FindId(ctx, COMMON_ENTITIES.Person, `Email = '${Quote(def.Email)}'`);
         const person = await ctx.Provider.GetEntityObject<mjBizAppsCommonPersonEntity>(COMMON_ENTITIES.Person, ctx.User);
         if (existing) {
+            assertCanonicalId(COMMON_ENTITIES.Person, def.Email, existing, def.ID);
             const key = person.PrimaryKey;
             key.KeyValuePairs = [{ FieldName: 'ID', Value: existing }];
             await person.InnerLoad(key);
         } else {
             person.NewRecord();
+            person.ID = def.ID;
         }
         person.FirstName = def.First;
         person.LastName = def.Last;
@@ -167,26 +268,22 @@ async function loadPeople(ctx: IntegrationCheckContext, world: WorldState): Prom
 
 async function loadAddresses(ctx: IntegrationCheckContext, world: WorldState): Promise<void> {
     const typeID = world.AddressTypeIDs['Work'] ?? world.AddressTypeIDs['Business'] ?? Object.values(world.AddressTypeIDs)[0];
-    const defs: Array<{ Key: string; Line1: string; City: string; State: string; Postal: string; Org: string }> = [
-        { Key: 'RIV-HQ', Line1: '100 River Walk', City: 'Riverside', State: 'CA', Postal: '92501', Org: 'RIV' },
-        { Key: 'BCP-HQ', Line1: '44 Cypress Lane', City: 'Santa Clara', State: 'CA', Postal: '95050', Org: 'BCP' },
-        { Key: 'HH-HQ', Line1: '12 Harbor Way', City: 'Oakland', State: 'CA', Postal: '94607', Org: 'HH' },
-    ];
-
     const md = ctx.Provider;
     const orgEntity = md.EntityByName(COMMON_ENTITIES.Organization);
     Assert(!!orgEntity, 'Organizations entity missing');
 
-    for (const def of defs) {
+    for (const def of CANONICAL_ADDRESSES) {
         const org = world.Organizations[def.Org];
         const existing = await FindId(ctx, COMMON_ENTITIES.Address, `Line1 = '${Quote(def.Line1)}' AND City = '${Quote(def.City)}'`);
         const address = await ctx.Provider.GetEntityObject<mjBizAppsCommonAddressEntity>(COMMON_ENTITIES.Address, ctx.User);
         if (existing) {
+            assertCanonicalId(COMMON_ENTITIES.Address, `${def.Key} (${def.Line1}, ${def.City})`, existing, def.ID);
             const key = address.PrimaryKey;
             key.KeyValuePairs = [{ FieldName: 'ID', Value: existing }];
             await address.InnerLoad(key);
         } else {
             address.NewRecord();
+            address.ID = def.ID;
         }
         address.Line1 = def.Line1;
         address.City = def.City;
@@ -198,30 +295,38 @@ async function loadAddresses(ctx: IntegrationCheckContext, world: WorldState): P
 
         const linkFilter = `AddressID = '${address.ID}' AND RecordID = '${org.ID}'`;
         const existingLink = await FindId(ctx, COMMON_ENTITIES.AddressLink, linkFilter);
-        if (!existingLink) {
-            const link = await ctx.Provider.GetEntityObject<mjBizAppsCommonAddressLinkEntity>(COMMON_ENTITIES.AddressLink, ctx.User);
-            link.NewRecord();
-            link.AddressID = address.ID;
-            link.EntityID = orgEntity!.ID;
-            link.RecordID = org.ID;
-            link.AddressTypeID = typeID;
-            link.IsPrimary = true;
-            await RequireSave(link, `AddressLink ${def.Key}`);
+        if (existingLink) {
+            assertCanonicalId(COMMON_ENTITIES.AddressLink, `${def.Key} -> ${def.Org}`, existingLink, def.LinkID);
+            continue;
         }
+        const link = await ctx.Provider.GetEntityObject<mjBizAppsCommonAddressLinkEntity>(COMMON_ENTITIES.AddressLink, ctx.User);
+        link.NewRecord();
+        link.ID = def.LinkID;
+        link.AddressID = address.ID;
+        link.EntityID = orgEntity!.ID;
+        link.RecordID = org.ID;
+        link.AddressTypeID = typeID;
+        link.IsPrimary = true;
+        await RequireSave(link, `AddressLink ${def.Key}`);
     }
 }
 
 async function loadContacts(ctx: IntegrationCheckContext, world: WorldState): Promise<void> {
     const emailType = world.ContactTypeIDs['Email'] ?? world.ContactTypeIDs['Work Email'] ?? Object.values(world.ContactTypeIDs)[0];
-    for (const person of Object.values(world.People)) {
+    for (const def of CANONICAL_PEOPLE) {
+        const person = world.People[def.Email];
         const existing = await FindId(
             ctx,
             COMMON_ENTITIES.ContactMethod,
             `PersonID = '${person.ID}' AND Value = '${Quote(person.Email)}'`,
         );
-        if (existing) continue;
+        if (existing) {
+            assertCanonicalId(COMMON_ENTITIES.ContactMethod, person.Email, existing, def.ContactMethodID);
+            continue;
+        }
         const method = await ctx.Provider.GetEntityObject<mjBizAppsCommonContactMethodEntity>(COMMON_ENTITIES.ContactMethod, ctx.User);
         method.NewRecord();
+        method.ID = def.ContactMethodID;
         method.PersonID = person.ID;
         method.ContactTypeID = emailType;
         method.Value = person.Email;
@@ -236,16 +341,7 @@ async function loadRelationships(ctx: IntegrationCheckContext, world: WorldState
         world.RelationshipTypeIDs['Employment'] ??
         Object.values(world.RelationshipTypeIDs)[0];
 
-    const jobs: Array<{ Email: string; Org: string }> = [
-        { Email: `nora.calhoun@${WORLD_EMAIL_DOMAIN}`, Org: 'RIV' },
-        { Email: `ada.lovelace@${WORLD_EMAIL_DOMAIN}`, Org: 'BCP' },
-        { Email: `grace.hopper@${WORLD_EMAIL_DOMAIN}`, Org: 'HH' },
-        { Email: `alan.turing@${WORLD_EMAIL_DOMAIN}`, Org: 'SUM' },
-        { Email: `priya.shah@${WORLD_EMAIL_DOMAIN}`, Org: 'NGS' },
-        { Email: `marcus.webb@${WORLD_EMAIL_DOMAIN}`, Org: 'ATL' },
-    ];
-
-    for (const job of jobs) {
+    for (const job of CANONICAL_RELATIONSHIPS) {
         const person = world.People[job.Email];
         const org = world.Organizations[job.Org];
         const existing = await FindId(
@@ -253,13 +349,17 @@ async function loadRelationships(ctx: IntegrationCheckContext, world: WorldState
             COMMON_ENTITIES.Relationship,
             `FromPersonID = '${person.ID}' AND ToOrganizationID = '${org.ID}'`,
         );
-        if (existing) continue;
+        if (existing) {
+            assertCanonicalId(COMMON_ENTITIES.Relationship, `${job.Email} -> ${job.Org}`, existing, job.ID);
+            continue;
+        }
         const rel = await ctx.Provider.GetEntityObject<mjBizAppsCommonRelationshipEntity>(COMMON_ENTITIES.Relationship, ctx.User);
         rel.NewRecord();
+        rel.ID = job.ID;
         rel.RelationshipTypeID = employeeType;
         rel.FromPersonID = person.ID;
         rel.ToOrganizationID = org.ID;
-        rel.Title = person.FirstName === 'Nora' ? 'Director' : 'Staff';
+        rel.Title = job.Title;
         rel.Status = 'Active';
         await RequireSave(rel, `Relationship ${job.Email} → ${job.Org}`);
     }
