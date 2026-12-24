@@ -1,0 +1,548 @@
+[
+  {
+    "fields": {
+      "UserID": "@lookup:MJ: Users.Email=not.set@nowhere.com",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: People",
+      "Name": "People — Global Geographic Map",
+      "Description": "Clustered geographic map of active people plotted by primary address coordinates, color-coded by seniority level, with click-to-drill-down directory grid.",
+      "CategoryID": null,
+      "IsShared": true,
+      "IsDefault": false,
+      "CustomFilterState": false,
+      "SmartFilterEnabled": false,
+      "FilterState": {
+        "logic": "and",
+        "filters": [
+          { "field": "Status", "operator": "eq", "value": "Active" }
+        ]
+      },
+      "WhereClause": "",
+      "CustomWhereClause": false,
+      "SortState": "[{\"field\":\"DisplayName\",\"direction\":\"asc\"}]",
+      "ViewTypeID": "@lookup:MJ: View Types.Name=Map",
+      "GridState": {
+        "sortSettings": [
+          { "field": "DisplayName", "dir": "asc" }
+        ],
+        "columnSettings": [
+          { "Name": "DisplayName", "DisplayName": "Person", "orderIndex": 0, "width": 200, "pinned": "left" },
+          { "Name": "CurrentJobTitle", "DisplayName": "Job Title", "orderIndex": 1, "width": 180 },
+          { "Name": "CurrentOrganizationName", "DisplayName": "Organization", "orderIndex": 2, "width": 200 },
+          { "Name": "SeniorityLevel", "DisplayName": "Seniority", "orderIndex": 3, "width": 130 },
+          { "Name": "PrimaryJobFunction", "DisplayName": "Job Function", "orderIndex": 4, "width": 150 },
+          { "Name": "PrimaryAddressCity", "DisplayName": "City", "orderIndex": 5, "width": 130 },
+          { "Name": "PrimaryAddressState", "DisplayName": "State / Region", "orderIndex": 6, "width": 120 },
+          { "Name": "PrimaryAddressCountry", "DisplayName": "Country", "orderIndex": 7, "width": 120 },
+          { "Name": "PrimaryEmail", "DisplayName": "Email", "orderIndex": 8, "width": 210 },
+          { "Name": "Status", "DisplayName": "Status", "orderIndex": 9, "width": 100 }
+        ]
+      },
+      "DisplayState": {
+        "defaultMode": "grid",
+        "viewTypeConfigs": [
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Map",
+            "config": {
+              "renderMode": "cluster",
+              "latitudeField": "PrimaryAddressLatitude",
+              "longitudeField": "PrimaryAddressLongitude",
+              "regionField": "PrimaryAddressCountry",
+              "labelField": "DisplayName",
+              "colorByField": "SeniorityLevel",
+              "clusterEnabled": true,
+              "showUnmappedIndicator": true
+            }
+          },
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Grid",
+            "config": {
+              "density": "comfortable",
+              "showColumnFilters": false,
+              "showTotalsFooter": true,
+              "columnSummaries": {
+                "DisplayName": "count"
+              },
+              "conditionalFormatRules": [
+                { "id": "ppl-map-active", "field": "Status", "style": "badge", "op": "eq", "value": "Active", "tone": "success" },
+                { "id": "ppl-map-inactive", "field": "Status", "style": "badge", "op": "eq", "value": "Inactive", "tone": "neutral" },
+                { "id": "ppl-map-deceased", "field": "Status", "style": "badge", "op": "eq", "value": "Deceased", "tone": "warning" }
+              ]
+            }
+          }
+        ]
+      },
+      "ApprovalStatus": "Approved"
+    },
+    "primaryKey": {
+      "ID": "EB6AA79B-7CC7-4BEF-998F-322E6D90E8C4"
+    }
+  },
+  {
+    "fields": {
+      "UserID": "@lookup:MJ: Users.Email=not.set@nowhere.com",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: People",
+      "Name": "People — Directory & Party Inspector",
+      "Description": "Operational directory of active people with expandable Master-Detail access to live Job Functions, Activities, and Addresses form panels alongside Contact Methods.",
+      "CategoryID": null,
+      "IsShared": true,
+      "IsDefault": false,
+      "CustomFilterState": false,
+      "SmartFilterEnabled": false,
+      "FilterState": {
+        "logic": "and",
+        "filters": [
+          { "field": "Status", "operator": "eq", "value": "Active" }
+        ]
+      },
+      "WhereClause": "",
+      "CustomWhereClause": false,
+      "SortState": "[{\"field\":\"DisplayName\",\"direction\":\"asc\"}]",
+      "ViewTypeID": "@lookup:MJ: View Types.Name=Grid",
+      "GridState": {
+        "sortSettings": [
+          { "field": "DisplayName", "dir": "asc" }
+        ],
+        "columnSettings": [
+          { "Name": "DisplayName", "DisplayName": "Person", "orderIndex": 0, "width": 200, "pinned": "left" },
+          { "Name": "CurrentJobTitle", "DisplayName": "Job Title", "orderIndex": 1, "width": 180 },
+          { "Name": "CurrentOrganizationName", "DisplayName": "Organization", "orderIndex": 2, "width": 200 },
+          { "Name": "PrimaryJobFunction", "DisplayName": "Job Function", "orderIndex": 3, "width": 150 },
+          { "Name": "SeniorityLevel", "DisplayName": "Seniority", "orderIndex": 4, "width": 130 },
+          { "Name": "PrimaryEmail", "DisplayName": "Email", "orderIndex": 5, "width": 210 },
+          { "Name": "PrimaryPhone", "DisplayName": "Phone", "orderIndex": 6, "width": 140 },
+          { "Name": "PrimaryAddressCity", "DisplayName": "City", "orderIndex": 7, "width": 130 },
+          { "Name": "PrimaryAddressCountry", "DisplayName": "Country", "orderIndex": 8, "width": 120 },
+          { "Name": "Status", "DisplayName": "Status", "orderIndex": 9, "width": 100 }
+        ]
+      },
+      "DisplayState": {
+        "defaultMode": "grid",
+        "viewTypeConfigs": [
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Grid",
+            "config": {
+              "density": "comfortable",
+              "showColumnFilters": false,
+              "showTotalsFooter": true,
+              "columnSummaries": {
+                "DisplayName": "count"
+              },
+              "conditionalFormatRules": [
+                { "id": "ppl-active", "field": "Status", "style": "badge", "op": "eq", "value": "Active", "tone": "success" },
+                { "id": "ppl-inactive", "field": "Status", "style": "badge", "op": "eq", "value": "Inactive", "tone": "neutral" },
+                { "id": "ppl-deceased", "field": "Status", "style": "badge", "op": "eq", "value": "Deceased", "tone": "warning" }
+              ],
+              "masterDetail": {
+                "enabled": true,
+                "layout": "tabbed",
+                "maxDepth": 2,
+                "allowMultipleExpanded": true,
+                "panels": [
+                  {
+                    "id": "person-overview",
+                    "type": "record-overview",
+                    "title": "Person Summary",
+                    "fields": ["DisplayName", "Title", "CurrentOrganizationName", "CurrentJobTitle", "PrimaryJobFunction", "SeniorityLevel", "PrimaryEmail", "PrimaryPhone", "PrimaryAddressCity", "PrimaryAddressCountry", "SupervisorPerson", "Status"],
+                    "columns": 3,
+                    "showOpenRecordButton": true,
+                    "mode": "summary"
+                  },
+                  {
+                    "id": "person-job-functions-panel",
+                    "type": "form-contribution",
+                    "title": "Job Functions",
+                    "contributionKey": "personJobFunctions",
+                    "registrationKey": "form-panel:People:job-functions",
+                    "source": "class",
+                    "showChrome": false
+                  },
+                  {
+                    "id": "person-activities-panel",
+                    "type": "form-contribution",
+                    "title": "Activities",
+                    "contributionKey": "activities",
+                    "registrationKey": "form-panel:People:activities",
+                    "source": "class",
+                    "showChrome": false
+                  },
+                  {
+                    "id": "person-addresses-panel",
+                    "type": "form-contribution",
+                    "title": "Addresses",
+                    "contributionKey": "addresses",
+                    "registrationKey": "form-panel:People:addresses",
+                    "source": "class",
+                    "showChrome": false
+                  },
+                  {
+                    "id": "person-contact-methods",
+                    "type": "related-view",
+                    "title": "Contact Methods",
+                    "relatedEntityName": "MJ_BizApps_Common: Contact Methods",
+                    "foreignKeyField": "PersonID",
+                    "viewType": "Grid",
+                    "maxRows": 50
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ApprovalStatus": "Approved"
+    },
+    "primaryKey": {
+      "ID": "7F006170-EBBF-4194-BC32-892C5CA9E5F9"
+    }
+  },
+  {
+    "fields": {
+      "UserID": "@lookup:MJ: Users.Email=not.set@nowhere.com",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Organizations",
+      "Name": "Organizations — Regional Footprint Map",
+      "Description": "Choropleth and spatial footprint map of active organizations shaded by active people count across countries, with drill-down into organization details.",
+      "CategoryID": null,
+      "IsShared": true,
+      "IsDefault": false,
+      "CustomFilterState": false,
+      "SmartFilterEnabled": false,
+      "FilterState": {
+        "logic": "and",
+        "filters": [
+          { "field": "Status", "operator": "eq", "value": "Active" }
+        ]
+      },
+      "WhereClause": "",
+      "CustomWhereClause": false,
+      "SortState": "[{\"field\":\"ActivePersonCount\",\"direction\":\"desc\"},{\"field\":\"Name\",\"direction\":\"asc\"}]",
+      "ViewTypeID": "@lookup:MJ: View Types.Name=Map",
+      "GridState": {
+        "sortSettings": [
+          { "field": "ActivePersonCount", "dir": "desc" },
+          { "field": "Name", "dir": "asc" }
+        ],
+        "columnSettings": [
+          { "Name": "Name", "DisplayName": "Organization", "orderIndex": 0, "width": 230, "pinned": "left" },
+          { "Name": "OrganizationType", "DisplayName": "Type", "orderIndex": 1, "width": 150 },
+          { "Name": "Parent", "DisplayName": "Parent Organization", "orderIndex": 2, "width": 190 },
+          { "Name": "ActivePersonCount", "DisplayName": "Active People", "orderIndex": 3, "width": 120, "format": { "type": "number", "decimals": 0, "thousandsSeparator": true, "align": "right" } },
+          { "Name": "ChildOrgCount", "DisplayName": "Sub-Orgs", "orderIndex": 4, "width": 100, "format": { "type": "number", "decimals": 0, "align": "right" } },
+          { "Name": "PrimaryAddressCity", "DisplayName": "City", "orderIndex": 5, "width": 130 },
+          { "Name": "PrimaryAddressState", "DisplayName": "State / Region", "orderIndex": 6, "width": 120 },
+          { "Name": "PrimaryAddressCountry", "DisplayName": "Country", "orderIndex": 7, "width": 120 },
+          { "Name": "WebsiteDomain", "DisplayName": "Domain", "orderIndex": 8, "width": 170 },
+          { "Name": "Status", "DisplayName": "Status", "orderIndex": 9, "width": 100 }
+        ]
+      },
+      "DisplayState": {
+        "defaultMode": "grid",
+        "viewTypeConfigs": [
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Map",
+            "config": {
+              "renderMode": "choropleth",
+              "regionField": "PrimaryAddressCountry",
+              "latitudeField": "PrimaryAddressLatitude",
+              "longitudeField": "PrimaryAddressLongitude",
+              "labelField": "Name",
+              "colorByField": "OrganizationType",
+              "metricField": "ActivePersonCount",
+              "clusterEnabled": true,
+              "showUnmappedIndicator": true
+            }
+          },
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Grid",
+            "config": {
+              "density": "comfortable",
+              "showColumnFilters": false,
+              "showTotalsFooter": true,
+              "columnSummaries": {
+                "Name": "count",
+                "ActivePersonCount": "sum",
+                "ChildOrgCount": "sum"
+              },
+              "conditionalFormatRules": [
+                { "id": "org-map-active", "field": "Status", "style": "badge", "op": "eq", "value": "Active", "tone": "success" },
+                { "id": "org-map-inactive", "field": "Status", "style": "badge", "op": "eq", "value": "Inactive", "tone": "neutral" },
+                { "id": "org-map-dissolved", "field": "Status", "style": "badge", "op": "eq", "value": "Dissolved", "tone": "error" }
+              ]
+            }
+          }
+        ]
+      },
+      "ApprovalStatus": "Approved"
+    },
+    "primaryKey": {
+      "ID": "D17A03EE-65D9-477D-8321-283D255F0B3B"
+    }
+  },
+  {
+    "fields": {
+      "UserID": "@lookup:MJ: Users.Email=not.set@nowhere.com",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Organizations",
+      "Name": "Organizations — Hierarchy & Staff Console",
+      "Description": "Multi-entity organizations console with sticky headcount totals, recursive ParentID sub-organization expansion, live Addresses/Staff/Activities panels, Contact Methods, and instant Hierarchy Tree switch.",
+      "CategoryID": null,
+      "IsShared": true,
+      "IsDefault": false,
+      "CustomFilterState": false,
+      "SmartFilterEnabled": false,
+      "FilterState": {
+        "logic": "and",
+        "filters": [
+          { "field": "Status", "operator": "eq", "value": "Active" }
+        ]
+      },
+      "WhereClause": "",
+      "CustomWhereClause": false,
+      "SortState": "[{\"field\":\"ParentIDDepth\",\"direction\":\"asc\"},{\"field\":\"Name\",\"direction\":\"asc\"}]",
+      "ViewTypeID": "@lookup:MJ: View Types.Name=Grid",
+      "GridState": {
+        "sortSettings": [
+          { "field": "ParentIDDepth", "dir": "asc" },
+          { "field": "Name", "dir": "asc" }
+        ],
+        "columnSettings": [
+          { "Name": "Name", "DisplayName": "Organization", "orderIndex": 0, "width": 230, "pinned": "left" },
+          { "Name": "OrganizationType", "DisplayName": "Type", "orderIndex": 1, "width": 150 },
+          { "Name": "Parent", "DisplayName": "Parent Organization", "orderIndex": 2, "width": 190 },
+          { "Name": "ParentIDDepth", "DisplayName": "Depth", "orderIndex": 3, "width": 80, "format": { "type": "number", "decimals": 0, "align": "right" } },
+          { "Name": "ChildOrgCount", "DisplayName": "Sub-Orgs", "orderIndex": 4, "width": 95, "format": { "type": "number", "decimals": 0, "align": "right" } },
+          { "Name": "ActivePersonCount", "DisplayName": "Active People", "orderIndex": 5, "width": 120, "format": { "type": "number", "decimals": 0, "thousandsSeparator": true, "align": "right" } },
+          { "Name": "PrimaryAddressCity", "DisplayName": "City", "orderIndex": 6, "width": 130 },
+          { "Name": "PrimaryAddressCountry", "DisplayName": "Country", "orderIndex": 7, "width": 120 },
+          { "Name": "PrimaryEmail", "DisplayName": "Email", "orderIndex": 8, "width": 200 },
+          { "Name": "Status", "DisplayName": "Status", "orderIndex": 9, "width": 100 }
+        ]
+      },
+      "DisplayState": {
+        "defaultMode": "grid",
+        "viewTypeConfigs": [
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Grid",
+            "config": {
+              "density": "comfortable",
+              "showColumnFilters": false,
+              "showTotalsFooter": true,
+              "columnSummaries": {
+                "Name": "count",
+                "ChildOrgCount": "sum",
+                "ActivePersonCount": "sum"
+              },
+              "conditionalFormatRules": [
+                { "id": "org-active", "field": "Status", "style": "badge", "op": "eq", "value": "Active", "tone": "success" },
+                { "id": "org-inactive", "field": "Status", "style": "badge", "op": "eq", "value": "Inactive", "tone": "neutral" },
+                { "id": "org-dissolved", "field": "Status", "style": "badge", "op": "eq", "value": "Dissolved", "tone": "error" }
+              ],
+              "masterDetail": {
+                "enabled": true,
+                "layout": "tabbed",
+                "maxDepth": 4,
+                "allowMultipleExpanded": true,
+                "panels": [
+                  {
+                    "id": "org-overview",
+                    "type": "record-overview",
+                    "title": "Organization Summary",
+                    "fields": ["Name", "LegalName", "Acronym", "OrganizationType", "Parent", "Website", "PrimaryEmail", "PrimaryPhone", "PrimaryAddressCity", "PrimaryAddressCountry", "ActivePersonCount", "Status"],
+                    "columns": 3,
+                    "showOpenRecordButton": true,
+                    "mode": "summary"
+                  },
+                  {
+                    "id": "org-children",
+                    "type": "self-hierarchy",
+                    "title": "Subsidiaries & Chapters",
+                    "parentKeyField": "ParentID",
+                    "showEmptyChildrenState": true,
+                    "maxRows": 50
+                  },
+                  {
+                    "id": "org-staff-panel",
+                    "type": "form-contribution",
+                    "title": "Staff & Roster",
+                    "contributionKey": "staff",
+                    "registrationKey": "form-panel:Organizations:staff",
+                    "source": "class",
+                    "showChrome": false
+                  },
+                  {
+                    "id": "org-addresses-panel",
+                    "type": "form-contribution",
+                    "title": "Addresses",
+                    "contributionKey": "addresses",
+                    "registrationKey": "form-panel:Organizations:addresses",
+                    "source": "class",
+                    "showChrome": false
+                  },
+                  {
+                    "id": "org-activities-panel",
+                    "type": "form-contribution",
+                    "title": "Activities",
+                    "contributionKey": "activities",
+                    "registrationKey": "form-panel:Organizations:activities",
+                    "source": "class",
+                    "showChrome": false
+                  },
+                  {
+                    "id": "org-contact-methods",
+                    "type": "related-view",
+                    "title": "Contact Methods",
+                    "relatedEntityName": "MJ_BizApps_Common: Contact Methods",
+                    "foreignKeyField": "OrganizationID",
+                    "viewType": "Grid",
+                    "maxRows": 50
+                  },
+                  {
+                    "id": "org-relationships",
+                    "type": "related-view",
+                    "title": "Affiliated Relationships",
+                    "relatedEntityName": "MJ_BizApps_Common: Relationships",
+                    "foreignKeyField": "ToOrganizationID",
+                    "viewType": "Grid",
+                    "maxRows": 50
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Hierarchy",
+            "config": {
+              "parentField": "ParentID",
+              "nameField": "Name",
+              "subtitleField": "OrganizationType",
+              "orientation": "left-to-right",
+              "nodeStyle": "card",
+              "initialExpandDepth": 3,
+              "allowDragDropReparent": false,
+              "showSearch": true
+            }
+          }
+        ]
+      },
+      "ApprovalStatus": "Approved"
+    },
+    "primaryKey": {
+      "ID": "DFC6F425-0FC5-46DC-8F45-C520DAAB00E4"
+    }
+  },
+  {
+    "fields": {
+      "UserID": "@lookup:MJ: Users.Email=not.set@nowhere.com",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activities",
+      "Name": "Activities — Unified Touchpoint Timeline",
+      "Description": "Chronological feed of meetings, calls, emails, and logged touchpoints segmented by day and color-coded by activity type, with Master-Detail Grid inspection of linked parties and attachments.",
+      "CategoryID": null,
+      "IsShared": true,
+      "IsDefault": false,
+      "CustomFilterState": false,
+      "SmartFilterEnabled": false,
+      "FilterState": {
+        "logic": "and",
+        "filters": []
+      },
+      "WhereClause": "",
+      "CustomWhereClause": false,
+      "SortState": "[{\"field\":\"StartedAt\",\"direction\":\"desc\"}]",
+      "ViewTypeID": "@lookup:MJ: View Types.Name=Timeline",
+      "GridState": {
+        "sortSettings": [
+          { "field": "StartedAt", "dir": "desc" }
+        ],
+        "columnSettings": [
+          { "Name": "StartedAt", "DisplayName": "Started", "orderIndex": 0, "width": 165, "format": { "type": "datetime", "dateFormat": "medium" } },
+          { "Name": "Title", "DisplayName": "Activity", "orderIndex": 1, "width": 250, "pinned": "left" },
+          { "Name": "ActivityType", "DisplayName": "Type", "orderIndex": 2, "width": 130 },
+          { "Name": "Direction", "DisplayName": "Direction", "orderIndex": 3, "width": 105 },
+          { "Name": "Status", "DisplayName": "Status", "orderIndex": 4, "width": 110 },
+          { "Name": "Outcome", "DisplayName": "Outcome", "orderIndex": 5, "width": 120 },
+          { "Name": "Visibility", "DisplayName": "Visibility", "orderIndex": 6, "width": 100 },
+          { "Name": "Source", "DisplayName": "Source", "orderIndex": 7, "width": 105 },
+          { "Name": "LoggedByUser", "DisplayName": "Logged By", "orderIndex": 8, "width": 150 },
+          { "Name": "SentimentScore", "DisplayName": "Sentiment", "orderIndex": 9, "width": 100, "format": { "type": "number", "decimals": 2, "align": "right" } }
+        ]
+      },
+      "DisplayState": {
+        "defaultMode": "timeline",
+        "viewTypeConfigs": [
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Timeline",
+            "config": {
+              "layoutMode": "feed",
+              "dateFieldName": "StartedAt",
+              "endDateFieldName": "EndedAt",
+              "colorByField": "ActivityType",
+              "orientation": "vertical",
+              "sortOrder": "desc",
+              "segmentGrouping": "day"
+            }
+          },
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Grid",
+            "config": {
+              "density": "comfortable",
+              "showColumnFilters": false,
+              "conditionalFormatRules": [
+                { "id": "act-completed", "field": "Status", "style": "badge", "op": "eq", "value": "Completed", "tone": "success" },
+                { "id": "act-scheduled", "field": "Status", "style": "badge", "op": "eq", "value": "Scheduled", "tone": "info" },
+                { "id": "act-logged", "field": "Status", "style": "badge", "op": "eq", "value": "Logged", "tone": "brand" },
+                { "id": "act-failed", "field": "Status", "style": "badge", "op": "eq", "value": "Failed", "tone": "error" },
+                { "id": "act-cancelled", "field": "Status", "style": "badge", "op": "eq", "value": "Cancelled", "tone": "neutral" }
+              ],
+              "masterDetail": {
+                "enabled": true,
+                "layout": "tabbed",
+                "maxDepth": 2,
+                "allowMultipleExpanded": true,
+                "panels": [
+                  {
+                    "id": "activity-content-panel",
+                    "type": "form-contribution",
+                    "title": "Content & Details",
+                    "contributionKey": "content",
+                    "registrationKey": "form-panel:Activities:content",
+                    "source": "class",
+                    "showChrome": false
+                  },
+                  {
+                    "id": "activity-links-panel",
+                    "type": "form-contribution",
+                    "title": "Participants",
+                    "contributionKey": "links",
+                    "registrationKey": "form-panel:Activities:links",
+                    "source": "class",
+                    "showChrome": false
+                  },
+                  {
+                    "id": "activity-links-grid",
+                    "type": "related-view",
+                    "title": "Activity Links",
+                    "relatedEntityName": "MJ_BizApps_Common: Activity Links",
+                    "foreignKeyField": "ActivityID",
+                    "viewType": "Grid",
+                    "maxRows": 50
+                  },
+                  {
+                    "id": "activity-files-grid",
+                    "type": "related-view",
+                    "title": "Attachments",
+                    "relatedEntityName": "MJ_BizApps_Common: Activity Files",
+                    "foreignKeyField": "ActivityID",
+                    "viewType": "Grid",
+                    "maxRows": 50
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ApprovalStatus": "Approved"
+    },
+    "primaryKey": {
+      "ID": "3BD007C5-B108-45CD-92EC-F23ABAD4E13C"
+    }
+  }
+]
