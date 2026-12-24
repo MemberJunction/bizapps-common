@@ -4,7 +4,7 @@
   "name": "mj-bizapps-common",
   "displayName": "BizApps Common",
   "description": "Common business entities (Person, Organization, Address, ContactMethod, Relationship) shared across MemberJunction business applications",
-  "version": "7.1.0",
+  "version": "7.2.0",
   "license": "BUSL-1.1",
   "icon": "fa-solid fa-building-columns",
   "publisher": {
@@ -24,6 +24,19 @@
   },
   "metadata": {
     "directory": "metadata"
+  },
+  "certification": {
+    "suiteNames": [
+      "BizApps Common — Integration Tests"
+    ],
+    "testMetadataDirs": [
+      "metadata-optional/integration-test",
+      "metadata-optional/regression-test"
+    ],
+    "worldSeedScript": "test-harnesses/seed-common-world.mjs",
+    "worldManifestPath": "world-manifest.common.json",
+    "regressionSuiteName": "BizApps Common — UI Regression",
+    "uiRegressionEnabled": true
   },
   "packages": {
     "server": [

@@ -1,31 +1,207 @@
 [
   {
     "_comments": [
-      "People already show First/Last/Title/Email/Status. Add org + phone for directory scans.",
-      "PhotoURL stays off the grid (URL column); the form hero uses it.",
+      "Curated (Default) view columns for People (6 crisp columns) and Organizations (7 crisp columns).",
+      "AutoUpdateDefaultInView=false is pinned on every touched field so CodeGen preserves these defaults.",
+      "People: show DisplayName, Title, CurrentOrganizationName, PrimaryEmail, PrimaryPhone, Status;",
+      "hide FirstName/LastName (redundant with DisplayName), Email (superseded by PrimaryEmail),",
+      "LinkedUser (usually empty), and CurrentJobTitle (redundant with Title).",
+      "Organizations: show Name, OrganizationType, Website, PrimaryPhone, PrimaryAddressCity,",
+      "PrimaryAddressCountry, Status; hide Acronym, Email, and Phone (superseded by PrimaryPhone).",
       "Activity Files / Links / Relationships were Name-less so Explorer showed no useful columns."
     ],
     "fields": {
-      "DefaultInView": true
+      "DefaultInView": true,
+      "AutoUpdateDefaultInView": false,
+      "DefaultColumnWidth": 220
     },
     "primaryKey": {
-      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=CurrentOrganizationName"
-    },
-    "sync": {
-      "lastModified": "2026-09-02T01:02:41.950Z",
-      "checksum": "3980a054b5d6fcb2805ae6a0b030e114ef8da0fb49036cc2ea1cd1b3823228cd"
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=DisplayName"
     }
   },
   {
     "fields": {
-      "DefaultInView": true
+      "DefaultInView": true,
+      "AutoUpdateDefaultInView": false,
+      "DefaultColumnWidth": 180
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=Title"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": true,
+      "AutoUpdateDefaultInView": false,
+      "DefaultColumnWidth": 200
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=CurrentOrganizationName"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": true,
+      "AutoUpdateDefaultInView": false,
+      "DefaultColumnWidth": 220
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=PrimaryEmail"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": true,
+      "AutoUpdateDefaultInView": false,
+      "DefaultColumnWidth": 150
     },
     "primaryKey": {
       "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=PrimaryPhone"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": true,
+      "AutoUpdateDefaultInView": false,
+      "DefaultColumnWidth": 110
     },
-    "sync": {
-      "lastModified": "2026-09-02T01:02:41.919Z",
-      "checksum": "3980a054b5d6fcb2805ae6a0b030e114ef8da0fb49036cc2ea1cd1b3823228cd"
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=Status"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": false,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=FirstName"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": false,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=LastName"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": false,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=Email"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": false,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=LinkedUser"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": false,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=CurrentJobTitle"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": true,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=Name"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": true,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=OrganizationType"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": true,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=Website"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": true,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=PrimaryPhone"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": true,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=PrimaryAddressCity"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": true,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=PrimaryAddressCountry"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": true,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=Status"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": false,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=Acronym"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": false,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=Email"
+    }
+  },
+  {
+    "fields": {
+      "DefaultInView": false,
+      "AutoUpdateDefaultInView": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=Phone"
     }
   },
   {

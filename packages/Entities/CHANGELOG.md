@@ -1,5 +1,13 @@
 # Change Log - mj_generatedentities
 
+## 7.2.0
+
+### Minor Changes
+
+- 6be0e57: Ship five Layer 2 built-in Data Explorer `MJ: User Views` plus two Entity-Bound 360° Record Dashboards (`Person 360 — Record Dashboard` and `Organization 360 — Record Dashboard`, with eight parameterized companion views wired into inline Grid Row Expansion) for BizApps Common, with paired `UI`-role `MJ: Resource Permissions`, updated `metadata/.mj-sync.json` sync ordering (`user-views` → `dashboards` → `resource-permissions`), and `docs/BUILT_IN_VIEWS.md`.
+- 55ed76d: Curate `(Default)` view columns for `MJ_BizApps_Common: People` (6 columns: `DisplayName`, `Title`, `CurrentOrganizationName`, `PrimaryEmail`, `PrimaryPhone`, `Status` with explicit column widths) and `MJ_BizApps_Common: Organizations` (7 columns: `Name`, `OrganizationType`, `Website`, `PrimaryPhone`, `PrimaryAddressCity`, `PrimaryAddressCountry`, `Status`), hiding redundant/duplicate fields and pinning `AutoUpdateDefaultInView: false` so CodeGen preserves these defaults.
+- 5655f02: Fix PostgreSQL `Entity.SchemaName` casing for the three Contact Method Consent entities (`ConsentPurpose`, `ContactMethodConsent`, `ContactMethodConsentHistory`), restore any `EntityField` / `EntityFieldValue` metadata pruned by `R__RefreshMetadata.pg-only.sql` on upgraded PostgreSQL hosts running MJ v6.1.0+, and add CI + `pg-finalize.mjs` guards to prevent recurrence.
+
 ## 7.1.0
 
 ### Minor Changes

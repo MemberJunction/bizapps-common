@@ -1,0 +1,76 @@
+[
+  {
+    "primaryKey": {
+      "ID": "E70D339A-9462-4C56-90AC-A40ED30BCB26"
+    },
+    "fields": {
+      "Name": "REG-COMMON-0001 - People and Organizations Directory Smoke",
+      "Description": "Verifies that the Common application's People (CommonPeopleResource) and Organizations (CommonOrganizationsResource) directory surfaces render persisted Layer 1 COM-WORLD records resolved from world-manifest.common.json without console or page errors.",
+      "TypeID": "@lookup:MJ: Test Types.Name=Computer Use",
+      "Status": "Active",
+      "Tags": "release-fortress,regression-test,ui-regression,smoke,bizapps-common",
+      "InputDefinition": {
+        "goal": "Open the Common application in MJ Explorer. On the People tab (CommonPeopleResource), confirm the seeded record for Nora Calhoun ({{world.records.mj-bizapps-common.people.nora-calhoun}}) is visible and opens cleanly. Switch to the Organizations tab (CommonOrganizationsResource) and confirm Riverside Library ({{world.records.mj-bizapps-common.organizations.riv}}) renders with Active status and no console errors.",
+        "startUrl": "{{baseUrl}}/app/Common/People?recordId={{world.records.mj-bizapps-common.people.nora-calhoun}}",
+        "allowedDomains": [
+          "localhost"
+        ]
+      },
+      "ExpectedOutcomes": {
+        "goalCompleted": true,
+        "finalUrlPattern": "{{baseUrl}}",
+        "minConfidence": 0.7,
+        "maxSteps": 20,
+        "judgeValidationCriteria": [
+          "The Common People directory loads and displays Nora Calhoun with Active status and title Director",
+          "The Common Organizations directory loads and displays Riverside Library with type Non-Profit and Active status",
+          "No error banner, failed GraphQL alert, or blank screen is visible"
+        ]
+      },
+      "Configuration": {
+        "testId": "REG-COMMON-0001",
+        "worldManifestInput": "world-manifest.common.json",
+        "targetRecordRefs": [
+          "{{world.records.mj-bizapps-common.people.nora-calhoun}}",
+          "{{world.records.mj-bizapps-common.organizations.riv}}"
+        ],
+        "headless": true,
+        "maxSteps": 20,
+        "maxExecutionTime": 240000,
+        "viewportWidth": 1280,
+        "viewportHeight": 720,
+        "controllerPromptName": "Computer Use - Controller",
+        "judgePromptName": "Computer Use - Judge",
+        "judgeFrequency": "EveryNSteps:3",
+        "oracles": [
+          {
+            "type": "goal-completion",
+            "weight": 0.5,
+            "config": {
+              "minConfidence": 0.7
+            }
+          },
+          {
+            "type": "url-match",
+            "weight": 0.3,
+            "config": {
+              "pattern": "{{baseUrl}}"
+            }
+          },
+          {
+            "type": "step-count",
+            "weight": 0.2,
+            "config": {
+              "maxSteps": 20
+            }
+          }
+        ],
+        "scoringWeights": {
+          "goal-completion": 0.5,
+          "url-match": 0.3,
+          "step-count": 0.2
+        }
+      }
+    }
+  }
+]

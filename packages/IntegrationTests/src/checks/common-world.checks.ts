@@ -6,7 +6,12 @@ import {
     type NamedCheck,
 } from '@memberjunction/testing-integration/registry';
 import { WORLD_EMAIL_DOMAIN } from '../entity-names.js';
-import { LoadWorld } from '../world/load-world.js';
+import { COMMON_WORLD_APP_SLUG } from '../world/canonical-ids.js';
+import {
+    EXPECTED_CANONICAL_RECORD_COUNT,
+    LoadWorld,
+    VerifyAndEmitCommonWorldManifest,
+} from '../world/load-world.js';
 import { World } from '../world/world.js';
 
 const checks: NamedCheck[] = [
@@ -52,6 +57,19 @@ const checks: NamedCheck[] = [
             const elena = rows.find((r) => r.Email === `elena.voss@${WORLD_EMAIL_DOMAIN}`);
             Assert(!!elena?.PhotoURL, 'Elena PhotoURL missing');
             Assert(elena!.PhotoURL === WorldAvatarURL(elena!.Email), 'Elena PhotoURL should be the CC0 lorelei avatar');
+        },
+    },
+    {
+        Id: 'common-world.CW3',
+        Name: 'CW3 — COM-WORLD verifies all 99 canonical IDs and writes world-manifest.common.json',
+        RequiresMutation: true,
+        Fn: async (ctx: IntegrationCheckContext) => {
+            await LoadWorld(ctx);
+            const manifest = await VerifyAndEmitCommonWorldManifest(ctx);
+            const ownCount = Object.values(manifest.Records).filter(
+                (r) => r.AppSlug === COMMON_WORLD_APP_SLUG && r.Scratch !== true,
+            ).length;
+            AssertEqual(ownCount, EXPECTED_CANONICAL_RECORD_COUNT, 'emitted canonical record count');
         },
     },
 ];
