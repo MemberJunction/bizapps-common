@@ -1,0 +1,568 @@
+[
+  {
+    "fields": {
+      "UserID": "@lookup:MJ: Users.Email=not.set@nowhere.com",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Links",
+      "Name": "Person 360 — Activity Breakdown by Role",
+      "Description": "Donut chart breaking down a bound Person's logged activities by participation role (Organizer, Attendee, From, To, Regarding).",
+      "CategoryID": null,
+      "IsShared": true,
+      "IsDefault": false,
+      "CustomFilterState": false,
+      "SmartFilterEnabled": false,
+      "FilterState": {
+        "logic": "and",
+        "filters": [
+          { "field": "Entity", "operator": "eq", "value": "MJ_BizApps_Common: People" }
+        ]
+      },
+      "WhereClause": "",
+      "CustomWhereClause": false,
+      "SortState": "[{\"field\":\"__mj_CreatedAt\",\"direction\":\"desc\"}]",
+      "ViewTypeID": "@lookup:MJ: View Types.Name=Chart",
+      "GridState": {
+        "sortSettings": [
+          { "field": "__mj_CreatedAt", "dir": "desc" }
+        ],
+        "columnSettings": [
+          { "Name": "Activity", "DisplayName": "Activity", "orderIndex": 0, "width": 240 },
+          { "Name": "Role", "DisplayName": "Role", "orderIndex": 1, "width": 120 },
+          { "Name": "IdentityKind", "DisplayName": "Channel", "orderIndex": 2, "width": 110 },
+          { "Name": "IdentityValue", "DisplayName": "Address / Handle", "orderIndex": 3, "width": 200 },
+          { "Name": "__mj_CreatedAt", "DisplayName": "Logged At", "orderIndex": 4, "width": 150, "format": { "type": "datetime", "dateFormat": "medium" } }
+        ]
+      },
+      "DisplayState": {
+        "defaultMode": "grid",
+        "enabledViewTypeIds": [
+          "@lookup:MJ: View Types.Name=Chart",
+          "@lookup:MJ: View Types.Name=Grid"
+        ],
+        "viewTypeConfigs": [
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Chart",
+            "config": {
+              "chartType": "donut",
+              "categoryField": "Role",
+              "valueField": "ID",
+              "op": "count",
+              "sortBy": "value_desc",
+              "legendPosition": "right"
+            }
+          }
+        ]
+      },
+      "Properties": [
+        {
+          "Name": "RecordUUID",
+          "Type": "uuid",
+          "Description": "Primary key of the bound MJ_BizApps_Common: People record.",
+          "IsRequired": false,
+          "Target": {
+            "Field": "RecordUUID",
+            "Operator": "="
+          }
+        }
+      ],
+      "ApprovalStatus": "Approved"
+    },
+    "primaryKey": {
+      "ID": "264DFBAA-57C0-4AF2-A1D5-2AFF93218C1E"
+    }
+  },
+  {
+    "fields": {
+      "UserID": "@lookup:MJ: Users.Email=not.set@nowhere.com",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Relationships",
+      "Name": "Person 360 — Relationships & Affiliations",
+      "Description": "Organization and peer relationships involving a bound Person across both outbound and inbound links.",
+      "CategoryID": null,
+      "IsShared": true,
+      "IsDefault": false,
+      "CustomFilterState": false,
+      "SmartFilterEnabled": false,
+      "FilterState": {
+        "logic": "and",
+        "filters": []
+      },
+      "WhereClause": "",
+      "CustomWhereClause": false,
+      "SortState": "[{\"field\":\"Status\",\"direction\":\"asc\"},{\"field\":\"StartDate\",\"direction\":\"desc\"}]",
+      "ViewTypeID": "@lookup:MJ: View Types.Name=Grid",
+      "GridState": {
+        "sortSettings": [
+          { "field": "Status", "dir": "asc" },
+          { "field": "StartDate", "dir": "desc" }
+        ],
+        "columnSettings": [
+          { "Name": "RelationshipType", "DisplayName": "Relationship", "orderIndex": 0, "width": 150 },
+          { "Name": "ToOrganization", "DisplayName": "Organization", "orderIndex": 1, "width": 190 },
+          { "Name": "ToPerson", "DisplayName": "Related Person", "orderIndex": 2, "width": 170 },
+          { "Name": "FromPerson", "DisplayName": "From Person", "orderIndex": 3, "width": 160 },
+          { "Name": "Title", "DisplayName": "Title / Role", "orderIndex": 4, "width": 160 },
+          { "Name": "Status", "DisplayName": "Status", "orderIndex": 5, "width": 100 },
+          { "Name": "StartDate", "DisplayName": "Start", "orderIndex": 6, "width": 115, "format": { "type": "date", "dateFormat": "medium" } },
+          { "Name": "EndDate", "DisplayName": "End", "orderIndex": 7, "width": 115, "format": { "type": "date", "dateFormat": "medium" } }
+        ]
+      },
+      "DisplayState": {
+        "defaultMode": "grid",
+        "enabledViewTypeIds": [
+          "@lookup:MJ: View Types.Name=Grid"
+        ],
+        "viewTypeConfigs": [
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Grid",
+            "config": {
+              "density": "compact",
+              "showColumnFilters": false,
+              "conditionalFormatRules": [
+                { "id": "p360-rel-active", "field": "Status", "style": "badge", "op": "eq", "value": "Active", "tone": "success" },
+                { "id": "p360-rel-ended", "field": "Status", "style": "badge", "op": "eq", "value": "Ended", "tone": "neutral" }
+              ]
+            }
+          }
+        ]
+      },
+      "Properties": [
+        {
+          "Name": "FromPersonID",
+          "Type": "uuid",
+          "Description": "Optional direct filter on outbound FromPersonID.",
+          "IsRequired": false,
+          "Target": {
+            "Field": "FromPersonID",
+            "Operator": "="
+          }
+        }
+      ],
+      "ApprovalStatus": "Approved"
+    },
+    "primaryKey": {
+      "ID": "CC6376ED-B545-4480-BC95-00E32D2E8FB2"
+    }
+  },
+  {
+    "fields": {
+      "UserID": "@lookup:MJ: Users.Email=not.set@nowhere.com",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Contact Methods",
+      "Name": "Person 360 — Contact Channels",
+      "Description": "Email, phone, and messaging contact channels for a bound Person ordered with primary channels first.",
+      "CategoryID": null,
+      "IsShared": true,
+      "IsDefault": false,
+      "CustomFilterState": false,
+      "SmartFilterEnabled": false,
+      "FilterState": {
+        "logic": "and",
+        "filters": []
+      },
+      "WhereClause": "",
+      "CustomWhereClause": false,
+      "SortState": "[{\"field\":\"IsPrimary\",\"direction\":\"desc\"},{\"field\":\"ContactType\",\"direction\":\"asc\"}]",
+      "ViewTypeID": "@lookup:MJ: View Types.Name=Grid",
+      "GridState": {
+        "sortSettings": [
+          { "field": "IsPrimary", "dir": "desc" },
+          { "field": "ContactType", "dir": "asc" }
+        ],
+        "columnSettings": [
+          { "Name": "ContactType", "DisplayName": "Channel", "orderIndex": 0, "width": 130 },
+          { "Name": "Value", "DisplayName": "Value", "orderIndex": 1, "width": 230 },
+          { "Name": "Label", "DisplayName": "Label", "orderIndex": 2, "width": 130 },
+          { "Name": "IsPrimary", "DisplayName": "Primary", "orderIndex": 3, "width": 90, "format": { "type": "boolean", "booleanDisplay": "icon" } }
+        ]
+      },
+      "DisplayState": {
+        "defaultMode": "grid",
+        "enabledViewTypeIds": [
+          "@lookup:MJ: View Types.Name=Grid"
+        ],
+        "viewTypeConfigs": [
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Grid",
+            "config": {
+              "density": "compact",
+              "showColumnFilters": false
+            }
+          }
+        ]
+      },
+      "Properties": [
+        {
+          "Name": "PersonID",
+          "Type": "uuid",
+          "Description": "Primary key of the bound MJ_BizApps_Common: People record.",
+          "IsRequired": false,
+          "Target": {
+            "Field": "PersonID",
+            "Operator": "="
+          }
+        }
+      ],
+      "ApprovalStatus": "Approved"
+    },
+    "primaryKey": {
+      "ID": "2735A0EE-F37B-4D39-BE64-A852482342CA"
+    }
+  },
+  {
+    "fields": {
+      "UserID": "@lookup:MJ: Users.Email=not.set@nowhere.com",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Address Links",
+      "Name": "Person 360 — Linked Addresses",
+      "Description": "Physical and mailing addresses linked to a bound Person ordered by primary flag and rank.",
+      "CategoryID": null,
+      "IsShared": true,
+      "IsDefault": false,
+      "CustomFilterState": false,
+      "SmartFilterEnabled": false,
+      "FilterState": {
+        "logic": "and",
+        "filters": [
+          { "field": "Entity", "operator": "eq", "value": "MJ_BizApps_Common: People" }
+        ]
+      },
+      "WhereClause": "",
+      "CustomWhereClause": false,
+      "SortState": "[{\"field\":\"IsPrimary\",\"direction\":\"desc\"},{\"field\":\"Rank\",\"direction\":\"asc\"}]",
+      "ViewTypeID": "@lookup:MJ: View Types.Name=Grid",
+      "GridState": {
+        "sortSettings": [
+          { "field": "IsPrimary", "dir": "desc" },
+          { "field": "Rank", "dir": "asc" }
+        ],
+        "columnSettings": [
+          { "Name": "AddressType", "DisplayName": "Type", "orderIndex": 0, "width": 130 },
+          { "Name": "Address", "DisplayName": "Address", "orderIndex": 1, "width": 280 },
+          { "Name": "IsPrimary", "DisplayName": "Primary", "orderIndex": 2, "width": 90, "format": { "type": "boolean", "booleanDisplay": "icon" } },
+          { "Name": "Rank", "DisplayName": "Rank", "orderIndex": 3, "width": 80, "format": { "type": "number", "decimals": 0, "align": "right" } }
+        ]
+      },
+      "DisplayState": {
+        "defaultMode": "grid",
+        "enabledViewTypeIds": [
+          "@lookup:MJ: View Types.Name=Grid"
+        ],
+        "viewTypeConfigs": [
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Grid",
+            "config": {
+              "density": "compact",
+              "showColumnFilters": false
+            }
+          }
+        ]
+      },
+      "Properties": [
+        {
+          "Name": "RecordID",
+          "Type": "string",
+          "Description": "Primary key string of the bound MJ_BizApps_Common: People record.",
+          "IsRequired": false,
+          "Target": {
+            "Field": "RecordID",
+            "Operator": "="
+          }
+        }
+      ],
+      "ApprovalStatus": "Approved"
+    },
+    "primaryKey": {
+      "ID": "D42B9C3C-63C4-490A-8B0E-2A8EB6B4A56F"
+    }
+  },
+  {
+    "fields": {
+      "UserID": "@lookup:MJ: Users.Email=not.set@nowhere.com",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: People",
+      "Name": "Organization 360 — People by Function & Seniority",
+      "Description": "Pivot matrix with data bars summarizing a bound Organization's staff across primary job functions and seniority levels.",
+      "CategoryID": null,
+      "IsShared": true,
+      "IsDefault": false,
+      "CustomFilterState": false,
+      "SmartFilterEnabled": false,
+      "FilterState": {
+        "logic": "and",
+        "filters": [
+          { "field": "Status", "operator": "eq", "value": "Active" }
+        ]
+      },
+      "WhereClause": "",
+      "CustomWhereClause": false,
+      "SortState": "[{\"field\":\"DisplayName\",\"direction\":\"asc\"}]",
+      "ViewTypeID": "@lookup:MJ: View Types.Name=Pivot",
+      "GridState": {
+        "sortSettings": [
+          { "field": "DisplayName", "dir": "asc" }
+        ],
+        "columnSettings": [
+          { "Name": "DisplayName", "DisplayName": "Person", "orderIndex": 0, "width": 190 },
+          { "Name": "CurrentJobTitle", "DisplayName": "Job Title", "orderIndex": 1, "width": 175 },
+          { "Name": "PrimaryJobFunction", "DisplayName": "Job Function", "orderIndex": 2, "width": 150 },
+          { "Name": "SeniorityLevel", "DisplayName": "Seniority", "orderIndex": 3, "width": 125 },
+          { "Name": "PrimaryEmail", "DisplayName": "Email", "orderIndex": 4, "width": 200 }
+        ]
+      },
+      "DisplayState": {
+        "defaultMode": "grid",
+        "enabledViewTypeIds": [
+          "@lookup:MJ: View Types.Name=Pivot",
+          "@lookup:MJ: View Types.Name=Grid"
+        ],
+        "viewTypeConfigs": [
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Pivot",
+            "config": {
+              "rowFields": ["PrimaryJobFunction"],
+              "columnFields": ["SeniorityLevel"],
+              "values": [
+                { "field": "ID", "op": "count", "label": "People", "format": "integer" },
+                { "field": "ID", "op": "count", "label": "Share", "showAs": "percent_of_row", "format": "percent", "decimals": 0 }
+              ],
+              "showGrandTotals": true,
+              "showSubtotals": false,
+              "cellVisualization": "databars",
+              "colorScale": "distinct-columns",
+              "colorByColumn": true
+            }
+          }
+        ]
+      },
+      "Properties": [
+        {
+          "Name": "CurrentOrganizationID",
+          "Type": "uuid",
+          "Description": "Primary key of the bound MJ_BizApps_Common: Organizations record.",
+          "IsRequired": false,
+          "Target": {
+            "Field": "CurrentOrganizationID",
+            "Operator": "="
+          }
+        }
+      ],
+      "ApprovalStatus": "Approved"
+    },
+    "primaryKey": {
+      "ID": "4058A128-915B-4B31-9624-35A848B47BA7"
+    }
+  },
+  {
+    "fields": {
+      "UserID": "@lookup:MJ: Users.Email=not.set@nowhere.com",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Links",
+      "Name": "Organization 360 — Activity Participation",
+      "Description": "Bar chart summarizing a bound Organization's linked activities by participation role with drill-down.",
+      "CategoryID": null,
+      "IsShared": true,
+      "IsDefault": false,
+      "CustomFilterState": false,
+      "SmartFilterEnabled": false,
+      "FilterState": {
+        "logic": "and",
+        "filters": [
+          { "field": "Entity", "operator": "eq", "value": "MJ_BizApps_Common: Organizations" }
+        ]
+      },
+      "WhereClause": "",
+      "CustomWhereClause": false,
+      "SortState": "[{\"field\":\"__mj_CreatedAt\",\"direction\":\"desc\"}]",
+      "ViewTypeID": "@lookup:MJ: View Types.Name=Chart",
+      "GridState": {
+        "sortSettings": [
+          { "field": "__mj_CreatedAt", "dir": "desc" }
+        ],
+        "columnSettings": [
+          { "Name": "Activity", "DisplayName": "Activity", "orderIndex": 0, "width": 240 },
+          { "Name": "Role", "DisplayName": "Role", "orderIndex": 1, "width": 120 },
+          { "Name": "IdentityValue", "DisplayName": "Handle", "orderIndex": 2, "width": 190 },
+          { "Name": "__mj_CreatedAt", "DisplayName": "Logged At", "orderIndex": 3, "width": 150, "format": { "type": "datetime", "dateFormat": "medium" } }
+        ]
+      },
+      "DisplayState": {
+        "defaultMode": "grid",
+        "enabledViewTypeIds": [
+          "@lookup:MJ: View Types.Name=Chart",
+          "@lookup:MJ: View Types.Name=Grid"
+        ],
+        "viewTypeConfigs": [
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Chart",
+            "config": {
+              "chartType": "bar",
+              "categoryField": "Role",
+              "valueField": "ID",
+              "op": "count",
+              "sortBy": "value_desc",
+              "legendPosition": "hidden",
+              "valueFormat": "integer"
+            }
+          }
+        ]
+      },
+      "Properties": [
+        {
+          "Name": "RecordUUID",
+          "Type": "uuid",
+          "Description": "Primary key of the bound MJ_BizApps_Common: Organizations record.",
+          "IsRequired": false,
+          "Target": {
+            "Field": "RecordUUID",
+            "Operator": "="
+          }
+        }
+      ],
+      "ApprovalStatus": "Approved"
+    },
+    "primaryKey": {
+      "ID": "72F22462-32F2-4794-810F-6026A1B481BD"
+    }
+  },
+  {
+    "fields": {
+      "UserID": "@lookup:MJ: Users.Email=not.set@nowhere.com",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: People",
+      "Name": "Organization 360 — Staff & Key Contacts",
+      "Description": "Active people affiliated with a bound Organization showing job title, seniority, email, and primary location.",
+      "CategoryID": null,
+      "IsShared": true,
+      "IsDefault": false,
+      "CustomFilterState": false,
+      "SmartFilterEnabled": false,
+      "FilterState": {
+        "logic": "and",
+        "filters": [
+          { "field": "Status", "operator": "eq", "value": "Active" }
+        ]
+      },
+      "WhereClause": "",
+      "CustomWhereClause": false,
+      "SortState": "[{\"field\":\"DisplayName\",\"direction\":\"asc\"}]",
+      "ViewTypeID": "@lookup:MJ: View Types.Name=Grid",
+      "GridState": {
+        "sortSettings": [
+          { "field": "DisplayName", "dir": "asc" }
+        ],
+        "columnSettings": [
+          { "Name": "DisplayName", "DisplayName": "Person", "orderIndex": 0, "width": 190 },
+          { "Name": "CurrentJobTitle", "DisplayName": "Title", "orderIndex": 1, "width": 170 },
+          { "Name": "SeniorityLevel", "DisplayName": "Seniority", "orderIndex": 2, "width": 120 },
+          { "Name": "PrimaryEmail", "DisplayName": "Email", "orderIndex": 3, "width": 200 },
+          { "Name": "PrimaryAddressCity", "DisplayName": "City", "orderIndex": 4, "width": 125 },
+          { "Name": "PrimaryAddressCountry", "DisplayName": "Country", "orderIndex": 5, "width": 115 }
+        ]
+      },
+      "DisplayState": {
+        "defaultMode": "grid",
+        "enabledViewTypeIds": [
+          "@lookup:MJ: View Types.Name=Grid",
+          "@lookup:MJ: View Types.Name=Map"
+        ],
+        "viewTypeConfigs": [
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Grid",
+            "config": {
+              "density": "compact",
+              "showColumnFilters": false
+            }
+          },
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Map",
+            "config": {
+              "renderMode": "point",
+              "latitudeField": "PrimaryAddressLatitude",
+              "longitudeField": "PrimaryAddressLongitude",
+              "regionField": "PrimaryAddressCountry",
+              "labelField": "DisplayName",
+              "colorByField": "SeniorityLevel",
+              "showUnmappedIndicator": true
+            }
+          }
+        ]
+      },
+      "Properties": [
+        {
+          "Name": "CurrentOrganizationID",
+          "Type": "uuid",
+          "Description": "Primary key of the bound MJ_BizApps_Common: Organizations record.",
+          "IsRequired": false,
+          "Target": {
+            "Field": "CurrentOrganizationID",
+            "Operator": "="
+          }
+        }
+      ],
+      "ApprovalStatus": "Approved"
+    },
+    "primaryKey": {
+      "ID": "C521BB8D-5C58-4AA8-90D2-A4B9737B2849"
+    }
+  },
+  {
+    "fields": {
+      "UserID": "@lookup:MJ: Users.Email=not.set@nowhere.com",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Address Links",
+      "Name": "Organization 360 — Locations & Addresses",
+      "Description": "Headquarters, branch, and billing addresses linked to a bound Organization ordered by primary flag and rank.",
+      "CategoryID": null,
+      "IsShared": true,
+      "IsDefault": false,
+      "CustomFilterState": false,
+      "SmartFilterEnabled": false,
+      "FilterState": {
+        "logic": "and",
+        "filters": [
+          { "field": "Entity", "operator": "eq", "value": "MJ_BizApps_Common: Organizations" }
+        ]
+      },
+      "WhereClause": "",
+      "CustomWhereClause": false,
+      "SortState": "[{\"field\":\"IsPrimary\",\"direction\":\"desc\"},{\"field\":\"Rank\",\"direction\":\"asc\"}]",
+      "ViewTypeID": "@lookup:MJ: View Types.Name=Grid",
+      "GridState": {
+        "sortSettings": [
+          { "field": "IsPrimary", "dir": "desc" },
+          { "field": "Rank", "dir": "asc" }
+        ],
+        "columnSettings": [
+          { "Name": "AddressType", "DisplayName": "Location Type", "orderIndex": 0, "width": 135 },
+          { "Name": "Address", "DisplayName": "Address", "orderIndex": 1, "width": 280 },
+          { "Name": "IsPrimary", "DisplayName": "Primary", "orderIndex": 2, "width": 90, "format": { "type": "boolean", "booleanDisplay": "icon" } },
+          { "Name": "Rank", "DisplayName": "Rank", "orderIndex": 3, "width": 80, "format": { "type": "number", "decimals": 0, "align": "right" } }
+        ]
+      },
+      "DisplayState": {
+        "defaultMode": "grid",
+        "enabledViewTypeIds": [
+          "@lookup:MJ: View Types.Name=Grid"
+        ],
+        "viewTypeConfigs": [
+          {
+            "viewTypeId": "@lookup:MJ: View Types.Name=Grid",
+            "config": {
+              "density": "compact",
+              "showColumnFilters": false
+            }
+          }
+        ]
+      },
+      "Properties": [
+        {
+          "Name": "RecordID",
+          "Type": "string",
+          "Description": "Primary key string of the bound MJ_BizApps_Common: Organizations record.",
+          "IsRequired": false,
+          "Target": {
+            "Field": "RecordID",
+            "Operator": "="
+          }
+        }
+      ],
+      "ApprovalStatus": "Approved"
+    },
+    "primaryKey": {
+      "ID": "8E294F62-E091-42F7-AC05-B53AE2EC2924"
+    }
+  }
+]
