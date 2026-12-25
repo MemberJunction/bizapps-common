@@ -410,7 +410,7 @@ export class PartyFieldComponent implements OnInit, DoCheck, OnDestroy {
      * mj-combobox re-reads its text from Data only while the text is empty, so a name that arrives
      * after the ID was shown has to be pushed: Data first, then the value. A test seam.
      */
-    protected RefreshComboboxText(): void {
+    protected RefreshComboboxText(): void {  // case-violation-ok-legacy-back-compat: Legacy protected member (>14d) — renaming breaks existing subclasses
         if (this.combobox) {
             this.combobox.Data = this.Options;
             this.combobox.writeValue(this.CurrentID);

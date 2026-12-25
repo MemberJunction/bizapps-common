@@ -19,7 +19,7 @@ import { ActivityArtifactBadgeComponent } from '../activity-artifact-badge/activ
 import { LoadActivityArtifactsByIDs, OpenLinkedArtifact, ResolveActivityArtifactBadge, type ActivityArtifactBadgeState, type ActivityArtifactSummary } from '../../data/activity-artifact';
 const ACTIVITIES_ENTITY = 'MJ_BizApps_Common: Activities';
 
-export interface ActivityTypeStyle {
+export interface ActivityTypeStyle {  // case-violation-ok-legacy-back-compat: Legacy exported type contract (>14d) — renaming breaks consumers
     icon: string;
     color: string;
     bgGradient: string;

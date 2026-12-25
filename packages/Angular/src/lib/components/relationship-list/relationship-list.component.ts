@@ -604,7 +604,7 @@ export class RelationshipListComponent {
      *
      * @fires Navigate With a {@link RecordNavigationEvent} payload
      */
-    onNavigateToTarget(item: RelationshipDisplayItem, event: MouseEvent): void {
+    onNavigateToTarget(item: RelationshipDisplayItem, event: MouseEvent): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!item.TargetEntityName || !item.TargetID) return;
         event.stopPropagation();
 
@@ -625,7 +625,7 @@ export class RelationshipListComponent {
      * Resets the add form to defaults, creates a new draft relationship entity,
      * and closes any active inline edit.
      */
-    async onShowAdd(): Promise<void> {
+    async onShowAdd(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.AddForm = this.createEmptyAddForm();
         this.ShowAddForm = true;
         this.EditingId = null;
@@ -658,7 +658,7 @@ export class RelationshipListComponent {
     /**
      * Closes the "Add Relationship" form panel without saving.
      */
-    onCancelAdd(): void {
+    onCancelAdd(): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (this._collection && this.DraftRelationship) {
             this._collection.Remove(this.DraftRelationship);
         }
@@ -671,7 +671,7 @@ export class RelationshipListComponent {
      * Handles a change to the relationship type in the add form.
      * Clears any selected target, key and name, so the link field resets for the new category.
      */
-    onAddTypeChange(): void {
+    onAddTypeChange(): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (this.DraftRelationship) {
             this.DraftRelationship.ToPersonID = null;
             this.DraftRelationship.ToOrganizationID = null;
@@ -689,7 +689,7 @@ export class RelationshipListComponent {
      * Returns the category key of the currently selected relationship type
      * in the add form (e.g., `'PersonToOrganization'`).
      */
-    getAddCategory(): string {
+    getAddCategory(): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!this.AddForm.TypeID) return '—';
         const normalized = NormalizeUUID(this.AddForm.TypeID);
         const rt = this.relationshipTypeMap.get(normalized) ||
@@ -716,7 +716,7 @@ export class RelationshipListComponent {
     /**
      * Converts raw category keys into friendly display labels.
      */
-    getCategoryFriendlyName(category: string): string {
+    getCategoryFriendlyName(category: string): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         switch (category) {
             case 'PersonToPerson': return 'Person to Person';
             case 'PersonToOrganization': return 'Person to Organization';
@@ -739,7 +739,7 @@ export class RelationshipListComponent {
     /**
      * Persists the new relationship from the add form.
      */
-    async onSaveAdd(): Promise<void> {
+    async onSaveAdd(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!this.DraftRelationship || !this.AddForm.TypeID || !this.HasValidAddTarget) return;
 
         this.Saving = true;
@@ -792,7 +792,7 @@ export class RelationshipListComponent {
      *
      * @param rel - The relationship entity to edit
      */
-    onEdit(rel: mjBizAppsCommonRelationshipEntity): void {
+    onEdit(rel: mjBizAppsCommonRelationshipEntity): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.EditForm = {
             TypeID: rel.RelationshipTypeID,
             Title: rel.Title || '',
@@ -811,7 +811,7 @@ export class RelationshipListComponent {
     /**
      * Cancels the current edit operation and returns to display mode.
      */
-    onCancelEdit(): void {
+    onCancelEdit(): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.EditingId = null;
         this.cdr.detectChanges();
     }
@@ -821,7 +821,7 @@ export class RelationshipListComponent {
      *
      * Triggers change detection so the category display updates.
      */
-    onEditTypeChange(): void {
+    onEditTypeChange(): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.cdr.detectChanges();
     }
 
@@ -829,7 +829,7 @@ export class RelationshipListComponent {
      * Returns the category key of the currently selected relationship type
      * in the edit form (e.g., `'PersonToOrganization'`).
      */
-    getEditCategory(): string {
+    getEditCategory(): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!this.EditForm.TypeID) return '—';
         const normalized = NormalizeUUID(this.EditForm.TypeID);
         const rt = this.relationshipTypeMap.get(normalized) ||
@@ -843,7 +843,7 @@ export class RelationshipListComponent {
      * Locates the relationship entity within the grouped data, applies
      * the form values, saves, and reloads the list.
      */
-    async onSaveEdit(): Promise<void> {
+    async onSaveEdit(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!this.EditingId) return;
 
         this.Saving = true;
@@ -893,7 +893,7 @@ export class RelationshipListComponent {
      *
      * @param rel - The active relationship entity to end
      */
-    async onEndRelationship(rel: mjBizAppsCommonRelationshipEntity): Promise<void> {
+    async onEndRelationship(rel: mjBizAppsCommonRelationshipEntity): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.Saving = true;
         this.cdr.detectChanges();
 
@@ -925,7 +925,7 @@ export class RelationshipListComponent {
      *
      * @param rel - The relationship entity to delete
      */
-    async onDelete(rel: mjBizAppsCommonRelationshipEntity): Promise<void> {
+    async onDelete(rel: mjBizAppsCommonRelationshipEntity): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.Saving = true;
         this.cdr.detectChanges();
 

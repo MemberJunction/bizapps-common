@@ -107,7 +107,7 @@ export interface WithdrawResult {
 type TaggedPolicy = ConsentPolicy & { Tag: string };
 
 export class ConsentIntake {
-    public constructor(private readonly Now: () => Date = () => new Date()) {}
+    public constructor(private readonly now: () => Date = () => new Date()) {}
 
     public async Gather(
         plugin: BaseActivitySyncProvider,
@@ -186,7 +186,7 @@ export class ConsentIntake {
         policy: TaggedPolicy,
         windowItems: readonly NormalizedItem[],
     ): Promise<{ Items: NormalizedItem[]; Issues: string[]; SweptThrough: Date | null; Failure?: string }> {
-        const now = this.Now();
+        const now = this.now();
         // A FIRST RUN HAS NOTHING TO SWEEP: with no watermark the window read covers every message, tagged
         // or not. Its position is the newest change it actually READ (Exchange's clock, not ours), so the
         // next sweep catches every tag made after the read.
@@ -240,7 +240,7 @@ export class ConsentIntake {
         const limits = ResolveActivitySyncLimits();
         const maxWithdrawChecks = limits.ResourceGuards.MaxWithdrawChecks;
         const result: WithdrawResult = { Withdrawn: 0, Unknown: 0, Issues: [], Revoked: [] };
-        const since = new Date(this.Now().getTime() - policy.WithdrawWindowDays * 86_400_000);
+        const since = new Date(this.now().getTime() - policy.WithdrawWindowDays * 86_400_000);
         // THE CALENDAR IS NOT RE-READ PER CANDIDATE: this run's read is all it has, so a meeting it did
         // not read (one a calendar backfill passed, or one that left the rolling window) cannot be judged.
         // Only the meetings it read are asked for, by their stable ids: loading the rest filled the cap

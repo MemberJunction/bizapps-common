@@ -89,7 +89,7 @@ export class MSGraphActivitySyncProvider extends BaseActivitySyncProvider {
      * stricter case rather than quietly downgrading the engine's guard.
      */
     public get IsLive(): boolean {
-        return this.Transport?.IsLive ?? true;
+        return this.transport?.IsLive ?? true;
     }
 
     public constructor(
@@ -108,17 +108,17 @@ export class MSGraphActivitySyncProvider extends BaseActivitySyncProvider {
          * With no attestation registered the default is still false, so an unconfigured host refuses
          * exactly as before.
          */
-        private readonly AllowLiveFetch: boolean = HostAllowsLiveMailboxFetch(),
+        private readonly allowLiveFetch: boolean = HostAllowsLiveMailboxFetch(),
         /** Where messages come from. Without one this provider refuses rather than pretending. */
-        private Transport?: ActivityMessageTransport,
+        private transport?: ActivityMessageTransport,
         /** How a host builds a transport for a connection. See {@link Configure}. */
-        private readonly Factory?: ActivityTransportFactory,
+        private readonly factory?: ActivityTransportFactory,
     ) {
         super();
     }
 
     /** Why this provider cannot fetch, decided at Configure time and reported at fetch time. */
-    private ConfigurationRefusal: string | null = null;
+    private configurationRefusal: string | null = null;
 
     /**
      * Reads `ActivitySyncConnection.CredentialsRef` and builds this connection's transport from it.
@@ -133,21 +133,21 @@ export class MSGraphActivitySyncProvider extends BaseActivitySyncProvider {
      * one directly, and a database row should not be able to reach in and swap it.
      */
     public override Configure(context: ActivityTransportContext): void {
-        if (this.Transport) {
+        if (this.transport) {
             return;
         }
 
         const ref = (context.CredentialsRef ?? '').trim();
         if (!ref) {
-            this.ConfigurationRefusal = NO_CREDENTIAL_REF_REFUSAL;
+            this.configurationRefusal = NO_CREDENTIAL_REF_REFUSAL;
             return;
         }
         // A CONSTRUCTOR factory wins; otherwise ask the host registry. Only the second of these is
         // reachable through the engine, because ClassFactory passes no arguments — see
         // RegisterActivityTransportFactory.
-        const factory = this.Factory ?? HostActivityTransportFactory();
+        const factory = this.factory ?? HostActivityTransportFactory();
         if (!factory) {
-            this.ConfigurationRefusal =
+            this.configurationRefusal =
                 `This connection names credential "${ref}", but no transport factory is registered in ` +
                 'this host, so the credential cannot be resolved.';
             return;
@@ -157,13 +157,13 @@ export class MSGraphActivitySyncProvider extends BaseActivitySyncProvider {
         // recreate the silent misconfiguration this whole change exists to end.
         const built = factory(context);
         if (!built) {
-            this.ConfigurationRefusal =
+            this.configurationRefusal =
                 `The transport factory served no transport for credential "${ref}" on driver ` +
                 `"${context.DriverClass}".`;
             return;
         }
-        this.Transport = built;
-        this.ConfigurationRefusal = null;
+        this.transport = built;
+        this.configurationRefusal = null;
     }
 
     protected async FetchRaw(query: ActivitySourceQuery): Promise<RawBatch> {
@@ -175,7 +175,7 @@ export class MSGraphActivitySyncProvider extends BaseActivitySyncProvider {
         // A recorded transport is exempt: the refusal exists to prevent reading mailboxes we are not
         // scoped to, and a replay reads none. Gating it as well would make the safe path as awkward
         // as the dangerous one, which is how people end up flipping the dangerous flag.
-        if ((this.Transport?.IsLive ?? true) && !this.AllowLiveFetch) {
+        if ((this.transport?.IsLive ?? true) && !this.allowLiveFetch) {
             // The tenant refusal stays FIRST for the reason above. But a Configure-time fault is
             // ALSO true and has a DIFFERENT fix, and reporting only the first sends an operator to
             // chase an Exchange policy when what is actually missing is a CredentialsRef or a
@@ -184,24 +184,24 @@ export class MSGraphActivitySyncProvider extends BaseActivitySyncProvider {
             // unreachable through the engine — the exact silent misconfiguration this class exists
             // to end. Both are reported, most severe first.
             const issues = [LIVE_GRAPH_REFUSAL];
-            if (!this.Transport && this.ConfigurationRefusal) {
-                issues.push(this.ConfigurationRefusal);
+            if (!this.transport && this.configurationRefusal) {
+                issues.push(this.configurationRefusal);
             }
             return { Payloads: [], Issues: issues };
         }
 
-        if (!this.Transport) {
+        if (!this.transport) {
             // The Configure-time refusal is the specific one when there is one: a connection with no
             // CredentialsRef needs a different fix from a host with no factory, and from a provider
             // simply constructed without a transport. Saying which saves a wrong hunt.
-            return { Payloads: [], Issues: [this.ConfigurationRefusal ?? NO_TRANSPORT_REFUSAL] };
+            return { Payloads: [], Issues: [this.configurationRefusal ?? NO_TRANSPORT_REFUSAL] };
         }
 
         // Deliberately NOT caught here. `BaseActivitySyncProvider.Fetch` already distinguishes a
         // throw ("could not look" — Failed: true, LastError preserved) from an empty batch ("looked,
         // found nothing"). Swallowing a transport failure into an empty batch would report a
         // successful sync of a mailbox we never reached.
-        return await this.Transport.Fetch(query);
+        return await this.transport.Fetch(query);
     }
 
     protected Normalize(raw: RawBatch, query: ActivitySourceQuery): NormalizedItem[] {

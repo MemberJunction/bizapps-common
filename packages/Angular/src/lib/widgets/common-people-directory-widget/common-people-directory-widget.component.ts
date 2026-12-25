@@ -103,7 +103,7 @@ export interface CommonPeopleDirectoryItem {
 }
 
 /** Input accepted by {@link BuildPeopleDirectorySummary}. */
-export interface PeopleDirectoryComputationInput {
+export interface PeopleDirectoryComputationInput {  // case-violation-ok-legacy-back-compat: Legacy exported type contract (>14d) — renaming breaks consumers
     readonly people: readonly PeopleDirectoryWidgetRow[];
     readonly maxItems?: number;
     readonly hasLoadedOnce?: boolean;
@@ -414,7 +414,7 @@ export class CommonPeopleDirectoryWidgetComponent extends BaseCommonWidgetCompon
         this.openEntityRecord(COMMON_ENTITIES.Person, personId);
     }
 
-    public async loadContent(): Promise<void> {
+    public async loadContent(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const provider = this.resolveProvider();
         if (!provider) {
             this.Summary = BuildPeopleDirectorySummary({
