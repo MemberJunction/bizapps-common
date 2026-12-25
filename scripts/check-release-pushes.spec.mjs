@@ -508,3 +508,18 @@ test('composite actions and root package.json scripts are part of the release pa
     const inScripts = fixtureRoot({ 'package.json': '{\n  "scripts": {\n    "ship": "git push origin HEAD:main"\n  }\n}\n' });
     assert.match(runCheck(inScripts).join('\n'), /package\.json:3/);
 });
+
+test('a tag push referencing github.ref_name is not flagged as a branch push (#339)', () => {
+    assert.deepEqual(findProtectedPushes('git push origin "refs/tags/${{ github.ref_name }}"\n'), []);
+    assert.deepEqual(findProtectedPushes('git push origin "HEAD:refs/tags/${{ github.ref_name }}"\n'), []);
+    assert.equal(findProtectedPushes('git push origin "refs/heads/${{ github.ref_name }}"\n').length, 1);
+});
+
+test('REST merges into main or next via gh api or octokit are violations (#334)', () => {
+    assert.equal(findProtectedPushes('gh api repos/${{ github.repository }}/merges -f base=main -f head=some-branch\n').length, 1);
+    assert.equal(findProtectedPushes('gh api repos/o/r/merges -f base=next -f head=feature\n').length, 1);
+    assert.deepEqual(findProtectedPushes('gh api repos/o/r/merges -f base=feature -f head=other\n'), []);
+    assert.equal(findProtectedPushes("await octokit.rest.repos.merge({ owner, repo, base: 'main', head: 'x' });\n").length, 1);
+    assert.equal(findProtectedPushes("await octokit.request('POST /repos/{owner}/{repo}/merges', { owner, repo, base: 'next', head: 'x' });\n").length, 1);
+    assert.deepEqual(findProtectedPushes("await octokit.rest.repos.merge({ owner, repo, base: 'feature', head: 'x' });\n"), []);
+});

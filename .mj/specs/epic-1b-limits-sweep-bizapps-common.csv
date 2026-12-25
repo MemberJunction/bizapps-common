@@ -75,7 +75,7 @@ packages/IntegrationTests/src/sandbox-sync.ts,42,70_000,MAX_WAIT_MS,ResourceGuar
 packages/Server/src/custom/limits.config.ts,47,100,DEFAULT_SERVER_LIMITS.Tuning.SyncActivitiesDefaultLimit,Tuning,ResolvedInResolver,Default item fetch limit when SyncActivitiesAction Limit parameter is omitted (wired to sync-activities.action.ts)
 scripts/check-against-published-mj.mjs,66,64 * 1024 * 1024,execFileSync maxBuffer,ResourceGuard,NoChange,64 MiB stdout buffer cap for tsc subprocess verification
 scripts/check-paths-touched.mjs,67,64 * 1024 * 1024,execFileSync maxBuffer,ResourceGuard,NoChange,64 MiB stdout buffer cap for git diff subprocess
-scripts/check-release-pushes.mjs,203,4000,MAX_LIST_CHARS,ResourceGuard,NoChange,Maximum character scan distance for workflow push-list parsing
+scripts/check-release-pushes.mjs,209,4000,MAX_LIST_CHARS,ResourceGuard,NoChange,Maximum character scan distance for workflow push-list parsing
 packages/Angular/src/lib/components/org-hierarchy-tree/org-hierarchy-tree.component.ts,29,200,ORG_HIERARCHY_CHILD_CAP,ResourceGuard,AnnotatedLocal,Most direct subsidiaries the org chart reads (one past it tells exactly-cap from more) and shows (// ResourceGuard:)
 packages/Angular/src/lib/custom/panels/party-activities.panel.ts,23,500,PARTY_ACTIVITY_LINK_CAP,ResourceGuard,AnnotatedLocal,Most linked activities a Person/Organization Activities section lists; bounds the ID IN (...) page read (// ResourceGuard:)
 packages/Angular/src/lib/custom/panels/party-activities.panel.ts,25,25,PAGE_SIZE (record Activities section),UX,AnnotatedLocal,Activities per Load more page in a record's Activities section (// UX:)
