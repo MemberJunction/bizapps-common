@@ -19,7 +19,8 @@
 //     release line caps MJ below its next minor (`>=6.2.1 <6.3.0`), and a 0.x package is capped
 //     below 1.0.0 because a caret would pin the minor;
 //   - exact versions belong in devDependencies, which anchor local builds and never ship.
-// This repo's own packages may depend on each other with exact versions.
+//   - this repo's own packages in `dependencies` / `peerDependencies` also use caret or bounded
+//     ranges (not exact pins), so hosts never install duplicate copies of sibling packages (#342).
 //
 // Every range on these packages has an UPPER bound, private packages included. Each release line
 // has its own app major, so an open `>=5.37.0` crosses every future line boundary and pulls in
@@ -76,14 +77,18 @@ function isHostProvided(name, ownNames) {
 export function CheckManifest(manifest, ownNames) {
   const problems = [];
   for (const [name, spec] of Object.entries(manifest.dependencies ?? {})) {
+    const range = String(spec).trim();
     if (isHostProvided(name, ownNames)) {
       problems.push(`${name}@${spec} is in dependencies: move it to peerDependencies with a caret range, `
         + 'and keep an exact devDependencies entry for local builds.');
+    } else if (ownNames.has(name) && !ACCEPTED_RANGE.test(range)) {
+      problems.push(`dependency ${name}@${spec}: use a caret range (^X.Y.Z) or bounded range (>=X.Y.Z <A.B.C) `
+        + 'between this repo\'s own published packages; exact pins cause duplicate installs in hosts.');
     }
   }
   for (const [name, spec] of Object.entries(manifest.peerDependencies ?? {})) {
     const range = String(spec).trim();
-    if (!isHostProvided(name, ownNames) || ACCEPTED_RANGE.test(range)) {
+    if ((!isHostProvided(name, ownNames) && !ownNames.has(name)) || ACCEPTED_RANGE.test(range)) {
       continue;
     }
     problems.push(ZERO_MAJOR_CARET.test(range)
@@ -169,8 +174,10 @@ const FIXTURES = [
     name: '@mj-biz-apps/demo-server', peerDependencies: { '@memberjunction/core': '6.1.5' } } },
   { name: "another app's package pinned in dependencies fails", expect: 1, pkg: {
     name: '@mj-biz-apps/demo-server', dependencies: { '@mj-biz-apps/common-entities': '5.34.0' } } },
-  { name: "this repo's own packages may pin each other", expect: 0, pkg: {
+  { name: "this repo's own packages must not exact-pin each other (#342)", expect: 1, pkg: {
     name: '@mj-biz-apps/demo-server', dependencies: { '@mj-biz-apps/demo-entities': '1.2.3' } } },
+  { name: "this repo's own packages may depend on each other with a caret range (#342)", expect: 0, pkg: {
+    name: '@mj-biz-apps/demo-server', dependencies: { '@mj-biz-apps/demo-entities': '^1.2.3' } } },
   { name: 'private packages may declare MJ in dependencies', expect: 0, pkg: {
     name: '@mj-biz-apps/demo-tests', private: true, dependencies: { '@memberjunction/core': '6.1.5', '@memberjunction/global': '^6.1.5' } } },
   { name: "a private package's open range on another app fails", expect: 1, pkg: {
