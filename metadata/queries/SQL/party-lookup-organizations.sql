@@ -7,7 +7,7 @@
 SELECT TOP 20
     o.ID,
     o.Name,
-    NULLIF(CONCAT_WS(N' · ', o.Acronym, o.WebsiteDomain), N'') AS Detail
+    NULLIF(CONCAT_WS(N' · ', NULLIF(o.Acronym, N''), NULLIF(o.WebsiteDomain, N'')), N'') AS Detail
 FROM [__mj_BizAppsCommon].[Organization] o
 WHERE o.Name LIKE {{ Term | sqlLikeBegins }}
    OR o.LegalName LIKE {{ Term | sqlLikeBegins }}
