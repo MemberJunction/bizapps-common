@@ -31,6 +31,7 @@ const H = vi.hoisted(() => ({
     loadPolicy: vi.fn(() => false),
     loadCipher: vi.fn(),
     loadSandbox: vi.fn(() => null),
+    loadInboxActions: vi.fn(),
 }));
 
 vi.mock('@mj-biz-apps/common-entities', () => ({}));
@@ -67,6 +68,13 @@ vi.mock('../custom/activity-sync-sandbox.js', () => ({
     SandboxAwareTransportFactory: () => () => null,
     LoadActivitySyncSandboxFromEnv: H.loadSandbox,
 }));
+vi.mock('../custom/inbox-message-actions.js', () => ({
+    BaseInboxMessageAction: class {},
+    LinkMessageToPersonAction: class {},
+    LinkMessageToOrganizationAction: class {},
+    LogPersonCommunicationAction: class {},
+    LoadBizAppsCommonInboxMessageActions: H.loadInboxActions,
+}));
 vi.mock('../generated/generated.js', () => ({}));
 vi.mock('../generated/class-registrations-manifest.js', () => ({ CLASS_REGISTRATIONS: [] }));
 
@@ -79,6 +87,7 @@ describe('MJAPI startup wires the seams this package adds', () => {
         H.loadEngine.mockClear();
         H.loadCipher.mockClear();
         H.loadSandbox.mockClear();
+        H.loadInboxActions.mockClear();
     });
 
     it('wraps the factory for sandbox refs, after the factory and the live policy are loaded', () => {
@@ -120,6 +129,7 @@ describe('MJAPI startup wires the seams this package adds', () => {
         expect(H.loadEngine).toHaveBeenCalled();
         expect(H.loadSync).toHaveBeenCalled();
         expect(H.loadLog).toHaveBeenCalled();
+        expect(H.loadInboxActions).toHaveBeenCalled();
     });
 
     it('is idempotent enough to call twice', () => {

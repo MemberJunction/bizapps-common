@@ -21,6 +21,7 @@ import { LoadGraphTransportFactory } from './custom/graph-transport-factory.js';
 import { LoadLiveMailboxPolicyFromEnv } from './custom/live-mailbox-policy.js';
 import { LoadActivitySyncSandboxFromEnv } from './custom/activity-sync-sandbox.js';
 import { LoadActivityContentCipher } from './custom/activity-content-cipher.js';
+import { LoadBizAppsCommonInboxMessageActions } from './custom/inbox-message-actions.js';
 
 // Import generated GraphQL resolvers
 import './generated/generated.js';
@@ -70,6 +71,9 @@ export function LoadBizAppsCommonServer(): void {
     // make the engine's refusal, when a policy DOES ask, be about the policy rather than about this
     // host being half-wired.
     LoadActivityContentCipher();
+    // Registers BizApps Common's Axis 5 Inbox contextual message actions (link Person, link Organization,
+    // log manual communication with explicit consent) with MJGlobal ClassFactory.
+    LoadBizAppsCommonInboxMessageActions();
 }
 
 export { SyncActivitiesAction, LoadSyncActivitiesAction } from './custom/sync-activities.action.js';
@@ -107,3 +111,9 @@ export {
     ENV_CONFIRMED_BY,
     ENV_CONFIRMED_AT,
 } from './custom/live-mailbox-policy.js';
+export {
+    LinkMessageToPersonAction,
+    LinkMessageToOrganizationAction,
+    LogPersonCommunicationAction,
+    LoadBizAppsCommonInboxMessageActions,
+} from './custom/inbox-message-actions.js';
