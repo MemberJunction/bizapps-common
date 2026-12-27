@@ -21,7 +21,9 @@
  * at runtime. Swap the local base declaration to `import { BaseInboxMessageAction, ... } from '@memberjunction/inbox-server'`
  * once `@memberjunction/inbox-server` ships in the target MJ edge release.
  */
+import { createHash } from 'node:crypto';
 import {
+    LogError,
     RunView,
     type DatabaseProviderBase,
     type IMetadataProvider,
@@ -392,11 +394,12 @@ export class LinkMessageToPersonAction extends BaseInboxMessageAction {
                 'FirstName',
                 'LastName',
                 'Email',
-                'PrimaryEmail',
                 'Title',
                 'CurrentOrganizationName',
             ],
-            ExtraFilter: `LOWER(Email) = '${escaped}' OR LOWER(PrimaryEmail) = '${escaped}'`,
+            // Direct indexed equality on Email (avoids vwPeople.PrimaryEmail scan & LOWER() index defeat).
+            ExtraFilter: `Email = '${escaped}'`,
+            OrderBy: 'DisplayName ASC',
             ResultType: 'simple' as const,
         };
 
@@ -410,12 +413,19 @@ export class LinkMessageToPersonAction extends BaseInboxMessageAction {
                     {
                         EntityName: ACTIVITY_SYNC_ENTITIES.ContactMethods,
                         Fields: ['PersonID', 'Value'],
-                        ExtraFilter: `LOWER(Value) = '${escaped}' AND PersonID IS NOT NULL`,
+                        // Direct indexed equality on Value (matches ActivitySync/src/identity.ts).
+                        ExtraFilter: `Value = '${escaped}' AND PersonID IS NOT NULL`,
                         ResultType: 'simple',
                     },
                 ],
                 ctx.ContextUser,
             );
+            if (peopleRes && !peopleRes.Success) {
+                LogError(`[${this.ActionKey}] People email lookup failed: ${peopleRes.ErrorMessage}`);
+            }
+            if (cmRes && !cmRes.Success) {
+                LogError(`[${this.ActionKey}] Contact Methods email lookup failed: ${cmRes.ErrorMessage}`);
+            }
             directPeople = peopleRes?.Success ? (peopleRes.Results as PersonRow[]) : [];
             const cmRows = cmRes?.Success ? (cmRes.Results as ContactMethodRow[]) : [];
             contactMethodPersonIds = cmRows
@@ -423,6 +433,9 @@ export class LinkMessageToPersonAction extends BaseInboxMessageAction {
                 .filter((id) => id.length > 0);
         } else {
             const peopleRes = await rv.RunView<PersonRow>(personQuery, ctx.ContextUser);
+            if (!peopleRes.Success) {
+                LogError(`[${this.ActionKey}] People email lookup failed: ${peopleRes.ErrorMessage}`);
+            }
             directPeople = peopleRes.Success ? peopleRes.Results : [];
         }
 
@@ -588,6 +601,8 @@ export class LinkMessageToOrganizationAction extends BaseInboxMessageAction {
         let peopleRows: PersonRow[] = [];
         let relRows: RelationshipRow[] = [];
 
+        const todayUtc = new Date().toISOString().slice(0, 10);
+
         if (hasRelationships) {
             const [peopleRes, relRes] = await rv.RunViews(
                 [
@@ -607,16 +622,25 @@ export class LinkMessageToOrganizationAction extends BaseInboxMessageAction {
                         ExtraFilter:
                             `((FromPersonID IN (${personInClause}) AND ToOrganizationID IS NOT NULL) ` +
                             `OR (ToPersonID IN (${personInClause}) AND FromOrganizationID IS NOT NULL)) ` +
-                            `AND Status = 'Active' AND EndDate IS NULL`,
+                            `AND Status = 'Active' AND (EndDate IS NULL OR EndDate >= '${todayUtc}')`,
                         ResultType: 'simple',
                     },
                 ],
                 ctx.ContextUser,
             );
+            if (peopleRes && !peopleRes.Success) {
+                LogError(`[${this.ActionKey}] People lookup failed: ${peopleRes.ErrorMessage}`);
+            }
+            if (relRes && !relRes.Success) {
+                LogError(`[${this.ActionKey}] Relationships lookup failed: ${relRes.ErrorMessage}`);
+            }
             peopleRows = peopleRes?.Success ? (peopleRes.Results as PersonRow[]) : [];
             relRows = relRes?.Success ? (relRes.Results as RelationshipRow[]) : [];
         } else {
             const peopleRes = await rv.RunView<PersonRow>(peopleQuery, ctx.ContextUser);
+            if (!peopleRes.Success) {
+                LogError(`[${this.ActionKey}] People lookup failed: ${peopleRes.ErrorMessage}`);
+            }
             peopleRows = peopleRes.Success ? peopleRes.Results : [];
         }
 
@@ -817,8 +841,29 @@ export class LogPersonCommunicationAction extends BaseInboxMessageAction {
             };
         }
 
-        const visibility = inputs.Visibility === 'Private' ? 'Private' : 'Internal';
-        const externalId = `${ctx.Thread.ID}:${ctx.Message?.ID ?? 'thread'}:${parsedTarget.Kind}:${matchedLink.RecordID}`;
+        const rawVisibility = inputs.Visibility;
+        if (rawVisibility !== 'Internal' && rawVisibility !== 'Private') {
+            return {
+                Success: false,
+                ErrorMessage: "Timeline Visibility must be 'Internal' or 'Private'.",
+            };
+        }
+        const visibility = rawVisibility;
+        // Include caller user ID + content hash in ExternalID so:
+        //  - Exact double-clicks still dedupe idempotently
+        //  - Distinct follow-up notes or visibility changes are never silently dropped
+        //  - Different users on an Org Shared thread never collide on UQ_Activity_External
+        const contentHash = createHash('sha256')
+            .update(JSON.stringify([title, summary, visibility]))
+            .digest('hex');
+        const externalId = [
+            NormalizeUUID(ctx.ContextUser.ID),
+            NormalizeUUID(ctx.Thread.ID),
+            ctx.Message ? NormalizeUUID(ctx.Message.ID) : 'thread',
+            parsedTarget.Kind,
+            NormalizeUUID(matchedLink.RecordID),
+            contentHash,
+        ].join(':');
         const manualInput: WriteManualActivityInput = {
             TypeCode: LOG_COMMUNICATION_ACTIVITY_TYPE_CODE,
             Title: title,

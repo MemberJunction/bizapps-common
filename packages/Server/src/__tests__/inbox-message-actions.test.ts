@@ -244,6 +244,22 @@ describe('BizApps Common Axis 5 Inbox Message Actions', () => {
             });
             expect(offers[0].InputFields).toBeUndefined();
             expect(harness.RunViewCalls.every((c) => c.User?.ID === USER_CLAIRE.ID)).toBe(true);
+            // Verify index-friendly filters (no vwPeople.PrimaryEmail scan or LOWER() index defeat)
+            const peopleLookup = harness.RunViewCalls.find(
+                (c) =>
+                    c.Params.EntityName === 'MJ_BizApps_Common: People' &&
+                    typeof c.Params.ExtraFilter === 'string' &&
+                    c.Params.ExtraFilter.includes('Email ='),
+            );
+            const cmLookup = harness.RunViewCalls.find(
+                (c) => c.Params.EntityName === 'MJ_BizApps_Common: Contact Methods',
+            );
+            expect(peopleLookup?.Params.ExtraFilter).toBe(
+                "Email = 'henri.dubois@artisan-creamery.example'",
+            );
+            expect(cmLookup?.Params.ExtraFilter).toBe(
+                "Value = 'henri.dubois@artisan-creamery.example' AND PersonID IS NOT NULL",
+            );
 
             const exec = await action.Execute(ctx, offers[0].OfferID);
             expect(exec.Success).toBe(true);
@@ -364,6 +380,12 @@ describe('BizApps Common Axis 5 Inbox Message Actions', () => {
             ]);
             expect(offers[0].Subtitle).toContain('Head Affineur');
             expect(offers[1].Subtitle).toContain('Board Member');
+            const relCall = harness.RunViewCalls.find(
+                (c) => c.Params.EntityName === 'MJ_BizApps_Common: Relationships',
+            );
+            expect(String(relCall?.Params.ExtraFilter)).toMatch(
+                /AND Status = 'Active' AND \(EndDate IS NULL OR EndDate >= '\d{4}-\d{2}-\d{2}'\)/,
+            );
 
             const exec = await action.Execute(ctx, `link-org:${ORG_CREAMERY_ID}`);
             expect(exec.Success).toBe(true);
@@ -501,6 +523,31 @@ describe('BizApps Common Axis 5 Inbox Message Actions', () => {
             expect(linkSave?.Fields.EntityID).toBe(ENTITY_ID_PEOPLE);
             expect(linkSave?.Fields.RecordID).toBe(PERSON_HENRI_ID);
             expect(linkSave?.Fields.Role).toBe('Regarding');
+
+            // Rejects invalid Visibility (fails closed rather than silently defaulting to Internal)
+            const invalidVis = await action.Execute(ctx, offers[0].OfferID, {
+                Title: 'Invalid visibility note',
+                Summary: 'Should not save.',
+                Visibility: 'private',
+                ConfirmShare: true,
+            });
+            expect(invalidVis.Success).toBe(false);
+            expect(invalidVis.ErrorMessage).toContain('Timeline Visibility');
+
+            // Second distinct note on the same message/person produces a distinct ExternalID (never silently dropped)
+            const secondNote = await action.Execute(ctx, offers[0].OfferID, {
+                Title: 'Follow-up pricing note',
+                Summary: 'Henri requested Lyon cave showcase confirmation as well.',
+                Visibility: 'Private',
+                ConfirmShare: true,
+            });
+            expect(secondNote.Success).toBe(true);
+            const activitySaves = harness.SavedRecords.filter(
+                (r) => r.EntityName === 'MJ_BizApps_Common: Activities',
+            );
+            expect(activitySaves).toHaveLength(2);
+            expect(activitySaves[0].Fields.ExternalID).not.toBe(activitySaves[1].Fields.ExternalID);
+            expect(String(activitySaves[0].Fields.ExternalID)).toContain(USER_CLAIRE.ID.toLowerCase());
         });
     });
 });

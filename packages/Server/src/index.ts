@@ -112,22 +112,8 @@ export {
     ENV_CONFIRMED_AT,
 } from './custom/live-mailbox-policy.js';
 export {
-    BaseInboxMessageAction,
     LinkMessageToPersonAction,
     LinkMessageToOrganizationAction,
     LogPersonCommunicationAction,
     LoadBizAppsCommonInboxMessageActions,
-    type InboxActionInputField,
-    type InboxActionInputFieldOption,
-    type InboxActionInputFieldType,
-    type InboxCreateConfirmedLinkParams,
-    type InboxCreatedLinkRef,
-    type InboxMessageActionContext,
-    type InboxMessageActionGroup,
-    type InboxMessageActionLinkedRecord,
-    type InboxMessageActionMessageRef,
-    type InboxMessageActionOffer,
-    type InboxMessageActionParticipant,
-    type InboxMessageActionResult,
-    type InboxMessageActionThreadRef,
 } from './custom/inbox-message-actions.js';
