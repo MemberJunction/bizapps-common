@@ -38,9 +38,46 @@ const markedIDs = jsonFiles(join(REPO, 'metadata')).flatMap((file) => {
     return nestedDeletes(Array.isArray(data) ? data : [data], false);
 });
 
+function stripSqlComments(sql: string): string {
+    return sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\r\n]*/g, ' ');
+}
+
+/**
+ * True when `sql` (with comments already stripped) deletes the row with `id`:
+ * either `id` appears inside a `DELETE ...` statement directly, or `id` is assigned to a
+ * T-SQL `@Variable` that a `DELETE ...` statement in the same migration references (#328).
+ */
+function migrationDeletesId(sql: string, id: string): boolean {
+    const upperId = id.toUpperCase();
+    const statements = sql.split(/;|\bGO\b/i);
+    const deleteStatements = statements.filter((stmt) => /\bDELETE\b/.test(stmt));
+    if (deleteStatements.some((stmt) => stmt.includes(upperId))) {
+        return true;
+    }
+    const varsWithId = new Set<string>();
+    // Scalar variable assignment: DECLARE @X ... = 'ID' or SET @X = 'ID'
+    const varAssign = new RegExp(`(@[A-Z0-9_]+)\\s*(?:NVARCHAR|VARCHAR|UNIQUEIDENTIFIER|CHAR)?[^;=]*=\\s*N?'${upperId}'`, 'g');
+    for (const match of sql.matchAll(varAssign)) {
+        varsWithId.add(match[1]);
+    }
+    // Table variable population: INSERT INTO @Target (...) VALUES (..., 'ID', ...)
+    for (const stmt of statements) {
+        if (stmt.includes(upperId)) {
+            const insertMatch = /\bINSERT\s+(?:INTO\s+)?(@[A-Z0-9_]+)\b/.exec(stmt);
+            if (insertMatch) {
+                varsWithId.add(insertMatch[1]);
+            }
+        }
+    }
+    if (varsWithId.size === 0) {
+        return false;
+    }
+    return deleteStatements.some((stmt) => [...varsWithId].some((v) => stmt.includes(v)));
+}
+
 const deletingMigrations = readdirSync(join(REPO, 'migrations'))
     .filter((name) => name.endsWith('.sql'))
-    .map((name) => readFileSync(join(REPO, 'migrations', name), 'utf8').toUpperCase())
+    .map((name) => stripSqlComments(readFileSync(join(REPO, 'migrations', name), 'utf8')).toUpperCase())
     .filter((sql) => /\bDELETE\b/.test(sql)); // any form: DELETE FROM t, DELETE alias FROM t JOIN ...
 
 describe('nested metadata deletes are carried by a migration', () => {
@@ -48,9 +85,17 @@ describe('nested metadata deletes are carried by a migration', () => {
         expect(markedIDs.length).toBeGreaterThan(0);
     });
 
+    it('rejects an id that appears only in a comment of a migration deleting something else (#328)', () => {
+        const fakeId = '12345678-1234-1234-1234-1234567890AB';
+        const commentOnly = stripSqlComments(
+            `-- removes ${fakeId} later\nDELETE FROM [__mj].[AIPromptModel] WHERE ID = 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE';`,
+        ).toUpperCase();
+        expect(migrationDeletesId(commentOnly, fakeId)).toBe(false);
+    });
+
     for (const id of markedIDs) {
         it(`${id} is removed by a migration`, () => {
-            expect(deletingMigrations.some((sql) => sql.includes(id.toUpperCase()))).toBe(true);
+            expect(deletingMigrations.some((sql) => migrationDeletesId(sql, id))).toBe(true);
         });
     }
 });
