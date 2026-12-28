@@ -156,3 +156,54 @@ describe('BusinessTimeZoneEngine pre-load UTC fallback and post-load resolution'
         expect(engine.Resolve()).toBe('UTC');
     });
 });
+
+describe('BusinessTimeZoneEngine.SetZoneForTests (#301)', () => {
+    it('pins the resolved zone and restores prior state via the returned callback', () => {
+        const instance = BusinessTimeZoneEngine.Instance;
+        const restoreOuter = instance.SetZoneForTests('America/Chicago', 'Central Standard Time');
+        try {
+            expect(instance.Zone).toBe('America/Chicago');
+            expect(instance.SqlZone).toBe('Central Standard Time');
+            expect(instance.Resolve()).toBe('America/Chicago');
+            expect(instance.Today()).toBe(TodayIn('America/Chicago'));
+
+            const restoreInner = instance.SetZoneForTests('America/New_York', 'Eastern Standard Time');
+            try {
+                expect(instance.Zone).toBe('America/New_York');
+                expect(instance.SqlZone).toBe('Eastern Standard Time');
+            } finally {
+                restoreInner();
+            }
+
+            expect(instance.Zone).toBe('America/Chicago');
+            expect(instance.SqlZone).toBe('Central Standard Time');
+        } finally {
+            restoreOuter();
+        }
+
+        expect(instance.Zone).toBe('UTC');
+        expect(instance.SqlZone).toBe('UTC');
+    });
+
+    it('clears the override via ClearZoneForTests or passing null', () => {
+        const instance = BusinessTimeZoneEngine.Instance;
+        instance.SetZoneForTests('America/Denver');
+        expect(instance.Zone).toBe('America/Denver');
+        expect(instance.SqlZone).toBe('UTC');
+
+        instance.ClearZoneForTests();
+        expect(instance.Zone).toBe('UTC');
+
+        instance.SetZoneForTests('America/Los_Angeles');
+        expect(instance.Zone).toBe('America/Los_Angeles');
+        instance.SetZoneForTests(null);
+        expect(instance.Zone).toBe('UTC');
+    });
+
+    it('rejects unknown IANA zones or empty SQL zone names', () => {
+        const instance = BusinessTimeZoneEngine.Instance;
+        expect(() => instance.SetZoneForTests('Not/A_Zone')).toThrow(/unknown IANA time zone/);
+        expect(() => instance.SetZoneForTests('America/Chicago', '   ')).toThrow(/sql time zone name/);
+        expect(instance.Zone).toBe('UTC');
+    });
+});

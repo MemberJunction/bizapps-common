@@ -248,6 +248,41 @@ describe('RelatedChipsComponent (MJ UI Primitives migration)', () => {
         expect(emitted[0].EntityName).toBe('MJ_BizApps_Orders: Order Headers');
     });
 
+    it('reports CanNavigate false and gates rendering when Navigate is unbound (#318)', () => {
+        const { component } = createComponent();
+        expect(component.CanNavigate).toBe(false);
+
+        const chip: ResolvedRelatedChip = {
+            Key: 'order',
+            Label: 'Order',
+            Name: 'ORD-100',
+            Icon: 'activity',
+            EntityName: 'MJ_BizApps_Orders: Order Headers',
+            PrimaryKeyField: 'OrderKey',
+            RecordID: 'O1',
+            AriaLabel: 'Open Order ORD-100',
+        };
+        let prevented = false;
+        const mouseEvent = {
+            ctrlKey: false,
+            metaKey: false,
+            preventDefault: () => {
+                prevented = true;
+            },
+        } as MouseEvent;
+
+        component.Open(chip, mouseEvent);
+        expect(prevented).toBe(false);
+
+        const sub = component.Navigate.subscribe(() => undefined);
+        expect(component.CanNavigate).toBe(true);
+        sub.unsubscribe();
+        expect(component.CanNavigate).toBe(false);
+
+        const source = readFileSync(COMPONENT_PATH, 'utf8');
+        expect(source).toContain('@if (Chips.length > 0 && CanNavigate)');
+    });
+
     it('composes MJSurfaceComponent, MJBadgeComponent, MJBadgeIconDirective, and MJIconComponent', () => {
         const cmp = (RelatedChipsComponent as ComponentWithAngularDef).ɵcmp;
         expect(cmp).toBeDefined();

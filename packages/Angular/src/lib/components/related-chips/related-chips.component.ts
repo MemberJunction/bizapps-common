@@ -71,7 +71,7 @@ import {
     encapsulation: ViewEncapsulation.None,
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
-        @if (Chips.length > 0) {
+        @if (Chips.length > 0 && CanNavigate) {
             <mj-surface
                 [class.bizapps-related]="true"
                 Level="sunken"
@@ -236,6 +236,14 @@ export class RelatedChipsComponent implements OnDestroy {
      */
     @Output() public Navigate = new EventEmitter<FormNavigationEvent>();
 
+    /**
+     * True when a host has bound `(Navigate)`. When unbound, chips are not rendered as buttons
+     * that do nothing on click (#318).
+     */
+    public get CanNavigate(): boolean {
+        return this.Navigate.observed;
+    }
+
     /** The provider actually used — the one passed in, or the ambient one. */
     public get ProviderToUse(): IMetadataProvider {
         return this.provider ?? Metadata.Provider;
@@ -251,6 +259,9 @@ export class RelatedChipsComponent implements OnDestroy {
     }
 
     public Open(chip: ResolvedRelatedChip, event: MouseEvent): void {
+        if (!this.CanNavigate) {
+            return;
+        }
         event.preventDefault();
         this.Navigate.emit(RelatedChipNavigation(chip, event));
     }
