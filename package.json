@@ -47,6 +47,8 @@
     "lint:release-pushes:test": "node --test scripts/check-release-pushes.spec.mjs",
     "check:mj-tokens": "node scripts/check-mj-tokens.mjs",
     "check:mj-tokens:test": "node --test scripts/check-mj-tokens.spec.mjs",
+    "check:color-tokens": "node scripts/check-color-tokens.mjs",
+    "check:color-tokens:test": "node --test scripts/check-color-tokens.spec.mjs",
     "check:test-ids": "node ./.github/scripts/check-test-ids.mjs"
   },
   "repository": {

@@ -147,6 +147,18 @@ SELECT e.BaseTable, ef.Name, CAST(ef.Sequence AS varchar(12))
  ORDER BY e.BaseTable, ef.Name;`;
 }
 
+function unregisteredSQL(core, app) {
+    return `SET NOCOUNT ON;
+SELECT t.TABLE_NAME
+  FROM INFORMATION_SCHEMA.TABLES t
+  LEFT JOIN ${bracket(core)}.Entity e
+    ON e.SchemaName = t.TABLE_SCHEMA AND e.BaseTable = t.TABLE_NAME
+ WHERE t.TABLE_SCHEMA = ${literal(app)}
+   AND t.TABLE_TYPE = N'BASE TABLE'
+   AND e.ID IS NULL
+ ORDER BY t.TABLE_NAME;`;
+}
+
 // ─── sqlcmd ───────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -250,6 +262,12 @@ function runChecks(database, core = CORE_SCHEMA, app = APP_SCHEMA) {
                 + `(>= ${SEQUENCE_BAND}, a CodeGen placeholder that is only valid on the database that emitted it)`,
         });
     }
+    for (const [table] of rows(unregisteredSQL(core, app), database)) {
+        findings.push({
+            kind: 'UNREGISTERED', table, detail: 'Entity',
+            message: `${app}.${table}: base table exists in ${app} with no matching ${core}.Entity row`,
+        });
+    }
 
     return findings;
 }
@@ -257,7 +275,7 @@ function runChecks(database, core = CORE_SCHEMA, app = APP_SCHEMA) {
 function report(findings, database) {
     if (findings.length === 0) {
         console.log(`${GREEN}✓${NC} ${database}: no EntityField drift in ${APP_SCHEMA} `
-            + `${DIM}(missing, phantom, sequence, band all clean)${NC}`);
+            + `${DIM}(missing, phantom, sequence, band, unregistered all clean)${NC}`);
         return 0;
     }
 
@@ -321,6 +339,9 @@ CREATE TABLE [${APP_SCHEMA}].[Doohickey] (ID int, Name nvarchar(50));
 GO
 CREATE VIEW [${APP_SCHEMA}].[vwDoohickeys] AS SELECT ID, Name FROM [${APP_SCHEMA}].[Doohickey];
 GO
+-- UNREGISTERED: a base table in the app schema with no __mj.Entity row (#323).
+CREATE TABLE [${APP_SCHEMA}].[Thingamajig] (ID int);
+GO
 INSERT INTO [__mj].[Entity] (ID, SchemaName, BaseTable, BaseView) VALUES
  ('11111111-1111-1111-1111-111111111111', N'${APP_SCHEMA}', N'Widget',    N'vwWidgets'),
  ('22222222-2222-2222-2222-222222222222', N'${APP_SCHEMA}', N'Gadget',    N'vwGadgets'),
@@ -348,6 +369,13 @@ DELETE FROM [__mj].[EntityField] WHERE Name = N'GoneAway';
 UPDATE [__mj].[EntityField] SET Sequence = 3 WHERE ID = 'ccccccc1-0000-0000-0000-000000000003';
 UPDATE [__mj].[EntityField] SET Sequence = 2 WHERE ID = 'ddddddd1-0000-0000-0000-000000000002';
 GO
+CREATE VIEW [${APP_SCHEMA}].[vwThingamajigs] AS SELECT ID FROM [${APP_SCHEMA}].[Thingamajig];
+GO
+INSERT INTO [__mj].[Entity] (ID, SchemaName, BaseTable, BaseView)
+ VALUES ('55555555-5555-5555-5555-555555555555', N'${APP_SCHEMA}', N'Thingamajig', N'vwThingamajigs');
+INSERT INTO [__mj].[EntityField] (ID, EntityID, Name, Sequence)
+ VALUES ('eeeeeee1-0000-0000-0000-000000000001', '55555555-5555-5555-5555-555555555555', N'ID', 1);
+GO
 `;
 
 /** Every finding the dirty fixture must produce, as `KIND table detail`. */
@@ -357,6 +385,7 @@ const EXPECTED_DIRTY = [
     'SEQUENCE Doohickey 2/1/100001/2',
     'SEQUENCE Sprocket 3/1/4/3',
     'BAND Doohickey Name',
+    'UNREGISTERED Thingamajig Entity',
 ].sort();
 
 function dropSelfTestDb() {

@@ -59,6 +59,10 @@ jobs:
       - name: UUID comparisons
         run: node scripts/check-uuid-comparisons.mjs
 
+      # No hardcoded non-neutral colour literals outside var(--mj-*) in common-ng (#306).
+      - name: Color token gate
+        run: node scripts/check-color-tokens.mjs
+
       # Every stored query in metadata/queries/ must have a PostgreSQL .pg.sql twin wired via
       # MJ: Query SQLs, and filter metadata must stay PostgreSQL-safe. Self-test first.
       - name: PostgreSQL stored-query and filter parity

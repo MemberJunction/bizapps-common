@@ -46,9 +46,16 @@ test('a PR touching any mutation harness or a module it imports starts a mutatio
     }
 });
 
-test('a PR touching only ordinary source or the integration harness does not start a mutation run', () => {
+test('a PR touching mutated package source or tests starts a mutation run (#327)', () => {
     const selector = mutantsSelector();
-    for (const file of ['packages/Server/src/index.ts', 'test-harnesses/integration.mjs', '.github/workflows/build.yml']) {
+    for (const file of ['packages/Server/src/index.ts', 'packages/ActivitySync/src/ActivitySyncEngine.ts']) {
+        assert.match(file, selector, file);
+    }
+});
+
+test('a PR touching only unmutated packages or the integration harness does not start a mutation run', () => {
+    const selector = mutantsSelector();
+    for (const file of ['packages/Angular/src/public-api.ts', 'test-harnesses/integration.mjs', '.github/workflows/build.yml']) {
         assert.doesNotMatch(file, selector, file);
     }
 });

@@ -23,6 +23,7 @@
 import { LogError } from '@memberjunction/core';
 
 import { ResolveHighWatermark } from './watermark.js';
+import type { AttachmentCandidate } from './attachments.js';
 import type { ActivityTransportContext } from './providers/MessageTransport.js';
 import type {
     ActivitySourceBatch,
@@ -136,6 +137,14 @@ export abstract class BaseActivitySyncProvider {
      * look' does the rest.
      */
     public Configure(_context: ActivityTransportContext): void {}
+
+    /**
+     * Return attachment candidates for an included item whose deciding rule asks for attachments (#310).
+     * Defaults to `item.Attachments ?? []`. Live providers may override to fetch attachment metadata lazily.
+     */
+    public async ListAttachments(item: NormalizedItem, _mailbox: string): Promise<AttachmentCandidate[]> {
+        return item.Attachments ?? [];
+    }
 
     // ── Hooks. All no-ops; override any subset. ────────────────────────────────────────────────
 

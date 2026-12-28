@@ -183,13 +183,13 @@ describe('Record Access Slice 5A — bizapps-common', () => {
 
         const linkFilter = filters.find((f) => f.fields.Name === 'Common: Accessible Activity Links');
         expect(linkFilter).toBeDefined();
-        expect(linkFilter?.fields.FilterText).toContain('[ActivityLink].[RecordUUID]');
+        expect(linkFilter?.fields.FilterText).toContain('[al].[RecordUUID]');
         expect(linkFilter?.fields.FilterText).toContain("N'sha256:'");
         expect(linkFilter?.fields.FilterText).not.toContain('vwPersonReportingChain');
         const linkVariants = JSON.parse(linkFilter?.fields.PlatformVariants ?? '{}') as {
             FilterText?: { postgresql?: string };
         };
-        expect(linkVariants.FilterText?.postgresql).toContain('"ActivityLink"."RecordUUID"');
+        expect(linkVariants.FilterText?.postgresql).toContain('al."RecordUUID"');
         expect(linkVariants.FilterText?.postgresql).toContain("'sha256:'");
         expect(linkVariants.FilterText?.postgresql).not.toContain('vwPersonReportingChain');
 

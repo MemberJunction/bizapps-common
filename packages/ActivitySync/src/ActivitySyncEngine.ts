@@ -14,6 +14,7 @@ import {
 } from '@memberjunction/core';
 import { MJGlobal, NormalizeUUID, UUIDsEqual } from '@memberjunction/global';
 import type {
+    mjBizAppsCommonActivityFileEntity,
     mjBizAppsCommonActivitySyncConnectionEntity,
     mjBizAppsCommonActivitySyncExtensionEntity,
     mjBizAppsCommonActivitySyncRunDetailEntity,
@@ -38,7 +39,14 @@ import {
 } from './extensions.js';
 import { IdentityResolver } from './identity.js';
 import { DomainOf, ParseInternalDomains, ParticipantScopeWarning } from './participants.js';
-import { AttachmentPolicyFor, HostActivityFileSink, type ActivityFileSink } from './attachments.js';
+import {
+    AttachmentPolicyFor,
+    AttachmentSkipReport,
+    HostActivityFileSink,
+    SelectAttachments,
+    type ActivityFileSink,
+    type AttachmentPolicy,
+} from './attachments.js';
 import {
     DefaultDeterministicStages,
     type EngineQualificationContext,
@@ -176,6 +184,10 @@ interface ConnectionRow {
     SkippedContentPolicy: string | null;
     /** Overrides the provider type's default key. Null means "use the type's". */
     EncryptionKeyID: string | null;
+    /** Overrides the provider type's default storage provider for attachments (#313). */
+    StorageProviderID?: string | null;
+    /** Overrides the provider type's default max attachment size in bytes (#313). */
+    MaxAttachmentBytes?: number | null;
     Settings: string | null;
     /** Whose mailbox this is. Standing consent is asked about this user; null means it cannot be asked. */
     OwnerUserID: string | null;
@@ -202,6 +214,8 @@ interface ProviderTypeRow {
      */
     DefaultSkippedContentPolicy: string | null;
     DefaultEncryptionKeyID: string | null;
+    DefaultStorageProviderID: string | null;
+    DefaultMaxAttachmentBytes: number | null;
 }
 
 interface RunSurfaceOptions {
@@ -810,34 +824,23 @@ export class ActivitySyncEngine {
                 continue;
             }
 
-            // ATTACHMENTS, decided from the rule that actually decided this item.
-            //
-            // `ActivitySyncRule.IncludeAttachments` and `MaxAttachmentBytes` had no reader at all:
-            // a rule that asked for attachments got none and said nothing. The decision is made
-            // here, where both the winning rule and the item are in scope for the first time.
-            //
-            // The BYTES are not moved yet — that needs a file sink, and this host has no
-            // FileStorageAccount configured, so there is nowhere to put them. What changed is that
-            // the request is now honoured or REPORTED, instead of silently discarded.
+            // ATTACHMENTS, decided from the rule that actually decided this item, with storage
+            // provider and size-cap inheritance from provider type -> connection -> rule (#310, #313).
+            const effectiveStorageProviderID = ResolvePolicy<string | null>(
+                typeRow?.DefaultStorageProviderID ?? null,
+                connection.StorageProviderID ?? null,
+            );
+            const effectiveDefaultMaxAttachmentBytes = ResolvePolicy<number | null>(
+                typeRow?.DefaultMaxAttachmentBytes ?? null,
+                connection.MaxAttachmentBytes ?? null,
+            );
             const decidingRule = decidingRuleFor(rules.Rows, verdict.ActivitySyncRuleID);
-            const attachmentPolicy = AttachmentPolicyFor(decidingRule, item);
+            const attachmentPolicy = AttachmentPolicyFor(decidingRule, item, effectiveDefaultMaxAttachmentBytes);
             if (attachmentPolicy.Fetch && !this.fileSink) {
                 result.Issues.push(
                     `Item ${item.ExternalID}: its rule asks for attachments, but no ActivityFile sink is ` +
                         'registered in this host, so none were stored. Register one at bootstrap, or turn ' +
                         'IncludeAttachments off so the rule stops claiming something that is not happening.',
-                );
-            } else if (attachmentPolicy.Fetch) {
-                // A sink IS registered, and `ActivityFileSink.Store` still has no caller: selection and
-                // transfer are written (`SelectAttachments`, `AttachmentSkipReport`) but not yet wired to
-                // it. Saying so is the entire point of the branch above — leaving this case silent would
-                // reward a host for filling the seam correctly with exactly the quiet nothing that the
-                // rest of this work exists to remove, and it is the more misleading of the two, because
-                // everything on the host's side is right.
-                result.Issues.push(
-                    `Item ${item.ExternalID}: its rule asks for attachments and a sink is registered, but ` +
-                        'attachment transfer is not implemented yet, so none were stored. This is a gap in ' +
-                        'Activity Sync, not in the host configuration.',
                 );
             }
 
@@ -903,6 +906,19 @@ export class ActivitySyncEngine {
                 continue;
             }
             result.Included++;
+            if (attachmentPolicy.Fetch && this.fileSink && written.ActivityID) {
+                await this.storeItemAttachments(
+                    item,
+                    written.ActivityID,
+                    connection.Mailbox ?? '',
+                    plugin,
+                    attachmentPolicy,
+                    effectiveStorageProviderID,
+                    provider,
+                    contextUser,
+                    result.Issues,
+                );
+            }
             details.push({
                 Item: item,
                 Decision: 'Included',
@@ -1452,6 +1468,77 @@ export class ActivitySyncEngine {
         }
     }
 
+    private async storeItemAttachments(
+        item: NormalizedItem,
+        activityID: string,
+        mailbox: string,
+        plugin: BaseActivitySyncProvider,
+        policy: AttachmentPolicy,
+        storageProviderID: string | null,
+        provider: IMetadataProvider,
+        contextUser: UserInfo,
+        issues: string[],
+    ): Promise<void> {
+        if (!this.fileSink) return;
+
+        let candidates;
+        try {
+            candidates = await plugin.ListAttachments(item, mailbox);
+        } catch (err) {
+            issues.push(
+                `Item ${item.ExternalID}: failed to list attachments — ${err instanceof Error ? err.message : String(err)}`,
+            );
+            return;
+        }
+
+        const selection = SelectAttachments(candidates, policy);
+        const skipReport = AttachmentSkipReport(item.ExternalID, selection);
+        if (skipReport) {
+            issues.push(skipReport);
+        }
+
+        for (let i = 0; i < selection.Keep.length; i++) {
+            const candidate = selection.Keep[i];
+            let stored: { FileID: string } | null;
+            try {
+                stored = await this.fileSink.Store({
+                    Attachment: candidate,
+                    ActivityID: activityID,
+                    ExternalID: item.ExternalID,
+                    StorageProviderID: storageProviderID,
+                });
+            } catch (err) {
+                issues.push(
+                    `Item ${item.ExternalID}: failed to store attachment '${candidate.Filename}' — ` +
+                        `${err instanceof Error ? err.message : String(err)}`,
+                );
+                continue;
+            }
+            if (!stored?.FileID) {
+                issues.push(
+                    `Item ${item.ExternalID}: attachment '${candidate.Filename}' could not be stored by the registered sink.`,
+                );
+                continue;
+            }
+            const fileLink = await provider.GetEntityObject<mjBizAppsCommonActivityFileEntity>(
+                ACTIVITY_SYNC_ENTITIES.ActivityFiles,
+                contextUser,
+            );
+            fileLink.NewRecord();
+            fileLink.ActivityID = activityID;
+            fileLink.FileID = stored.FileID;
+            fileLink.Kind = 'Attachment';
+            fileLink.Sequence = i;
+            const saved = await fileLink.Save();
+            if (!saved) {
+                issues.push(
+                    `Item ${item.ExternalID}: stored file ${stored.FileID} for '${candidate.Filename}', ` +
+                        `but failed to save ActivityFile link: ${fileLink.LatestResult?.CompleteMessage ?? 'unknown error'}`,
+                );
+            }
+        }
+    }
+
     private async loadConnection(
         id: string,
         user: UserInfo,
@@ -1513,6 +1600,8 @@ export class ActivitySyncEngine {
                     'IsActive',
                     'DefaultSkippedContentPolicy',
                     'DefaultEncryptionKeyID',
+                    'DefaultStorageProviderID',
+                    'DefaultMaxAttachmentBytes',
                 ],
                 MaxRows: 1,
                 ResultType: 'simple',

@@ -286,7 +286,7 @@ span.rel-timeline-target {
 
 .btn-primary {
     background: var(--mj-brand-primary, #0284c7);
-    color: #fff;
+    color: var(--mj-text-inverse);
 }
 
 .btn-primary:hover:not(:disabled) {

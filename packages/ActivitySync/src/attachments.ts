@@ -61,11 +61,12 @@ export interface AttachmentSelection {
 export function AttachmentPolicyFor(
     rule: AttachmentRuleFields | null | undefined,
     item: { HasAttachments?: boolean },
+    defaultMaxBytes?: number | null,
 ): AttachmentPolicy {
     const wanted = rule?.IncludeAttachments === true;
     // No point paying for a list when the source already said there is nothing to list.
     const fetch = wanted && item?.HasAttachments === true;
-    const cap = rule?.MaxAttachmentBytes;
+    const cap = rule?.MaxAttachmentBytes ?? defaultMaxBytes ?? null;
     return {
         Fetch: fetch,
         // 0 and negative are treated as "no cap" rather than "keep nothing": a cap of zero is far
@@ -204,5 +205,7 @@ export interface ActivityFileSink {
         ActivityID: string;
         /** The source item, so a sink can fetch bytes it was not handed. */
         ExternalID: string;
+        /** Resolved FileStorageProvider ID (connection override or provider-type default), if set (#313). */
+        StorageProviderID?: string | null;
     }): Promise<{ FileID: string } | null>;
 }

@@ -185,3 +185,14 @@ jobs:
           CODEGEN_DB_USERNAME: mj_rls_codegen
           CODEGEN_DB_PASSWORD: 'MjCodegen!Str0ngP@ss1'
         run: pnpm run lint:entityfield-drift
+
+      # Validate metadata/ applies cleanly against the migrated schema: catches bad @lookup:
+      # references, duplicate keys, and CHECK-constraint violations on the PR rather than at
+      # release Metadata_Sync time (#319).
+      - name: Validate metadata/ applies cleanly
+        env:
+          DB_USERNAME: mj_rls_codegen
+          DB_PASSWORD: 'MjCodegen!Str0ngP@ss1'
+          CODEGEN_DB_USERNAME: mj_rls_codegen
+          CODEGEN_DB_PASSWORD: 'MjCodegen!Str0ngP@ss1'
+        run: pnpm exec mj sync push --dir=metadata --ci --no-app-packages
