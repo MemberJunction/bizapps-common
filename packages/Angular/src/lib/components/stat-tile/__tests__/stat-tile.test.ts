@@ -61,14 +61,6 @@ describe('StatTileComponent', () => {
             expect(tile.IsClickable).toBe(false);
         });
 
-        it('prevents the default on Space so the tile does not scroll the dashboard', () => {
-            const tile = new StatTileComponent();
-            tile.Clicked.subscribe(() => undefined);
-            let prevented = false;
-            tile.OnActivate({ preventDefault: () => (prevented = true) } as unknown as Event);
-            expect(prevented).toBe(true);
-        });
-
         /**
          * ⚠ THE REGRESSION THIS FILE EXISTS FOR. A template binding subscribes at bind time whatever
          * its handler expression later decides, so `(Clicked)="tile.Target ? Go() : null"` made every
@@ -105,11 +97,9 @@ describe('StatTileComponent', () => {
             expect(tile.IsClickable).toBe(true);
         });
 
-        it('does not prevent the default when it is not going to act', () => {
-            const tile = new StatTileComponent();
-            let prevented = false;
-            tile.OnActivate({ preventDefault: () => (prevented = true) } as unknown as Event);
-            expect(prevented).toBe(false);
+        it('delegates focus, Enter, and Space activation to native <button> without custom key handlers (#309)', () => {
+            expect('OnSpaceKeydown' in StatTileComponent.prototype).toBe(false);
+            expect('OnPrimitiveActivate' in StatTileComponent.prototype).toBe(false);
         });
     });
 
