@@ -159,10 +159,10 @@ rm -rf temp_sql_scripts
   (FK display names like `Person`, `Organization`, plus `RootParentID`). On PG
   CodeGen types them from the view's column types — this is CodeGen's own
   fixed-point output, not leftover conversion damage.
-- **Two SchemaInfo rows** (`__mj_bizappscommon` + `__mj_BizAppsCommon`): the
-  second is what CodeGen auto-creates keyed by the canonical name; the
-  metadata-sync migration pre-creates it with a pinned ID so codegen has
-  nothing to add.
+- **Single canonical SchemaInfo row** (`__mj_bizappscommon` with
+  `CanonicalSchemaName = '__mj_BizAppsCommon'`): `V202612220100` removes the
+  legacy mixed-case duplicate row (`870e2e72-...`) left by `V202607092207` so
+  both fresh installs and upgrades retain exactly one `SchemaInfo` row.
 
 ## Maintenance contract
 
