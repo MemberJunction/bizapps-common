@@ -33,20 +33,20 @@
  * and says so rather than filing it under unpublished API.
  *
  * Read-only with respect to the repo: published tarballs are cached under node_modules/.cache, the
- * generated tsconfig lives there too, and nothing in node_modules is relinked or mutated.
+ * generated tsconfig lives there too, third-party dependencies are symlinked into the cache from
+ * pnpm's virtual store (never linking @memberjunction or @mj-biz-apps), and nothing in node_modules
+ * is relinked or mutated.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CACHE = join(REPO, 'node_modules', '.cache', 'published-mj');
 const SCOPE = '@memberjunction/';
-
-const args = process.argv.slice(2);
-const REFRESH = args.includes('--refresh');
-const targets = args.filter((a) => !a.startsWith('--'));
+const SKIP_LINK_ENTRIES = new Set(['@memberjunction', '@mj-biz-apps']);
+const DTS_EXT = /\.d\.[cm]?ts$/;
 
 const WIN = process.platform === 'win32';
 
@@ -67,14 +67,29 @@ function run(bin, cmdArgs, cwd) {
     }).trim();
 }
 
+const DIAG_WITH_FILE = /^(.+?)\(\d+,\d+\):\s+error TS(\d+):/;
+const DIAG_ANY = /\berror TS(\d+):/;
+
 const npm = (cmdArgs, cwd) => run('npm', cmdArgs, cwd);
 
 function readJSON(path) {
     return JSON.parse(readFileSync(path, 'utf8'));
 }
 
+function toPosix(p) {
+    return p.replace(/\\/g, '/');
+}
+
+function safeRealpath(p) {
+    try {
+        return realpathSync(p);
+    } catch {
+        return resolve(p);
+    }
+}
+
 /** Workspace packages that declare at least one MemberJunction dependency. */
-function packagesToCheck() {
+function packagesToCheck(targets) {
     if (targets.length) {
         return targets.map((t) => {
             const dir = resolve(REPO, t);
@@ -121,8 +136,8 @@ const runtimeDeps = (pkg) => ({ ...pkg.dependencies, ...pkg.peerDependencies });
  * A value that is not a concrete version is skipped, so the `^6.1.0-edge.6` sitting in `overrides`,
  * and any `link:` or `workspace:`, are never mistaken for a pin.
  */
-function readLockfile() {
-    const path = join(REPO, 'pnpm-lock.yaml');
+function readLockfile(repoDir = REPO) {
+    const path = join(repoDir, 'pnpm-lock.yaml');
     const byImporter = new Map(); // 'packages/Angular' -> Map<name, version>
     const everywhere = new Map(); // name -> Set<version>
     if (!existsSync(path)) return { byImporter, everywhere, present: false };
@@ -194,17 +209,6 @@ function readLockfile() {
     return { byImporter, everywhere, present: true };
 }
 
-const LOCK = readLockfile();
-if (!LOCK.present || !LOCK.everywhere.size) {
-    console.log(
-        LOCK.present
-            ? 'WARNING: pnpm-lock.yaml carries no MemberJunction version this script could read.'
-            : 'WARNING: no pnpm-lock.yaml here.',
-    );
-    console.log('Versions will come from `npm view`, which answers "newest in range" - NOT the version');
-    console.log('CI installs. A pass from this run is unproven.');
-}
-
 /**
  * The version the lockfile pins for `name`, or null when it does not carry exactly one.
  *
@@ -214,123 +218,572 @@ if (!LOCK.present || !LOCK.everywhere.size) {
  * a bad guess here is a check that passes against a version this package never sees, which is the
  * whole defect being fixed.
  */
-function lockedVersion(name, importerKey) {
-    const mine = importerKey && LOCK.byImporter.get(importerKey)?.get(name);
+function lockedVersion(lock, name, importerKey) {
+    const mine = importerKey && lock.byImporter.get(importerKey)?.get(name);
     if (mine) return mine;
-    const all = LOCK.everywhere.get(name);
+    const all = lock.everywhere.get(name);
     if (!all || all.size !== 1) return null;
     return [...all][0];
 }
 
-/** Newest-in-range, asked of npm. Only for a name the lockfile does not carry. */
-const newest = new Map();
-function npmNewest(name, range) {
-    const key = `${name}@${range}`;
-    if (newest.has(key)) return newest.get(key);
-    let version = null;
-    try {
-        version = JSON.parse(npm(['view', `${name}@${range}`, 'version', '--json'], REPO));
-        if (Array.isArray(version)) version = version[version.length - 1];
-    } catch {
-        version = null; // unpublished, or a range npm cannot satisfy - reported by the caller
+// ── Third-party pnpm store resolution ───────────────────────────────────────────────────────────
+
+/**
+ * Locate the nearest pnpm virtual store (`node_modules/.pnpm`) starting at `startDir` and walking
+ * up to the filesystem root. Works in standalone clones, git worktrees with symlinked node_modules,
+ * and parent-installed `mj dev workspace` trees.
+ */
+export function findPnpmStore(startDir = REPO) {
+    let cur = resolve(startDir);
+    while (true) {
+        const pnpmDir = join(cur, 'node_modules', '.pnpm');
+        if (existsSync(pnpmDir)) {
+            return {
+                pnpmDir: safeRealpath(pnpmDir),
+                rootNodeModules: safeRealpath(join(cur, 'node_modules')),
+            };
+        }
+        const parent = dirname(cur);
+        if (parent === cur) return null;
+        cur = parent;
     }
-    newest.set(key, version);
-    return version;
 }
 
-/** Download and unpack one published package, cached by its concrete version. */
-const unpacked = new Map();
-function unpack(name, version) {
-    const key = `${name}@${version}`;
-    if (unpacked.has(key)) return unpacked.get(key);
-    const dest = join(CACHE, name.replace('/', '__'), version);
-    if (REFRESH && existsSync(dest)) rmSync(dest, { recursive: true, force: true });
-    if (!existsSync(join(dest, 'package', 'package.json'))) {
-        mkdirSync(dest, { recursive: true });
-        const tarball = npm(['pack', `${name}@${version}`, '--silent', '--pack-destination', dest], REPO)
-            .split(/\r?\n/)
-            .pop()
-            .trim();
-        execFileSync('tar', ['-xzf', tarball], { cwd: dest, stdio: 'ignore' });
+/** Build an index of `@memberjunction+<pkg>@<ver>` -> store directory paths inside `.pnpm`. */
+function indexPnpmMJEntries(pnpmDir) {
+    const index = new Map();
+    if (!pnpmDir || !existsSync(pnpmDir)) return index;
+    for (const entry of readdirSync(pnpmDir)) {
+        if (!entry.startsWith('@memberjunction+')) continue;
+        const atIdx = entry.indexOf('@', 1);
+        if (atIdx < 0) continue;
+        const rest = entry.slice(atIdx + 1);
+        const version = rest.split('_')[0];
+        const key = `${entry.slice(0, atIdx)}@${version}`;
+        if (!index.has(key)) index.set(key, []);
+        const full = join(pnpmDir, entry);
+        // Prefer the exact (no peer suffix) directory first if both exist.
+        if (entry === key) index.get(key).unshift(full);
+        else index.get(key).push(full);
     }
-    const dir = join(dest, 'package');
-    unpacked.set(key, dir);
-    return dir;
+    return index;
 }
 
-/** Resolve one dependency to an unpacked published copy: lockfile first, npm only as a fallback. */
-function fetchPublished(name, range, importerKey, report) {
-    let version = lockedVersion(name, importerKey);
-    const pinned = Boolean(version);
-    if (!pinned) {
-        if (LOCK.everywhere.has(name)) {
-            report.unresolvable.push(
-                `${name} - pnpm-lock.yaml resolves it ${LOCK.everywhere.get(name).size} different ways`
-                    + ` and this package's importer does not say which; not guessed at`,
-            );
-            return null;
-        }
-        version = npmNewest(name, range);
-        if (!version) {
-            report.unresolvable.push(`${name}@${range} - not in pnpm-lock.yaml, and npm cannot satisfy the range`);
-            return null;
-        }
-    }
-
+function ensureDirSymlink(target, linkPath, skipExisting) {
     try {
-        const dir = unpack(name, version);
-        if (pinned) report.fromLock++;
-        else report.fromNpm.push(`${name}@${version}`);
-        return { version, dir };
+        if (!statSync(target).isDirectory()) return false;
     } catch {
-        report.unresolvable.push(
-            pinned
-                ? `${name}@${version} - pinned by pnpm-lock.yaml, but npm will not serve it`
-                : `${name}@${version} - npm will not serve it`,
-        );
-        return null;
+        return false;
     }
+    try {
+        const stat = lstatSync(linkPath);
+        if (stat.isSymbolicLink() && readlinkSync(linkPath) === target) return true;
+        if (skipExisting) return false;
+        rmSync(linkPath, { recursive: true, force: true });
+    } catch {
+        // linkPath does not exist yet
+    }
+    symlinkSync(target, linkPath, WIN ? 'junction' : 'dir');
+    return true;
 }
 
 /**
- * The published tree, walked transitively: a published `.d.ts` imports its own MemberJunction
- * dependencies, and those must resolve to published copies too or TypeScript falls back to the
- * workspace link and the whole check quietly tests nothing.
+ * Symlink third-party packages from `sourceNodeModules` into `targetNodeModules`.
+ *
+ * Strictly skips dotfiles (`.bin`, `.pnpm`, `.modules.yaml`), `@memberjunction`, and `@mj-biz-apps`
+ * so unpacked tarballs can NEVER accidentally fall back to local workspace links or installed MJ
+ * packages. Scoped namespaces (`@types`, `@angular`, etc.) become real directories whose children
+ * are symlinked individually so multiple layers (`.pnpm/node_modules` + root `node_modules`) merge.
  */
-function collectPublished(entryDeps, report, importerKey) {
-    const paths = {};
-    const queue = Object.entries(entryDeps).filter(([n]) => n.startsWith(SCOPE));
-    const seen = new Set();
+export function linkThirdPartyEntries(sourceNodeModules, targetNodeModules, { skipExisting = false } = {}) {
+    if (!sourceNodeModules || !existsSync(sourceNodeModules)) return 0;
+    const canonicalSource = safeRealpath(sourceNodeModules);
+    mkdirSync(targetNodeModules, { recursive: true });
+    let count = 0;
 
-    while (queue.length) {
-        const [name, range] = queue.shift();
-        if (seen.has(name)) continue;
-        seen.add(name);
-
-        const got = fetchPublished(name, range, importerKey, report);
-        if (!got) continue; // fetchPublished has already recorded precisely why
-        report.fetched.push(`${name}@${got.version}`);
-        const typesEntry = readJSON(join(got.dir, 'package.json')).types ?? readJSON(join(got.dir, 'package.json')).typings ?? '';
-        if (typesEntry && !/\.d\.[cm]?ts$/.test(typesEntry)) report.sourceTyped.push(`${name} (types: ${typesEntry})`);
-        paths[name] = [got.dir];
-        paths[`${name}/*`] = [join(got.dir, '*')];
-
-        const pkg = readJSON(join(got.dir, 'package.json'));
-        for (const [n, r] of Object.entries(runtimeDeps(pkg))) {
-            if (n.startsWith(SCOPE) && !seen.has(n)) queue.push([n, r]);
+    for (const entry of readdirSync(canonicalSource)) {
+        if (entry.startsWith('.') || SKIP_LINK_ENTRIES.has(entry)) continue;
+        const srcEntry = join(canonicalSource, entry);
+        if (entry.startsWith('@')) {
+            let children;
+            try {
+                if (!statSync(srcEntry).isDirectory()) continue;
+                children = readdirSync(srcEntry);
+            } catch {
+                continue;
+            }
+            const scopeDir = join(targetNodeModules, entry);
+            mkdirSync(scopeDir, { recursive: true });
+            for (const sub of children) {
+                if (sub.startsWith('.')) continue;
+                if (ensureDirSymlink(join(srcEntry, sub), join(scopeDir, sub), skipExisting)) count++;
+            }
+        } else if (ensureDirSymlink(srcEntry, join(targetNodeModules, entry), skipExisting)) {
+            count++;
         }
     }
-    return paths;
+    return count;
 }
 
-function checkPackage(dir) {
-    const name = relative(REPO, dir).replace(/\\/g, '/');
+function computeStoreStamp(sourceDirs, storeInfo) {
+    const parts = sourceDirs.map((d) => safeRealpath(d));
+    const modulesYaml = storeInfo ? join(storeInfo.rootNodeModules, '.modules.yaml') : null;
+    if (modulesYaml && existsSync(modulesYaml)) {
+        parts.push(`modules:${statSync(modulesYaml).mtimeMs}`);
+    } else if (storeInfo && existsSync(storeInfo.pnpmDir)) {
+        parts.push(`pnpm:${statSync(storeInfo.pnpmDir).mtimeMs}`);
+    }
+    return parts.join('|');
+}
+
+function syncDirWithStamp(targetDir, stamp, refresh, populate) {
+    const stampPath = join(targetDir, '.store-stamp');
+    if (!refresh && existsSync(stampPath)) {
+        try {
+            if (readFileSync(stampPath, 'utf8') === stamp) return true;
+        } catch {
+            // Re-sync below
+        }
+    }
+    if (existsSync(targetDir)) rmSync(targetDir, { recursive: true, force: true });
+    mkdirSync(targetDir, { recursive: true });
+    const linked = populate(targetDir);
+    if (linked > 0) writeFileSync(stampPath, stamp);
+    return linked > 0;
+}
+
+/**
+ * Populate `CACHE/node_modules` with third-party packages from pnpm's hoisted store and the root
+ * `node_modules`, excluding `@memberjunction` and `@mj-biz-apps`. Because every unpacked tarball
+ * sits under `CACHE/<pkg>/<version>/package/`, TypeScript walks up to `CACHE/node_modules` for
+ * transitive third-party imports (`type-graphql`, `express`, `rxjs`, `@types/*`, etc.).
+ */
+export function syncSharedThirdPartyStore(cacheDir, storeInfo, refresh = false) {
+    if (!storeInfo) return false;
+    const hoistedNM = join(storeInfo.pnpmDir, 'node_modules');
+    const sources = [hoistedNM, storeInfo.rootNodeModules].filter((d) => existsSync(d));
+    if (!sources.length) return false;
+
+    const targetNM = join(cacheDir, 'node_modules');
+    const stamp = computeStoreStamp(sources, storeInfo);
+    return syncDirWithStamp(targetNM, stamp, refresh, (dst) => {
+        let count = 0;
+        for (let i = 0; i < sources.length; i++) {
+            count += linkThirdPartyEntries(sources[i], dst, { skipExisting: i > 0 });
+        }
+        return count;
+    });
+}
+
+function resolvePackageStoreNodeModules(name, version, storeInfo, workspaceDir, pnpmIndex) {
+    const encoded = name.replace('/', '+');
+    const key = `${encoded}@${version}`;
+    let fallbackSiblingNM = null;
+
+    // 1. Prefer the exact .pnpm entry the workspace package itself resolves to, if it matches version.
+    const wsLink = workspaceDir ? join(workspaceDir, 'node_modules', name) : null;
+    if (wsLink && existsSync(wsLink)) {
+        const real = safeRealpath(wsLink);
+        if (storeInfo && isInsideDir(real, storeInfo.pnpmDir)) {
+            const relSeg = relative(storeInfo.pnpmDir, real).split(/[\\/]/)[0];
+            if (relSeg === key || relSeg.startsWith(`${key}_`)) {
+                const candidate = join(storeInfo.pnpmDir, relSeg, 'node_modules');
+                if (existsSync(candidate)) return candidate;
+            }
+        } else {
+            // In an `mj dev workspace`, the symlink points to `../MJ/packages/<Pkg>`.
+            const siblingNM = join(real, 'node_modules');
+            if (existsSync(siblingNM)) fallbackSiblingNM = siblingNM;
+        }
+    }
+
+    // 2. Look up matching `@memberjunction+<pkg>@<ver>*` in `.pnpm`.
+    const indexed = pnpmIndex?.get(key);
+    if (indexed?.length) {
+        const candidate = join(indexed[0], 'node_modules');
+        if (existsSync(candidate)) return candidate;
+    }
+
+    // 3. Fallback for unhoisted `mj dev workspace` checkouts: borrow ONLY third-party deps.
+    return fallbackSiblingNM;
+}
+
+/**
+ * Link an individual published MJ package's exact third-party deps into `<destDir>/node_modules`
+ * (right beside `<destDir>/package`), excluding `@memberjunction` and `@mj-biz-apps`. Closer to
+ * the unpacked package than `CACHE/node_modules`, so exact per-package dependency versions win.
+ */
+export function linkPackageThirdPartyDeps(name, version, destDir, storeInfo, workspaceDir, pnpmIndex, refresh = false) {
+    const sourceNM = resolvePackageStoreNodeModules(name, version, storeInfo, workspaceDir, pnpmIndex);
+    if (!sourceNM) return false;
+    const targetNM = join(destDir, 'node_modules');
+    const stamp = computeStoreStamp([sourceNM], storeInfo);
+    return syncDirWithStamp(targetNM, stamp, refresh, (dst) => linkThirdPartyEntries(sourceNM, dst));
+}
+
+// ── Published declarations & subpath exports ────────────────────────────────────────────────────
+
+function jsToDtsCandidates(relPath) {
+    if (!relPath || typeof relPath !== 'string') return [];
+    if (DTS_EXT.test(relPath)) return [relPath];
+    if (/\.mjs$/.test(relPath)) return [relPath.replace(/\.mjs$/, '.d.mts'), relPath.replace(/\.mjs$/, '.d.ts')];
+    if (/\.cjs$/.test(relPath)) return [relPath.replace(/\.cjs$/, '.d.cts'), relPath.replace(/\.cjs$/, '.d.ts')];
+    if (/\.js$/.test(relPath)) return [relPath.replace(/\.js$/, '.d.ts')];
+    return [];
+}
+
+function srcToDtsCandidates(relPath) {
+    if (!relPath || typeof relPath !== 'string') return [];
+    const distPath = relPath.replace(/^(\.\/)?src\//, '$1dist/');
+    if (/\.mts$/.test(distPath)) return [distPath.replace(/\.mts$/, '.d.mts'), distPath.replace(/\.mts$/, '.d.ts')];
+    if (/\.cts$/.test(distPath)) return [distPath.replace(/\.cts$/, '.d.cts'), distPath.replace(/\.cts$/, '.d.ts')];
+    if (/\.ts$/.test(distPath)) return [distPath.replace(/\.ts$/, '.d.ts')];
+    return [];
+}
+
+function extractConditionalTargets(value) {
+    if (typeof value === 'string') return [value];
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+    const out = [];
+    for (const key of ['types', 'import', 'default', 'node', 'require']) {
+        if (key in value) out.push(...extractConditionalTargets(value[key]));
+    }
+    return out;
+}
+
+function getRootTypesEntry(pkg) {
+    if (pkg.types) return pkg.types;
+    if (pkg.typings) return pkg.typings;
+    const rootExp = pkg.exports && typeof pkg.exports === 'object' && !Array.isArray(pkg.exports)
+        ? pkg.exports['.']
+        : null;
+    if (rootExp && typeof rootExp === 'object' && typeof rootExp.types === 'string') {
+        return rootExp.types;
+    }
+    return '';
+}
+
+/**
+ * When a published package declares TypeScript source as its `types` entry (e.g.
+ * `@memberjunction/server@6.1.5`'s `"types": "./src/index.ts"`), check whether the tarball ALSO
+ * ships compiled `.d.ts` declarations next to `main` or under `dist/`. Returns the absolute path
+ * to the published `.d.ts` file if found, or `null` for a genuinely source-only package.
+ */
+export function findPublishedDeclaration(pkgDir, pkg) {
+    const typesEntry = getRootTypesEntry(pkg);
+    const candidates = [];
+
+    const rootExport = pkg.exports && typeof pkg.exports === 'object' && !Array.isArray(pkg.exports)
+        ? pkg.exports['.']
+        : null;
+    for (const t of extractConditionalTargets(rootExport)) {
+        candidates.push(...jsToDtsCandidates(t));
+    }
+    candidates.push(...jsToDtsCandidates(pkg.main));
+    candidates.push(...srcToDtsCandidates(typesEntry));
+    candidates.push('./dist/index.d.ts');
+
+    const seen = new Set();
+    for (const rel of candidates) {
+        if (!rel || seen.has(rel)) continue;
+        seen.add(rel);
+        const abs = join(pkgDir, rel);
+        if (existsSync(abs)) return abs;
+    }
+    return null;
+}
+
+/**
+ * Map subpath entries from `pkg.exports` (e.g. `./core`, `./registry`, `./checks/*`, `./cache`)
+ * into `tsconfig.paths` entries pointing strictly into the unpacked published tarball. Without
+ * this, subpath imports miss `paths["pkg/*"] = ["<dir>/*"]` and silently fall back to workspace
+ * `node_modules`.
+ */
+export function collectSubpathExports(name, pkgDir, pkg) {
+    const mapped = {};
+    if (!pkg.exports || typeof pkg.exports !== 'object' || Array.isArray(pkg.exports)) return mapped;
+
+    for (const [subpath, target] of Object.entries(pkg.exports)) {
+        if (!subpath.startsWith('./') || subpath === './package.json') continue;
+        const relSubpath = subpath.slice(2);
+        const targets = extractConditionalTargets(target);
+        if (!targets.length) continue;
+
+        if (subpath.includes('*')) {
+            const first = targets[0];
+            const pattern = first.replace(/(\.d)?\.[cm]?[jt]s$/, '');
+            mapped[`${name}/${relSubpath}`] = [toPosix(join(pkgDir, pattern))];
+            continue;
+        }
+
+        let resolved = null;
+        for (const t of targets) {
+            const dtsCandidates = [...jsToDtsCandidates(t), ...srcToDtsCandidates(t)];
+            for (const candidate of dtsCandidates) {
+                const abs = join(pkgDir, candidate);
+                if (existsSync(abs)) {
+                    resolved = abs;
+                    break;
+                }
+            }
+            if (resolved) break;
+        }
+        if (!resolved) {
+            for (const t of targets) {
+                const rawAbs = join(pkgDir, t);
+                if (existsSync(rawAbs)) {
+                    resolved = rawAbs;
+                    break;
+                }
+            }
+        }
+        if (resolved) mapped[`${name}/${relSubpath}`] = [toPosix(resolved)];
+    }
+    return mapped;
+}
+
+// ── Diagnostic classification & verdict ─────────────────────────────────────────────────────────
+
+function isInsideDir(filePath, dirPath) {
+    const check = (a, b) => {
+        const rel = relative(b, a);
+        return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+    };
+    if (check(filePath, dirPath)) return true;
+    return check(safeRealpath(filePath), safeRealpath(dirPath));
+}
+
+/**
+ * Separate `tsc` errors into:
+ *   - `mine`: diagnostics in this workspace package's own files (not inside `node_modules` or
+ *     `cacheDir`)
+ *   - `unbuilt`: subset of `mine` caused by unbuilt sibling `@mj-biz-apps/*` packages
+ *   - `sourceTypedUnresolved`: module-resolution errors (`TS2307`/`TS2882`) occurring inside
+ *     genuinely source-only published MJ packages
+ */
+export function classifyDiagnostics(errors, pkgDir, cacheDir, sourceTypedDirs = []) {
+    const mine = [];
+    const sourceTypedUnresolved = [];
+    const pkgNodeModules = join(pkgDir, 'node_modules');
+
+    for (const line of errors.split(/\r?\n/)) {
+        if (!DIAG_ANY.test(line)) continue;
+        const fileMatch = line.match(DIAG_WITH_FILE);
+        if (!fileMatch) {
+            mine.push(line);
+            continue;
+        }
+        const rawFile = fileMatch[1].trim();
+        const code = Number(fileMatch[2]);
+        const absFile = resolve(pkgDir, rawFile);
+
+        const inPackage =
+            isInsideDir(absFile, pkgDir) &&
+            !isInsideDir(absFile, pkgNodeModules) &&
+            !isInsideDir(absFile, cacheDir) &&
+            !rawFile.includes('node_modules') &&
+            !rawFile.includes('.cache');
+
+        if (inPackage) {
+            mine.push(line);
+        } else if ((code === 2307 || code === 2882) && sourceTypedDirs.some((d) => isInsideDir(absFile, d))) {
+            sourceTypedUnresolved.push(line);
+        }
+    }
+
+    const unbuilt = mine.filter((l) => /TS2307/.test(l) && /@mj-biz-apps\//.test(l));
+    return { mine, unbuilt, sourceTypedUnresolved };
+}
+
+/**
+ * Decide a package's check verdict before printing anything.
+ *
+ * A source-typed published dependency only downgrades repo errors to `inconclusive` when its own
+ * TypeScript source genuinely failed to resolve third-party imports (`sourceTypedUnresolved`).
+ * When all of its imports resolved (e.g. via the linked pnpm store), errors inside MJ's own source
+ * are filtered out by path and any errors in this repo's source are reported as `failed`.
+ */
+export function decideVerdict(diag, report) {
+    if (diag.mine.length && diag.unbuilt.length) return 'inconclusive';
+    if (report.sourceTyped.length && diag.sourceTypedUnresolved.length) return 'inconclusive';
+    if (diag.mine.length) return 'failed';
+    if (report.unresolvable.length) return 'inconclusive';
+    return 'ok';
+}
+
+// ── Package fetching & execution ────────────────────────────────────────────────────────────────
+
+function createFetcher(lock, refresh, storeInfo, pnpmIndex) {
+    const newest = new Map();
+    const unpacked = new Map();
+
+    function npmNewest(name, range) {
+        const key = `${name}@${range}`;
+        if (newest.has(key)) return newest.get(key);
+        let version = null;
+        try {
+            version = JSON.parse(npm(['view', `${name}@${range}`, 'version', '--json'], REPO));
+            if (Array.isArray(version)) version = version[version.length - 1];
+        } catch {
+            version = null; // unpublished, or a range npm cannot satisfy - reported by the caller
+        }
+        newest.set(key, version);
+        return version;
+    }
+
+    function unpack(name, version, workspaceDir) {
+        const key = `${name}@${version}`;
+        const dest = join(CACHE, name.replace('/', '__'), version);
+        if (!unpacked.has(key)) {
+            if (refresh && existsSync(dest)) rmSync(dest, { recursive: true, force: true });
+            if (!existsSync(join(dest, 'package', 'package.json'))) {
+                mkdirSync(dest, { recursive: true });
+                const tarball = npm(['pack', `${name}@${version}`, '--silent', '--pack-destination', dest], REPO)
+                    .split(/\r?\n/)
+                    .pop()
+                    .trim();
+                execFileSync('tar', ['-xzf', tarball], { cwd: dest, stdio: 'ignore' });
+            }
+            linkPackageThirdPartyDeps(name, version, dest, storeInfo, workspaceDir, pnpmIndex, refresh);
+            unpacked.set(key, join(dest, 'package'));
+        } else if (!existsSync(join(dest, 'node_modules', '.store-stamp'))) {
+            linkPackageThirdPartyDeps(name, version, dest, storeInfo, workspaceDir, pnpmIndex, false);
+        }
+        return unpacked.get(key);
+    }
+
+    function fetchPublished(name, range, importerKey, workspaceDir, report) {
+        let version = lockedVersion(lock, name, importerKey);
+        const pinned = Boolean(version);
+        if (!pinned) {
+            if (lock.everywhere.has(name)) {
+                report.unresolvable.push(
+                    `${name} - pnpm-lock.yaml resolves it ${lock.everywhere.get(name).size} different ways`
+                        + ` and this package's importer does not say which; not guessed at`,
+                );
+                return null;
+            }
+            version = npmNewest(name, range);
+            if (!version) {
+                report.unresolvable.push(`${name}@${range} - not in pnpm-lock.yaml, and npm cannot satisfy the range`);
+                return null;
+            }
+        }
+
+        try {
+            const dir = unpack(name, version, workspaceDir);
+            if (pinned) report.fromLock++;
+            else report.fromNpm.push(`${name}@${version}`);
+            return { version, dir };
+        } catch {
+            report.unresolvable.push(
+                pinned
+                    ? `${name}@${version} - pinned by pnpm-lock.yaml, but npm will not serve it`
+                    : `${name}@${version} - npm will not serve it`,
+            );
+            return null;
+        }
+    }
+
+    /**
+     * The published tree, walked transitively: a published `.d.ts` imports its own MemberJunction
+     * dependencies, and those must resolve to published copies too or TypeScript falls back to the
+     * workspace link and the whole check quietly tests nothing.
+     */
+    function collectPublished(entryDeps, report, importerKey, workspaceDir) {
+        const paths = {};
+        const queue = Object.entries(entryDeps).filter(([n]) => n.startsWith(SCOPE));
+        const seen = new Set();
+
+        while (queue.length) {
+            const [name, range] = queue.shift();
+            if (seen.has(name)) continue;
+            seen.add(name);
+
+            const got = fetchPublished(name, range, importerKey, workspaceDir, report);
+            if (!got) continue; // fetchPublished has already recorded precisely why
+            report.fetched.push(`${name}@${got.version}`);
+
+            const pkg = readJSON(join(got.dir, 'package.json'));
+            const typesEntry = getRootTypesEntry(pkg);
+            if (typesEntry && !DTS_EXT.test(typesEntry)) {
+                const dtsPath = findPublishedDeclaration(got.dir, pkg);
+                if (dtsPath) {
+                    report.dtsOverride.push(`${name} (types: ${typesEntry} -> ${toPosix(relative(got.dir, dtsPath))})`);
+                    paths[name] = [toPosix(dtsPath)];
+                } else {
+                    report.sourceTyped.push(`${name} (types: ${typesEntry})`);
+                    report.sourceTypedDirs.push(got.dir);
+                    paths[name] = [toPosix(got.dir)];
+                }
+            } else {
+                paths[name] = [toPosix(got.dir)];
+            }
+
+            Object.assign(paths, collectSubpathExports(name, got.dir, pkg));
+            paths[`${name}/*`] = [toPosix(join(got.dir, '*'))];
+
+            for (const [n, r] of Object.entries(runtimeDeps(pkg))) {
+                if (n.startsWith(SCOPE) && !seen.has(n)) queue.push([n, r]);
+            }
+        }
+        return paths;
+    }
+
+    return { collectPublished };
+}
+
+function reportVerdict(verdict, diag, report) {
+    if (diag.mine.length && diag.unbuilt.length) {
+        console.log(`  CANNOT CHECK: ${diag.unbuilt.length} error(s) are missing WORKSPACE packages, not MemberJunction:`);
+        for (const line of diag.unbuilt.slice(0, 3)) console.log(`      ${line.trim()}`);
+        console.log('  Those are this repo\'s own packages, read from their `dist`, so the tree is not');
+        console.log('  built. Run `pnpm build` and re-run. Nothing downstream of those imports has been');
+        console.log('  checked against MemberJunction at all.');
+    } else if (verdict === 'inconclusive' && report.sourceTyped.length && diag.sourceTypedUnresolved.length) {
+        console.log('  INCONCLUSIVE - a source-only dependency could not resolve its own third-party imports:');
+        for (const st of report.sourceTyped) console.log(`      ${st}`);
+        for (const line of diag.sourceTypedUnresolved.slice(0, 3)) console.log(`      ${line.trim()}`);
+        console.log('  Reported, not failed. CI installs the real dependency tree and resolves them.');
+        for (const line of diag.mine.slice(0, 5)) console.log(`      ${line.trim()}`);
+    } else if (verdict === 'failed') {
+        process.stdout.write(`  ${diag.mine.length} error(s) against PUBLISHED MemberJunction:\n`);
+        for (const line of diag.mine.slice(0, 20)) process.stdout.write(`    ${line.trim()}\n`);
+        if (diag.mine.length > 20) process.stdout.write(`    ... and ${diag.mine.length - 20} more\n`);
+    } else if (verdict === 'inconclusive' && report.unresolvable.length) {
+        /**
+         * ONE UNRESOLVED DEPENDENCY IS NOT A PASS WITH A FOOTNOTE.
+         *
+         * TypeScript has no path override for a name that did not resolve, so it resolves that one
+         * through the workspace link - the local `dist` this whole script exists to look past - and
+         * every import reached through it is checked against the wrong copy. The package compiles
+         * clean and used to print OK. It is not OK, it is unknown, and unknown outranks the pass.
+         */
+        console.log('  INCONCLUSIVE - it compiles, but these resolved through the workspace link, not npm:');
+        for (const miss of report.unresolvable) console.log(`      ${miss}`);
+        console.log('  Whatever they declare is being read from the local build, so this run does not');
+        console.log('  cover anything that goes through them.');
+    } else {
+        process.stdout.write(`  OK - compiles against published MemberJunction\n`);
+    }
+}
+
+function checkPackage(dir, fetcher) {
+    const name = toPosix(relative(REPO, dir));
     const pkg = readJSON(join(dir, 'package.json'));
-    const report = { fetched: [], unresolvable: [], sourceTyped: [], fromLock: 0, fromNpm: [] };
+    const report = {
+        fetched: [],
+        unresolvable: [],
+        sourceTyped: [],
+        sourceTypedDirs: [],
+        dtsOverride: [],
+        fromLock: 0,
+        fromNpm: [],
+    };
 
     process.stdout.write(`\n${name}\n`);
     // `name` doubles as the importer key: pnpm-lock.yaml names importers by workspace-relative path.
-    const paths = collectPublished(allDeps(pkg), report, name);
+    const paths = fetcher.collectPublished(allDeps(pkg), report, name, dir);
 
     // Say where each version came from. "Resolved from npm" was true of the old behaviour and is
     // the thing that was wrong with it, so the run should not be able to claim it without showing it.
@@ -340,6 +793,9 @@ function checkPackage(dir) {
     for (const guess of report.fromNpm) {
         process.stdout.write(`  NOT IN LOCKFILE, using newest in range: ${guess}\n`);
     }
+    for (const dts of report.dtsOverride) {
+        process.stdout.write(`  using published declarations instead of source types: ${dts}\n`);
+    }
     for (const miss of report.unresolvable) {
         process.stdout.write(`  UNRESOLVED: ${miss}\n`);
     }
@@ -348,19 +804,6 @@ function checkPackage(dir) {
         console.log('  CANNOT CHECK: not one MemberJunction dependency resolved.');
         console.log('  Reporting success here would be a lie: with no path overrides TypeScript falls');
         console.log('  back to the workspace links, which is exactly what this exists to look past.');
-        /**
-         * THIS RETURNED `false`, AND THE RUN EXITED 0.
-         *
-         * `false` is neither 'failed' nor 'inconclusive', so the tally at the bottom counted it as
-         * neither and `checked = dirs.length - inconclusive` counted it as a pass. A total
-         * resolution failure printed the three lines above and then "1 of 1 package(s) compile",
-         * and exited 0. The paragraph said reporting success would be a lie while the exit code went
-         * on to report success - the same defect this script exists to catch, in the script itself.
-         *
-         * It exits non-zero now. Not as 'failed' though: "your code uses an unpublished API" and
-         * "this guard could not run" are different messages for the reader, and the summary at the
-         * bottom used to print the first one for the second.
-         */
         return 'cannot-check';
     }
 
@@ -371,16 +814,16 @@ function checkPackage(dir) {
         configPath,
         JSON.stringify(
             {
-                extends: join(dir, 'tsconfig.json').replace(/\\/g, '/'),
+                extends: toPosix(join(dir, 'tsconfig.json')),
                 compilerOptions: {
                     noEmit: true,
-                    baseUrl: dir.replace(/\\/g, '/'),
+                    baseUrl: toPosix(dir),
                     paths,
                     // The published copies are consumed as declarations only; their own build errors
                     // are not this repo's problem and would drown the signal.
                     skipLibCheck: true,
                 },
-                include: [join(dir, 'src/**/*').replace(/\\/g, '/')],
+                include: [toPosix(join(dir, 'src/**/*'))],
             },
             null,
             2,
@@ -394,114 +837,71 @@ function checkPackage(dir) {
         errors = `${err.stdout ?? ''}${err.stderr ?? ''}`;
     }
 
-    // Errors inside the published packages themselves are noise; only this repo's source counts.
-    const mine = errors
-        .split(/\r?\n/)
-        .filter((l) => /error TS/.test(l))
-        .filter((l) => !l.includes('node_modules') && !l.includes('.cache'));
-
-    /**
-     * `Cannot find module '@mj-biz-apps/...'` is one of OUR packages, not MemberJunction's. It
-     * resolves through that package's own `dist`, so this means the workspace is not built - and
-     * printing it under a "MemberJunction API not published" header blames the wrong thing and sends
-     * the reader to npm to look for a package that was never going to be there.
-     */
-    const unbuilt = mine.filter((l) => /TS2307/.test(l) && /@mj-biz-apps\//.test(l));
-
-    /**
-     * Decided before anything is printed. Downgrading after the fact made the run print
-     * `OK - compiles against published MemberJunction` and then, three lines later, that it had
-     * not checked the package - two verdicts on one package, the reassuring one first.
-     */
-    let verdict;
-    if (mine.length && unbuilt.length) {
-        console.log(`  CANNOT CHECK: ${unbuilt.length} error(s) are missing WORKSPACE packages, not MemberJunction:`);
-        for (const line of unbuilt.slice(0, 3)) console.log(`      ${line.trim()}`);
-        console.log('  Those are this repo\'s own packages, read from their `dist`, so the tree is not');
-        console.log('  built. Run `pnpm build` and re-run. Nothing downstream of those imports has been');
-        console.log('  checked against MemberJunction at all.');
-        verdict = 'inconclusive';
-    } else if (mine.length && report.sourceTyped.length) {
-        console.log('  INCONCLUSIVE - a dependency publishes TypeScript SOURCE as its types entry:');
-        for (const st of report.sourceTyped) console.log(`      ${st}`);
-        console.log('  Checking it means compiling ITS source, whose own third-party imports are not in');
-        console.log('  the unpacked tarball, so the errors below are about that and not about this repo.');
-        console.log('  Reported, not failed. CI installs the real dependency tree and does resolve them.');
-        for (const line of mine.slice(0, 5)) console.log(`      ${line.trim()}`);
-        verdict = 'inconclusive';
-    } else if (mine.length) {
-        process.stdout.write(`  ${mine.length} error(s) against PUBLISHED MemberJunction:\n`);
-        for (const line of mine.slice(0, 20)) process.stdout.write(`    ${line.trim()}\n`);
-        if (mine.length > 20) process.stdout.write(`    ... and ${mine.length - 20} more\n`);
-        verdict = 'failed';
-    } else if (report.unresolvable.length) {
-        /**
-         * ONE UNRESOLVED DEPENDENCY IS NOT A PASS WITH A FOOTNOTE.
-         *
-         * TypeScript has no path override for a name that did not resolve, so it resolves that one
-         * through the workspace link - the local `dist` this whole script exists to look past - and
-         * every import reached through it is checked against the wrong copy. The package compiles
-         * clean and used to print OK. It is not OK, it is unknown, and unknown outranks the pass.
-         */
-        console.log('  INCONCLUSIVE - it compiles, but these resolved through the workspace link, not npm:');
-        for (const miss of report.unresolvable) console.log(`      ${miss}`);
-        console.log('  Whatever they declare is being read from the local build, so this run does not');
-        console.log('  cover anything that goes through them.');
-        verdict = 'inconclusive';
-    } else {
-        process.stdout.write(`  OK - compiles against published MemberJunction\n`);
-        verdict = 'ok';
-    }
+    const diag = classifyDiagnostics(errors, dir, CACHE, report.sourceTypedDirs);
+    const verdict = decideVerdict(diag, report);
+    reportVerdict(verdict, diag, report);
     return verdict;
 }
 
+function main() {
+    const args = process.argv.slice(2);
+    const refresh = args.includes('--refresh');
+    const targets = args.filter((a) => !a.startsWith('--'));
 
-const dirs = packagesToCheck();
-if (!dirs.length) {
-    console.log('No workspace package declares a MemberJunction dependency.');
-    process.exit(0);
+    const dirs = packagesToCheck(targets);
+    if (!dirs.length) {
+        console.log('No workspace package declares a MemberJunction dependency.');
+        process.exit(0);
+    }
+
+    const lock = readLockfile(REPO);
+    if (!lock.present || !lock.everywhere.size) {
+        console.log(
+            lock.present
+                ? 'WARNING: pnpm-lock.yaml carries no MemberJunction version this script could read.'
+                : 'WARNING: no pnpm-lock.yaml here.',
+        );
+        console.log('Versions will come from `npm view`, which answers "newest in range" - NOT the version');
+        console.log('CI installs. A pass from this run is unproven.');
+    }
+
+    const storeInfo = findPnpmStore(REPO);
+    syncSharedThirdPartyStore(CACHE, storeInfo, refresh);
+    const pnpmIndex = indexPnpmMJEntries(storeInfo?.pnpmDir);
+    const fetcher = createFetcher(lock, refresh, storeInfo, pnpmIndex);
+
+    let failed = 0;
+    let unresolved = 0;
+    let inconclusive = 0;
+    for (const dir of dirs) {
+        const verdict = checkPackage(dir, fetcher);
+        if (verdict === 'failed') failed++;
+        else if (verdict === 'cannot-check') unresolved++;
+        else if (verdict === 'inconclusive') inconclusive++;
+    }
+
+    console.log('');
+    if (unresolved) {
+        console.log(`${unresolved} package(s) COULD NOT BE CHECKED: no MemberJunction dependency resolved.`);
+        console.log('That is a verdict on this run, not on the code. Check access to the npm registry and re-run.');
+    }
+    if (failed) {
+        console.log(`${failed} package(s) use MemberJunction API that is not published yet.`);
+        console.log('CI installs the version pnpm-lock.yaml pins, so this is what CI will see regardless of how');
+        console.log('the local workspace is linked.');
+    }
+    if (failed || unresolved) process.exit(1);
+
+    const checked = dirs.length - inconclusive;
+    console.log(`${checked} of ${dirs.length} package(s) compile against published MemberJunction.`);
+    if (inconclusive) {
+        console.log(
+            `${inconclusive} INCONCLUSIVE - not checked at all, for the reason given above. This run`
+                + ` proves nothing about ${inconclusive === 1 ? 'that package' : 'those packages'}.`,
+        );
+    }
 }
 
-let failed = 0;
-let unresolved = 0;
-let inconclusive = 0;
-for (const dir of dirs) {
-    const verdict = checkPackage(dir);
-    if (verdict === 'failed') failed++;
-    else if (verdict === 'cannot-check') unresolved++;
-    else if (verdict === 'inconclusive') inconclusive++;
-}
-
-console.log('');
-/**
- * Two ways to exit non-zero, because they mean different things to whoever reads this. `failed` is
- * "your code uses an API CI will not have". `unresolved` is "this guard could not run", which is not
- * a verdict on the code at all - and the single message here used to report it as one.
- */
-if (unresolved) {
-    console.log(`${unresolved} package(s) COULD NOT BE CHECKED: no MemberJunction dependency resolved.`);
-    console.log('That is a verdict on this run, not on the code. Check access to the npm registry and re-run.');
-}
-if (failed) {
-    console.log(`${failed} package(s) use MemberJunction API that is not published yet.`);
-    console.log('CI installs the version pnpm-lock.yaml pins, so this is what CI will see regardless of how');
-    console.log('the local workspace is linked.');
-}
-if (failed || unresolved) process.exit(1);
-
-/**
- * COUNT WHAT WAS CHECKED, NOT WHAT WAS VISITED.
- *
- * This said `${dirs.length} package(s) compile`, which counted the INCONCLUSIVE ones too - and for
- * those this guard verified NOTHING, as the block above says in full. A summary line that reads
- * better than the run it summarises is the exact shape of defect this script exists to catch, so it
- * should not be the last thing the script prints about itself.
- */
-const checked = dirs.length - inconclusive;
-console.log(`${checked} of ${dirs.length} package(s) compile against published MemberJunction.`);
-if (inconclusive) {
-    console.log(
-        `${inconclusive} INCONCLUSIVE - not checked at all, for the reason given above. This run`
-            + ` proves nothing about ${inconclusive === 1 ? 'that package' : 'those packages'}.`,
-    );
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+    main();
 }

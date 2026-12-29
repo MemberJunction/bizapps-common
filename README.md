@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="#visual-tour">Visual Tour</a> &middot;
+  <a href="docs/BUILT_IN_VIEWS.md">Built-In Views</a> &middot;
   <a href="docs/SHOWCASE_GUIDE.md">More Cheese Showcase Guide</a> &middot;
   <a href="#architecture">Architecture</a> &middot;
   <a href="#quick-start">Quick Start</a> &middot;

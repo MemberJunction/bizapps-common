@@ -433,6 +433,69 @@ withGitRepo(
     },
 );
 
+// 35. #335: a seed containing only SET NOCOUNT ON / GO boilerplate fails.
+{
+    const r = findStaleOrEmptySeeds(
+        '/x',
+        state('v0.10.0', [A], [A, B], [REC]),
+        () => ({ text: '-- header\nSET NOCOUNT ON;\nGO\n', lastCommit: 'abc1234567890', changedSince: [] }),
+    );
+    check('#335: a seed holding only SET NOCOUNT ON; GO fails', r.problems.length === 1 && /data statements/i.test(r.problems[0]), JSON.stringify(r.problems));
+}
+
+// 36. #336: changing defaults in a .mj-sync.json file owes a seed, while non-defaults edits do not.
+withGitRepo(
+    (root, git) => {
+        released(root, git);
+        writeFileSync(join(root, 'metadata', 'entities', '.mj-sync.json'), JSON.stringify({ entity: 'Entities', defaults: { Status: 'Active' } }));
+        git('add', '-A'); git('commit', '-qm', 'add sync config');
+        git('tag', 'v1.1.0');
+        writeFileSync(join(root, 'metadata', 'entities', '.mj-sync.json'), JSON.stringify({ entity: 'Entities', defaults: { Status: 'Archived' } }));
+        git('add', '-A'); git('commit', '-qm', 'change sync defaults');
+    },
+    (root) => {
+        const d = findUnshippedMetadataDrift(root);
+        check('#336: changing .mj-sync.json defaults owes a seed', d.problems.length === 1 && d.problems[0].includes('.mj-sync.json'), JSON.stringify(d.problems));
+    },
+);
+
+withGitRepo(
+    (root, git) => {
+        released(root, git);
+        writeFileSync(join(root, 'metadata', 'entities', '.mj-sync.json'), JSON.stringify({ entity: 'Entities', filePattern: '*.json', defaults: { Status: 'Active' } }));
+        git('add', '-A'); git('commit', '-qm', 'add sync config');
+        git('tag', 'v1.1.0');
+        writeFileSync(join(root, 'metadata', 'entities', '.mj-sync.json'), JSON.stringify({ entity: 'Entities', filePattern: '.*.json', defaults: { Status: 'Active' } }));
+        git('add', '-A'); git('commit', '-qm', 'change non-defaults field');
+    },
+    (root) => {
+        const d = findUnshippedMetadataDrift(root);
+        check('#336: changing non-defaults fields in .mj-sync.json owes no seed', d.problems.length === 0, JSON.stringify(d.problems));
+    },
+);
+
+// 37. #337: a shallow clone fails staleness loudly instead of silently passing.
+withGitRepo(
+    (root, git) => {
+        released(root, git);
+        writeFileSync(join(root, 'migrations', B), "EXEC spUpdateThing 'x';\n");
+        git('add', '-A'); git('commit', '-qm', 'add seed');
+        writeFileSync(join(root, RECORD), record('B'));
+        git('add', '-A'); git('commit', '-qm', 'edit after seed');
+    },
+    (root) => {
+        const shallow = mkdtempSync(join(tmpdir(), 'cadence-shallow-'));
+        try {
+            execFileSync('git', ['clone', '--depth', '1', `file://${root}`, shallow], { stdio: 'ignore' });
+            execFileSync('git', ['fetch', '--tags', '--depth', '1'], { cwd: shallow, stdio: 'ignore' });
+            const r = findStaleOrEmptySeeds(shallow);
+            check('#337: shallow clone fails staleness loudly', r.problems.length === 1 && /shallow clone/i.test(r.problems[0]), JSON.stringify(r.problems));
+        } finally {
+            rmSync(shallow, { recursive: true, force: true });
+        }
+    },
+);
+
 // 17. The CLI is what CI reads: exit code and report text. This repository's own gates are real —
 //     bizapps-common's `metadata/` has moved since its newest tag with no new consolidated seed
 //     (task-1-brief.md Step 6), so this run is expected to exit 1 today. The assertion below accepts

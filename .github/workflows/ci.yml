@@ -191,5 +191,9 @@ jobs:
       - name: Build all packages
         run: pnpm run build:packages
 
+      # Enforce PG_OBJECTMODEL_REQUIRE_PG=1 after ci-install so scripts/pg-objectmodel-test.spec.mjs
+      # (run by pnpm run test) executes against the installed `pg` rather than ever silently skipping.
       - name: Run unit tests
+        env:
+          PG_OBJECTMODEL_REQUIRE_PG: '1'
         run: pnpm run test

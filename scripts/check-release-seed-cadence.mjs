@@ -68,6 +68,36 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SEED_PATTERN = /Metadata_Sync.*\.sql$/i;
 /** Shared with ci/check-metadata-shipped.sh: `<metadata path> <migration file name>` per line. */
 const SHIPPED_BY_FILE = join('ci', 'metadata-shipped-by.txt');
+/** A seed must carry at least one data statement, not only session boilerplate like `SET NOCOUNT ON; GO` (#335). */
+const DATA_STATEMENT_PATTERN = /\b(EXEC|EXECUTE|INSERT|UPDATE|DELETE|MERGE)\b/i;
+
+function isSyncConfigPath(file) {
+    return /(^|\/)\.mj-sync\.json$/.test(file);
+}
+
+/**
+ * True when a `.mj-sync.json` file's `defaults` block differs between `baseRef` and the working
+ * tree (#336). A change to `defaults` feeds values into every record in that folder on `mj sync push`.
+ */
+function hasSyncDefaultsChanged(repoRoot, baseRef, file) {
+    let oldDefaults = null;
+    try {
+        const oldRaw = git(repoRoot, ['show', `${baseRef}:${file}`]);
+        oldDefaults = JSON.parse(oldRaw)?.defaults ?? null;
+    } catch {
+        oldDefaults = null;
+    }
+    let newDefaults = null;
+    const diskPath = join(repoRoot, file);
+    if (existsSync(diskPath)) {
+        try {
+            newDefaults = JSON.parse(readFileSync(diskPath, 'utf8'))?.defaults ?? null;
+        } catch {
+            return true;
+        }
+    }
+    return JSON.stringify(oldDefaults) !== JSON.stringify(newDefaults);
+}
 
 /**
  * Parses ci/metadata-shipped-by.txt: metadata changes a feature migration already writes, so the
@@ -159,13 +189,15 @@ export function readReleaseState(repoRoot) {
         .map((f) => f.trim())
         .filter(Boolean);
 
+    const syncDefaultsChanged = metadataChanged.filter((f) => isSyncConfigPath(f) && hasSyncDefaultsChanged(repoRoot, tag, f));
+
     const migrationsDir = join(repoRoot, 'migrations');
     const current = existsSync(migrationsDir) ? readdirSync(migrationsDir) : [];
 
     const shippedByPath = join(repoRoot, SHIPPED_BY_FILE);
     const shippedBy = existsSync(shippedByPath) ? parseShippedBy(readFileSync(shippedByPath, 'utf8')) : [];
 
-    return { tag, released: listMigrations(tag), current, metadataChanged, shippedBy };
+    return { tag, released: listMigrations(tag), current, metadataChanged, syncDefaultsChanged, shippedBy };
 }
 
 export function findUnconsolidatedSeedDeltas(repoRoot = REPO_ROOT, readState = readReleaseState) {
@@ -242,7 +274,11 @@ export function findUnshippedMetadataDrift(repoRoot = REPO_ROOT, readState = rea
         const migration = shippedBy.get(file);
         return migration !== undefined && state.current.includes(migration) && !releasedSet.has(migration);
     };
-    const changed = (state.metadataChanged ?? []).filter(isRecordPath).filter((f) => !shipsInFeatureMigration(f)).sort();
+    const syncDefaults = new Set(state.syncDefaultsChanged ?? []);
+    const changed = (state.metadataChanged ?? [])
+        .filter((f) => isRecordPath(f) || syncDefaults.has(f))
+        .filter((f) => !shipsInFeatureMigration(f))
+        .sort();
     const unreleasedSeeds = state.current.filter((f) => SEED_PATTERN.test(f) && !releasedSet.has(f));
     const problems = [];
     if (changed.length > 0 && unreleasedSeeds.length === 0) {
@@ -268,6 +304,10 @@ export function findUnshippedMetadataDrift(repoRoot = REPO_ROOT, readState = rea
  * rule's business.
  */
 export function readSeedFacts(repoRoot, file) {
+    // In a shallow clone, `git log -1` can land on the graft commit and miss later metadata edits (#337).
+    if (git(repoRoot, ['rev-parse', '--is-shallow-repository']).trim() === 'true') {
+        throw new Error('repository is a shallow clone; fetch full history (fetch-depth: 0) so seed staleness can be checked');
+    }
     const rel = `migrations/${file}`;
     const text = readFileSync(join(repoRoot, rel), 'utf8');
     const dirty = git(repoRoot, ['status', '--porcelain', '--', rel]).trim() !== '';
@@ -275,7 +315,10 @@ export function readSeedFacts(repoRoot, file) {
     const changedSince = lastCommit === null
         ? []
         : git(repoRoot, ['diff', '--name-only', lastCommit, '--', 'metadata/']).split('\n').map((f) => f.trim()).filter(Boolean);
-    return { text, lastCommit, changedSince };
+    const syncDefaultsChangedSince = lastCommit === null
+        ? []
+        : changedSince.filter((f) => isSyncConfigPath(f) && hasSyncDefaultsChanged(repoRoot, lastCommit, f));
+    return { text, lastCommit, changedSince, syncDefaultsChangedSince };
 }
 
 /**
@@ -308,13 +351,15 @@ export function findStaleOrEmptySeeds(repoRoot = REPO_ROOT, readState = readRele
             problems.push(`could not read the release seed ${file}: ${error.message}`);
             continue;
         }
-        if (stripSqlComments(facts.text).trim() === '') {
+        const stripped = stripSqlComments(facts.text).trim();
+        if (stripped === '' || !DATA_STATEMENT_PATTERN.test(stripped)) {
             problems.push(
-                `${file} is the release's unreleased Metadata_Sync, but it holds no SQL — only whitespace or comments. ` +
-                    'An empty seed ships nothing. Regenerate it (migrations/README.md).',
+                `${file} is the release's unreleased Metadata_Sync, but it holds no data statements (EXEC/INSERT/UPDATE/DELETE/MERGE) — ` +
+                    'only whitespace, comments, or session boilerplate. An empty seed ships nothing. Regenerate it (migrations/README.md).',
             );
         }
-        const newer = facts.changedSince.filter((f) => f.startsWith('metadata/') && isRecordPath(f)).sort();
+        const syncDefaultsSince = new Set(facts.syncDefaultsChangedSince ?? []);
+        const newer = facts.changedSince.filter((f) => f.startsWith('metadata/') && (isRecordPath(f) || syncDefaultsSince.has(f))).sort();
         if (newer.length > 0) {
             problems.push(
                 `${newer.length} metadata record file(s) changed after ${file} was last committed (${facts.lastCommit.slice(0, 10)}):\n` +

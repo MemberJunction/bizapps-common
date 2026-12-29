@@ -147,8 +147,11 @@ function protectedRefspec(args) {
     const positionals = args.filter((arg) => arg === null || !arg.startsWith('-'));
     for (const arg of positionals.slice(1)) {
         if (arg === null) continue;
+        // Tag refspecs (`refs/tags/...` or `src:refs/tags/...`) never write a branch (#339).
+        const dest = arg.replace(/^\+/, '').split(':').pop();
+        if (/^refs\/tags\//i.test(dest)) continue;
         if (RESOLVES_TO_PROTECTED.test(arg)) return arg;
-        const name = arg.replace(/^\+/, '').split(':').pop().replace(/^refs\/heads\//, '');
+        const name = dest.replace(/^refs\/heads\//, '');
         if (PROTECTED_BRANCHES.includes(name)) return name;
     }
     return null;
@@ -171,7 +174,10 @@ function findShellPush(logicalLine) {
     const line = logicalLine.replace(/\\[nr]/g, ' ; ').replace(/\\t/g, ' ');
     for (const start of line.matchAll(SHELL_PUSH_START)) {
         const rest = line.slice(start.index + start[0].length).split(COMMAND_END)[0];
-        const words = rest
+        // Keep GitHub Actions `${{ ... }}` expressions glued to their refspec prefix (e.g.
+        // `refs/tags/${{ github.ref_name }}`) instead of splitting on internal spaces (#339).
+        const collapsed = rest.replace(/\$\{\{[^}]*\}\}/g, (expr) => expr.replace(/\s+/g, ''));
+        const words = collapsed
             .split(/\s+/)
             .map((word) => word.replace(/['"`]/g, '').replace(/[),]+$/, ''))
             .filter(Boolean);
@@ -274,7 +280,8 @@ function pushArgsFromArgv(elements) {
  */
 function ghApiArrayTarget(elements) {
     if (!elements.some((element) => STRING_LITERAL.exec(element)?.[2] === 'api')) return null;
-    return GH_API_REF_TARGET.exec(elements.join(' '))?.[1] ?? null;
+    const joined = elements.join(' ');
+    return GH_API_REF_TARGET.exec(joined)?.[1] ?? findGhApiMergeTarget(joined);
 }
 
 /** simple-git's `.push(remote, refspec)`, or `.push([remote, refspec])`, however it is wrapped. */
@@ -285,17 +292,25 @@ function methodPushTarget(text, open) {
 }
 
 /**
- * octokit / actions/github-script ref writes: `git.updateRef`, `git.createRef`, `git.deleteRef`, or
- * `request('… /git/refs/…', { ref })`, with `ref` naming a protected branch. No `git` or `gh` word
- * appears in these at all.
+ * octokit / actions/github-script ref writes and REST merges: `git.updateRef`, `git.createRef`,
+ * `git.deleteRef`, `repos.merge`, or `request('… /git/refs/…' | '… /merges', { ref | base })`,
+ * naming a protected branch (#334). No `git` or `gh` word appears in these at all.
  */
-const OCTOKIT_REF_CALL = /\b(updateRef|createRef|deleteRef|request)\s*\(/g;
+const OCTOKIT_REF_CALL = /\b(updateRef|createRef|deleteRef|merge|request)\s*\(/g;
 const OCTOKIT_PROTECTED_REF = new RegExp(String.raw`\bref['"]?\s*:\s*['"\`](?:refs\/)?heads\/(${PROTECTED_ALTERNATION})['"\`]`);
+const OCTOKIT_PROTECTED_BASE = new RegExp(String.raw`\bbase['"]?\s*:\s*['"\`](?:refs\/heads\/)?(${PROTECTED_ALTERNATION})['"\`]`);
 function octokitRefTarget(text, open, method) {
     const args = listElementsAt(text, open);
     if (!args) return null;
     const joined = args.join(', ');
-    if (method === 'request' && !/git\/refs/.test(joined)) return null;
+    if (method === 'merge') {
+        return OCTOKIT_PROTECTED_BASE.exec(joined)?.[1] ?? null;
+    }
+    if (method === 'request') {
+        if (/git\/refs/.test(joined)) return OCTOKIT_PROTECTED_REF.exec(joined)?.[1] ?? null;
+        if (/\/merges\b/.test(joined)) return OCTOKIT_PROTECTED_BASE.exec(joined)?.[1] ?? null;
+        return null;
+    }
     return OCTOKIT_PROTECTED_REF.exec(joined)?.[1] ?? null;
 }
 
@@ -336,30 +351,21 @@ function findStructuredPushes(text) {
  * all, so a bare `main` — e.g. `-f base=main` on an unrelated pulls call — must not match.
  */
 const GH_API_REF_TARGET = new RegExp(String.raw`(?:git\/)?refs\/heads\/${PROTECTED_TARGET}`, 'i');
+const GH_API_MERGE_BASE = new RegExp(String.raw`\bbase\s*=\s*['"\`]?${PROTECTED_TARGET}`, 'i');
 
-/**
- * `gh api` calls that update a protected branch's ref directly — REST's equivalent of `git push`,
- * and invisible to the shell, argv and simple-git readers above because it is not a `git push` (or simple-git call)
- * at all. Whether a given ruleset's required-status-checks rule blocks a REST ref update the same
- * way it blocks a `git push` (this file's header) is not something this gate depends on either way:
- * a `gh api` PATCH/POST to `.../git/refs/heads/<branch>` writes a protected branch directly, without
- * a pull request, and that is the thing CLAUDE.md's "Branching Model" and this gate both exist to
- * refuse — regardless of whether any particular ruleset also happens to catch it.
- *
- * `gh` and `api` are matched as independent word-bounded tokens rather than `gh\s+api`, because the
- * likeliest reintroduction — `execFileSync('gh', ['api', …])`, mirroring the Node-script spelling
- * MemberJunction/bizapps-forms#177's own pushes used — puts them in separate array elements, not
- * adjacent shell words. Neither flag is anchored to `-X PATCH`/`-X POST`: `gh api` defaults to POST
- * once any `-f`/`-F`/`--input` field is present, so a script relying on that default carries no `-X`
- * at all, and a GET on the same path is over-matched too. That is the trade-off PROTECTED_TARGET's
- * own comment already states for this file: a needless match costs a human one line to read, and
- * under-matching is the entire bug this gate exists to prevent.
- */
+function findGhApiMergeTarget(text) {
+    if (!/\/merges\b/i.test(text)) return null;
+    return GH_API_MERGE_BASE.exec(text)?.[1] ?? null;
+}
+
 function findGhApiRefUpdate(line) {
     if (!/\bgh\b/i.test(line) || !/\bapi\b/i.test(line)) {
         return null;
     }
-    return GH_API_REF_TARGET.exec(line);
+    const refMatch = GH_API_REF_TARGET.exec(line);
+    if (refMatch) return refMatch;
+    const mergeTarget = findGhApiMergeTarget(line);
+    return mergeTarget ? [mergeTarget, mergeTarget] : null;
 }
 
 /** True when the line is commented out — history and prose, not an instruction. */
