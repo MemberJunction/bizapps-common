@@ -140,7 +140,46 @@ export interface ActivitySourceQuery {
      * `DEFAULT_MAX_CALENDAR_PAGES`), so a window holding more than `Limit` events is still read.
      */
     Limit: number;
+    /**
+     * Read specific items instead of the next window. When set, `Since` does not filter the result:
+     * a lookup asks for items by what they ARE, not by when they arrived.
+     *
+     * `Tagged` is the late-tag sweep: an owner who tags a six-week-old email today changes its
+     * `lastModifiedDateTime`, not its `receivedDateTime`, so the window read never sees it again.
+     * `MessageIds` re-reads known messages by RFC Message-ID, to find a tag that was removed and an
+     * ancestor that a tagged reply names.
+     */
+    Lookup?: ActivityLookup;
+    /**
+     * The caller will judge STANDING CONSENT on what comes back, so it needs each message's Private
+     * mark and class. A transport whose mail arrives without them (MJ 6.2 drops `$expand`) may spend
+     * extra requests to learn them; without this flag it must not, because no other decision reads
+     * them. Absent means false: mail then arrives unmarked, and standing consent treats an unmarked
+     * message as undecided, never as consented.
+     */
+    ReadPrivateMarks?: boolean;
+    /**
+     * With `ReadPrivateMarks`: standing consent ignores the Personal/Private/Confidential mark
+     * (`Settings.Consent.StandingIgnoresSensitivity`), so the caller needs only each message's CLASS,
+     * to tell a bounce, a receipt or an automatic reply from a person's mail. A transport that learns
+     * the mark and the class with separate requests skips the ones that serve only the mark. Absent
+     * means false: both are learned.
+     */
+    StandingIgnoresSensitivity?: boolean;
+    /**
+     * CALENDAR ONLY: also read past meetings from this instant up to where the rolling window begins,
+     * a bounded slice per pass (`Settings.CalendarBackfill`, see `CalendarBackfillFromSettings`). The
+     * engine passes the recorded progress, or the configured start before any. Absent: no backfill.
+     */
+    CalendarBackfillFrom?: Date;
 }
+
+export type ActivityLookup =
+    /** Tagged items with `ModifiedSince <= lastModifiedDateTime < ModifiedBefore` (either bound optional). */
+    | { Kind: 'Tagged'; Tag: string; ModifiedSince: Date | null; ModifiedBefore?: Date | null }
+    | { Kind: 'MessageIds'; MessageIds: string[] }
+    /** Every message in these conversations, so a late tag can find the replies already behind the watermark. */
+    | { Kind: 'Conversations'; ConversationIds: string[] };
 
 /** Whatever a provider's transport handed back, before normalization. */
 export interface RawBatch {
@@ -168,6 +207,13 @@ export interface RawBatch {
      * sent-time filter of a delayed message. Ignored when `Capped`.
      */
     ReadThrough?: Date;
+    /**
+     * How far a calendar BACKFILL read (`ActivitySourceQuery.CalendarBackfillFrom`): every meeting
+     * starting before this instant and after the start it was given has been returned. Equal to the
+     * rolling window's start when the backfill caught up. Independent of `Capped` and `ReadThrough`,
+     * which describe the rolling read.
+     */
+    BackfillThrough?: Date;
 }
 
 /** One provider pass. */
@@ -181,6 +227,13 @@ export interface ActivitySourceBatch {
      */
     HighWatermark: Date | null;
     Issues: string[];
+    /**
+     * The read hit its limit, so there may be more than `Items` holds. A lookup's caller must not treat a
+     * capped answer as complete (a missing copy is not a removed tag; an unread window is not swept).
+     */
+    Capped?: boolean;
+    /** `RawBatch.BackfillThrough`, passed through: how far a calendar backfill read. */
+    BackfillThrough?: Date;
     /**
      * True when the provider did not complete a look — a throw from FetchRaw / transport / auth —
      * not an empty mailbox and not a deliberate live-fetch refusal. The engine must not treat

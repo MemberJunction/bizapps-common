@@ -1,0 +1,181 @@
+<mj-surface
+    class="common-widget-root"
+    Level="bare"
+    [Frameless]="true"
+    Padding="none">
+    <mj-card
+        class="common-widget-card"
+        Level="base"
+        Elevation="none"
+        Padding="md"
+        Gap="sm">
+        <div mjCardHeader class="common-widget-header">
+            <div class="common-widget-title-group">
+                <span class="common-widget-title">Common People Directory</span>
+                <span class="common-widget-subtitle">
+                    Contacts with role, organization, and email reachability
+                </span>
+            </div>
+            <mj-badge
+                [Tone]="HeaderStatusTone"
+                Variant="subtle"
+                [Size]="IsCompactSurface ? 'xs' : 'sm'"
+                [Pill]="true">
+                {{ HeaderStatusText }}
+            </mj-badge>
+        </div>
+
+        <div mjCardBody class="common-widget-body">
+            <div class="common-widget-kpis">
+                <mj-stat-tile
+                    class="common-widget-kpi-tile"
+                    Label="Listed"
+                    [Value]="ListedCountDisplay"
+                    IconName="user"
+                    IconTone="info"
+                    Size="sm"
+                    Level="elevated"
+                    Elevation="sm"
+                    [AriaLabel]="'Listed: ' + ListedCountDisplay" />
+                <mj-stat-tile
+                    class="common-widget-kpi-tile"
+                    Label="Active"
+                    [Value]="ActiveCountDisplay"
+                    IconName="check"
+                    IconTone="success"
+                    Size="sm"
+                    Level="elevated"
+                    Elevation="sm"
+                    [AriaLabel]="'Active: ' + ActiveCountDisplay" />
+                <mj-card
+                    class="common-widget-metric-card"
+                    Level="elevated"
+                    Elevation="sm"
+                    Padding="sm"
+                    Gap="xs">
+                    <mj-metric
+                        Label="With Email"
+                        [Value]="ReachableCountDisplay"
+                        Size="sm"
+                        Density="sm"
+                        Tone="neutral" />
+                </mj-card>
+            </div>
+
+            <div class="common-widget-list-slot">
+                @if (IsLoading && !Summary.HasLoadedOnce) {
+                    <mj-card
+                        class="common-widget-state-card"
+                        Level="sunken"
+                        Elevation="none"
+                        Padding="xs"
+                        Gap="xs"
+                        aria-busy="true"
+                        aria-label="Loading people directory">
+                        @for (slot of [1, 2, 3]; track slot) {
+                            <mj-row Density="sm" Tone="neutral">
+                                <span mjRowLeading aria-hidden="true">
+                                    <mj-icon Name="user" Size="sm" Tone="neutral" [Decorative]="true" />
+                                </span>
+                                <span mjRowContent class="common-widget-row-meta">
+                                    Loading people directory…
+                                </span>
+                                <span mjRowTrailing>
+                                    <mj-badge Tone="neutral" Variant="subtle" Size="xs" [Pill]="true">
+                                        Loading
+                                    </mj-badge>
+                                </span>
+                            </mj-row>
+                        }
+                    </mj-card>
+                } @else if (ErrorMessage) {
+                    <mj-card
+                        class="common-widget-state-card"
+                        Level="sunken"
+                        Elevation="none"
+                        Padding="sm"
+                        Gap="none"
+                        Tone="error">
+                        <mj-row Density="sm" Tone="error">
+                            <span mjRowLeading aria-hidden="true">
+                                <mj-icon Name="alert-triangle" Size="sm" Tone="error" [Decorative]="true" />
+                            </span>
+                            <span mjRowContent class="common-widget-row-meta">
+                                {{ ErrorMessage }}
+                            </span>
+                            <span mjRowTrailing>
+                                <mj-badge Tone="error" Variant="subtle" Size="xs" [Pill]="true">
+                                    Error
+                                </mj-badge>
+                            </span>
+                        </mj-row>
+                    </mj-card>
+                } @else if (Summary.VisiblePeople.length === 0) {
+                    <mj-card
+                        class="common-widget-state-card"
+                        Level="sunken"
+                        Elevation="none"
+                        Padding="sm"
+                        Gap="none">
+                        <mj-row Density="sm">
+                            <span mjRowLeading aria-hidden="true">
+                                <mj-icon Name="info" Size="sm" Tone="neutral" [Decorative]="true" />
+                            </span>
+                            <span mjRowContent class="common-widget-row-meta">
+                                No matching people found in the directory.
+                            </span>
+                            <span mjRowTrailing>
+                                <mj-badge Tone="neutral" Variant="subtle" Size="xs" [Pill]="true">
+                                    Empty
+                                </mj-badge>
+                            </span>
+                        </mj-row>
+                    </mj-card>
+                } @else {
+                    <mj-card
+                        class="common-widget-rows-card"
+                        Level="base"
+                        Elevation="none"
+                        Padding="xs"
+                        Gap="xs"
+                        role="list"
+                        aria-label="Common people directory">
+                        @for (person of Summary.VisiblePeople; track person.ID) {
+                            <mj-row
+                                [Density]="IsCompactSurface ? 'sm' : 'md'"
+                                [Interactive]="true"
+                                Tone="neutral"
+                                (AfterSelect)="OnOpenPerson(person.ID)">
+                                <span mjRowLeading aria-hidden="true">
+                                    <mj-icon
+                                        [Name]="person.IconName"
+                                        Size="sm"
+                                        [Tone]="person.Tone"
+                                        [Decorative]="true" />
+                                </span>
+                                <div mjRowContent class="common-widget-row-body">
+                                    <div class="common-widget-row-primary">{{ person.DisplayName }}</div>
+                                    <div class="common-widget-row-meta">{{ person.Subtitle }}</div>
+                                </div>
+                                <span mjRowTrailing class="common-widget-trailing">
+                                    <mj-badge
+                                        [Tone]="person.Tone"
+                                        Variant="subtle"
+                                        Size="xs"
+                                        [Pill]="true">
+                                        {{ person.Status }}
+                                    </mj-badge>
+                                </span>
+                            </mj-row>
+                        }
+                    </mj-card>
+                }
+            </div>
+        </div>
+
+        <div mjCardFooter class="common-widget-footer">
+            <span>Filter: {{ EffectiveStatusFilter }} · {{ Summary.TotalShownCount }} shown</span>
+            <span>Surface: {{ ActiveSurface }}</span>
+        </div>
+    </mj-card>
+</mj-surface>

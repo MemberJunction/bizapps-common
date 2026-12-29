@@ -1,0 +1,185 @@
+<mj-surface
+    class="common-widget-root"
+    Level="bare"
+    [Frameless]="true"
+    Padding="none">
+    <mj-card
+        class="common-widget-card"
+        Level="base"
+        Elevation="none"
+        Padding="md"
+        Gap="sm">
+        <div mjCardHeader class="common-widget-header">
+            <div class="common-widget-title-group">
+                <span class="common-widget-title">Common Directory Summary</span>
+                <span class="common-widget-subtitle">
+                    Party totals, relationships, and completeness queues
+                </span>
+            </div>
+            <mj-badge
+                [Tone]="HeaderStatusTone"
+                Variant="subtle"
+                [Size]="IsCompactSurface ? 'xs' : 'sm'"
+                [Pill]="true">
+                {{ HeaderStatusText }}
+            </mj-badge>
+        </div>
+
+        <div mjCardBody class="common-widget-body">
+            <div class="common-widget-kpis">
+                <mj-stat-tile
+                    class="common-widget-kpi-tile"
+                    Label="Active People"
+                    [Value]="ActivePeopleDisplay"
+                    IconName="user"
+                    IconTone="info"
+                    Size="sm"
+                    Level="elevated"
+                    Elevation="sm"
+                    [AriaLabel]="'Active People: ' + ActivePeopleDisplay" />
+                <mj-stat-tile
+                    class="common-widget-kpi-tile"
+                    Label="Active Orgs"
+                    [Value]="ActiveOrgsDisplay"
+                    IconName="chart-line"
+                    IconTone="success"
+                    Size="sm"
+                    Level="elevated"
+                    Elevation="sm"
+                    [AriaLabel]="'Active Orgs: ' + ActiveOrgsDisplay" />
+                <mj-card
+                    class="common-widget-metric-card"
+                    Level="elevated"
+                    Elevation="sm"
+                    Padding="sm"
+                    Gap="xs">
+                    <mj-metric
+                        Label="Relationships"
+                        [Value]="RelationshipsDisplay"
+                        Size="sm"
+                        Density="sm"
+                        Tone="neutral" />
+                </mj-card>
+            </div>
+
+            <div class="common-widget-list-slot">
+                @if (IsLoading && !Summary.HasLoadedOnce) {
+                    <mj-card
+                        class="common-widget-state-card"
+                        Level="sunken"
+                        Elevation="none"
+                        Padding="xs"
+                        Gap="xs"
+                        aria-busy="true"
+                        aria-label="Loading directory summary">
+                        @for (slot of [1, 2, 3]; track slot) {
+                            <mj-row Density="sm" Tone="neutral">
+                                <span mjRowLeading aria-hidden="true">
+                                    <mj-icon Name="chart-line" Size="sm" Tone="neutral" [Decorative]="true" />
+                                </span>
+                                <span mjRowContent class="common-widget-row-meta">
+                                    Counting directory records…
+                                </span>
+                                <span mjRowTrailing>
+                                    <mj-badge Tone="neutral" Variant="subtle" Size="xs" [Pill]="true">
+                                        Loading
+                                    </mj-badge>
+                                </span>
+                            </mj-row>
+                        }
+                    </mj-card>
+                } @else if (ErrorMessage) {
+                    <mj-card
+                        class="common-widget-state-card"
+                        Level="sunken"
+                        Elevation="none"
+                        Padding="sm"
+                        Gap="none"
+                        Tone="error">
+                        <mj-row Density="sm" Tone="error">
+                            <span mjRowLeading aria-hidden="true">
+                                <mj-icon Name="alert-triangle" Size="sm" Tone="error" [Decorative]="true" />
+                            </span>
+                            <span mjRowContent class="common-widget-row-meta">
+                                {{ ErrorMessage }}
+                            </span>
+                            <span mjRowTrailing>
+                                <mj-badge Tone="error" Variant="subtle" Size="xs" [Pill]="true">
+                                    Error
+                                </mj-badge>
+                            </span>
+                        </mj-row>
+                    </mj-card>
+                } @else if (Summary.Rows.length === 0) {
+                    <mj-card
+                        class="common-widget-state-card"
+                        Level="sunken"
+                        Elevation="none"
+                        Padding="sm"
+                        Gap="none">
+                        <mj-row Density="sm">
+                            <span mjRowLeading aria-hidden="true">
+                                <mj-icon Name="info" Size="sm" Tone="neutral" [Decorative]="true" />
+                            </span>
+                            <span mjRowContent class="common-widget-row-meta">
+                                Directory summary is not available.
+                            </span>
+                            <span mjRowTrailing>
+                                <mj-badge Tone="neutral" Variant="subtle" Size="xs" [Pill]="true">
+                                    Empty
+                                </mj-badge>
+                            </span>
+                        </mj-row>
+                    </mj-card>
+                } @else {
+                    <mj-card
+                        class="common-widget-rows-card"
+                        Level="base"
+                        Elevation="none"
+                        Padding="xs"
+                        Gap="xs"
+                        role="list"
+                        aria-label="Directory completeness queues">
+                        @for (row of Summary.Rows; track row.TrackKey) {
+                            <mj-row
+                                [Density]="IsCompactSurface ? 'sm' : 'md'"
+                                [Interactive]="!!(row.EntityName && row.RecordID)"
+                                Tone="neutral"
+                                (AfterSelect)="OnSelectRow(row)">
+                                <span mjRowLeading aria-hidden="true">
+                                    <mj-icon
+                                        [Name]="row.IconName"
+                                        Size="sm"
+                                        [Tone]="row.Tone"
+                                        [Decorative]="true" />
+                                </span>
+                                <div mjRowContent class="common-widget-row-body">
+                                    <div class="common-widget-row-primary">{{ row.Title }}</div>
+                                    <div class="common-widget-row-meta">{{ row.Subtitle }}</div>
+                                </div>
+                                <span mjRowTrailing class="common-widget-trailing">
+                                    <mj-badge
+                                        [Tone]="row.Tone"
+                                        Variant="subtle"
+                                        Size="xs"
+                                        [Pill]="true">
+                                        {{ row.BadgeLabel }}
+                                    </mj-badge>
+                                </span>
+                            </mj-row>
+                        }
+                    </mj-card>
+                }
+            </div>
+        </div>
+
+        <div mjCardFooter class="common-widget-footer">
+            @if (Summary.TopOrgTypeLabel) {
+                <span>Top org type: {{ Summary.TopOrgTypeLabel }}</span>
+            } @else {
+                <span>{{ Summary.TotalPeopleCount }} people · {{ Summary.TotalOrganizationCount }} orgs</span>
+            }
+            <span>Surface: {{ ActiveSurface }}</span>
+        </div>
+    </mj-card>
+</mj-surface>

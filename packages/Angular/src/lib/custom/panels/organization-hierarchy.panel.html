@@ -8,6 +8,7 @@
     [DefaultExpanded]="true">
     @if (Record.IsSaved) {
         <bizapps-org-hierarchy-tree
+            [Provider]="FormComponent.ProviderToUse"
             [OrganizationID]="Record.ID"
             (Navigate)="FormComponent.OnFormNavigate($event)">
         </bizapps-org-hierarchy-tree>

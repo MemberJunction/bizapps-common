@@ -3,10 +3,11 @@
 -- =============================================================================================
 -- `mj sql-convert --from tsql --to postgres` (MJ CLI 6.1.6) output, finished by hand:
 --   * Tables, columns, constraints, indexes, views, data and grants are the converter's.
---   * CodeGen's CRUD procedures (spCreate/spUpdate/spDelete), its __mj_UpdatedAt triggers and any
---     hierarchy functions are NOT here: the converter cannot translate T-SQL procedures, triggers
---     or table-valued functions. A PostgreSQL host runs `mj codegen` after installing, which
---     generates them natively. The converter's notes for them remain, fully commented out.
+--   * Hand-written PostgreSQL CRUD functions (spCreate/spUpdateContactType, spCreate/spUpdate/
+--     spDelete for ConsentPurpose, ContactMethodConsent, and ContactMethodConsentHistory) and a
+--     BEFORE UPDATE `__mj_UpdatedAt` trigger across all `__mj_bizappscommon` tables are appended
+--     at the bottom of this file so it applies standalone without deploy-time `mj codegen`
+--     (the converter's commented-out T-SQL notes remain above).
 --   * 4 view-rebuild block(s): the target schema lowercased, so the dependent-view rebuild
 --     finds the view when its column list changes.
 --   * 17 string values restored verbatim from the T-SQL: the converter re-indents text
@@ -110,7 +111,7 @@ CREATE TABLE __mj_BizAppsCommon."ContactMethodConsent" (
  REFERENCES __mj_BizAppsCommon."ConsentPurpose"("ID"),
  CONSTRAINT "FK_ContactMethodConsent_RequestingOrganization" FOREIGN KEY ("RequestingOrganizationID")
  REFERENCES __mj_BizAppsCommon."Organization"("ID"),
- CONSTRAINT "UQ_ContactMethodConsent_Method_Purpose_Organization" UNIQUE ("ContactMethodID", "ConsentPurposeID", "RequestingOrganizationID"),
+ CONSTRAINT "UQ_ContactMethodConsent_Method_Purpose_Organization" UNIQUE NULLS NOT DISTINCT ("ContactMethodID", "ConsentPurposeID", "RequestingOrganizationID"),
  CONSTRAINT "CK_ContactMethodConsent_ConsentStatus" CHECK ("ConsentStatus" IN ('Not Specified', 'Opted In', 'Opted Out'))
 );
 
@@ -137,7 +138,7 @@ CREATE TABLE __mj_BizAppsCommon."ContactMethodConsentHistory" (
 
 -- The "latest change for this consent" read, which every status resolution does.
 CREATE INDEX IF NOT EXISTS IX_ContactMethodConsentHistory_ContactMethodConsent_ConsentStatusAt
-    ON __mj_BizAppsCommon."ContactMethodConsentHistory" ("ContactMethodConsentID", ConsentStatusAt DESC);
+    ON __mj_BizAppsCommon."ContactMethodConsentHistory" ("ContactMethodConsentID", "ConsentStatusAt" DESC);
 
 ALTER TABLE __mj_BizAppsCommon."ContactMethodConsent"
  ADD COLUMN IF NOT EXISTS "__mj_CreatedAt" TIMESTAMPTZ NULL;
@@ -571,30 +572,30 @@ $do$;
 
 -- SKIPPED: trigger (auto-conversion not supported)
 -- CREATE TRIGGER [__mj_BizAppsCommon].trgUpdateConsentPurpose
--- ON "__mj_BizAppsCommon"."ConsentPurpose"
+-- ON __mj_bizappscommon."ConsentPurpose"
 -- AFTER UPDATE
 -- AS
 -- BEGIN
 --     SET NOCOUNT ON;
 --     UPDATE
---         "__mj_BizAppsCommon"."ConsentPurpose"
+--         __mj_bizappscommon."ConsentPurpose"
 
 
 -- SKIPPED: trigger (auto-conversion not supported)
 -- CREATE TRIGGER [__mj_BizAppsCommon].trgUpdateContactType
--- ON "__mj_BizAppsCommon"."ContactType"
+-- ON __mj_bizappscommon."ContactType"
 -- AFTER UPDATE
 -- AS
 -- BEGIN
 --     SET NOCOUNT ON;
 --     UPDATE
---         "__mj_BizAppsCommon"."ContactType"
+--         __mj_bizappscommon."ContactType"
 --     SET
  
 
 -- SKIPPED: trigger (auto-conversion not supported)
 -- CREATE TRIGGER [__mj_BizAppsCommon].trgUpdateContactMethodConsentHistory
--- ON "__mj_BizAppsCommon"."ContactMethodConsentHistory"
+-- ON __mj_bizappscommon."ContactMethodConsentHistory"
 -- AFTER UPDATE
 -- AS
 -- BEGIN
@@ -604,13 +605,13 @@ $do$;
 
 -- SKIPPED: trigger (auto-conversion not supported)
 -- CREATE TRIGGER [__mj_BizAppsCommon".trgUpdateContactMethodConsent
--- ON "__mj_BizAppsCommon"."ContactMethodConsent"
+-- ON __mj_bizappscommon."ContactMethodConsent"
 -- AFTER UPDATE
 -- AS
 -- BEGIN
 --     SET NOCOUNT ON;
 --     UPDATE
---         "__mj_BizAppsCommon".[Cont
+--         __mj_bizappscommon.[Cont
 
 
 -- ===================== Data (INSERT/UPDATE/DELETE) =====================
@@ -672,7 +673,7 @@ INSERT INTO __mj."ApplicationEntity"
 
 INSERT INTO __mj."EntityPermission"
                 ("EntityID", "RoleID", "Type", "CanRead", "CanCreate", "CanUpdate", "CanDelete", "__mj_CreatedAt", "__mj_UpdatedAt")
-              SELECT CAST('2fb1367b-6f20-45be-af8d-ab205ddb6452' AS UUID), CAST('E0AFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', 1, 0, 0, 0, NOW(), NOW()
+              SELECT CAST('2fb1367b-6f20-45be-af8d-ab205ddb6452' AS UUID), CAST('E0AFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', TRUE, FALSE, FALSE, FALSE, NOW(), NOW()
               WHERE NOT EXISTS (
                 SELECT 1 FROM __mj."EntityPermission"
                 WHERE "EntityID" = CAST('2fb1367b-6f20-45be-af8d-ab205ddb6452' AS UUID) AND "RoleID" = CAST('E0AFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID) AND "Type" = 'Allow'
@@ -682,7 +683,7 @@ INSERT INTO __mj."EntityPermission"
 
 INSERT INTO __mj."EntityPermission"
                 ("EntityID", "RoleID", "Type", "CanRead", "CanCreate", "CanUpdate", "CanDelete", "__mj_CreatedAt", "__mj_UpdatedAt")
-              SELECT CAST('2fb1367b-6f20-45be-af8d-ab205ddb6452' AS UUID), CAST('DEAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', 1, 1, 1, 1, NOW(), NOW()
+              SELECT CAST('2fb1367b-6f20-45be-af8d-ab205ddb6452' AS UUID), CAST('DEAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', TRUE, TRUE, TRUE, TRUE, NOW(), NOW()
               WHERE NOT EXISTS (
                 SELECT 1 FROM __mj."EntityPermission"
                 WHERE "EntityID" = CAST('2fb1367b-6f20-45be-af8d-ab205ddb6452' AS UUID) AND "RoleID" = CAST('DEAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID) AND "Type" = 'Allow'
@@ -692,7 +693,7 @@ INSERT INTO __mj."EntityPermission"
 
 INSERT INTO __mj."EntityPermission"
                 ("EntityID", "RoleID", "Type", "CanRead", "CanCreate", "CanUpdate", "CanDelete", "__mj_CreatedAt", "__mj_UpdatedAt")
-              SELECT CAST('2fb1367b-6f20-45be-af8d-ab205ddb6452' AS UUID), CAST('DFAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', 1, 1, 1, 1, NOW(), NOW()
+              SELECT CAST('2fb1367b-6f20-45be-af8d-ab205ddb6452' AS UUID), CAST('DFAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', TRUE, TRUE, TRUE, TRUE, NOW(), NOW()
               WHERE NOT EXISTS (
                 SELECT 1 FROM __mj."EntityPermission"
                 WHERE "EntityID" = CAST('2fb1367b-6f20-45be-af8d-ab205ddb6452' AS UUID) AND "RoleID" = CAST('DFAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID) AND "Type" = 'Allow'
@@ -757,7 +758,7 @@ INSERT INTO __mj."ApplicationEntity"
 
 INSERT INTO __mj."EntityPermission"
                 ("EntityID", "RoleID", "Type", "CanRead", "CanCreate", "CanUpdate", "CanDelete", "__mj_CreatedAt", "__mj_UpdatedAt")
-              SELECT CAST('3c3827e7-d90c-4c0f-8e41-2c2a17dafd31' AS UUID), CAST('E0AFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', 1, 0, 0, 0, NOW(), NOW()
+              SELECT CAST('3c3827e7-d90c-4c0f-8e41-2c2a17dafd31' AS UUID), CAST('E0AFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', TRUE, FALSE, FALSE, FALSE, NOW(), NOW()
               WHERE NOT EXISTS (
                 SELECT 1 FROM __mj."EntityPermission"
                 WHERE "EntityID" = CAST('3c3827e7-d90c-4c0f-8e41-2c2a17dafd31' AS UUID) AND "RoleID" = CAST('E0AFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID) AND "Type" = 'Allow'
@@ -767,7 +768,7 @@ INSERT INTO __mj."EntityPermission"
 
 INSERT INTO __mj."EntityPermission"
                 ("EntityID", "RoleID", "Type", "CanRead", "CanCreate", "CanUpdate", "CanDelete", "__mj_CreatedAt", "__mj_UpdatedAt")
-              SELECT CAST('3c3827e7-d90c-4c0f-8e41-2c2a17dafd31' AS UUID), CAST('DEAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', 1, 1, 1, 1, NOW(), NOW()
+              SELECT CAST('3c3827e7-d90c-4c0f-8e41-2c2a17dafd31' AS UUID), CAST('DEAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', TRUE, TRUE, TRUE, TRUE, NOW(), NOW()
               WHERE NOT EXISTS (
                 SELECT 1 FROM __mj."EntityPermission"
                 WHERE "EntityID" = CAST('3c3827e7-d90c-4c0f-8e41-2c2a17dafd31' AS UUID) AND "RoleID" = CAST('DEAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID) AND "Type" = 'Allow'
@@ -777,7 +778,7 @@ INSERT INTO __mj."EntityPermission"
 
 INSERT INTO __mj."EntityPermission"
                 ("EntityID", "RoleID", "Type", "CanRead", "CanCreate", "CanUpdate", "CanDelete", "__mj_CreatedAt", "__mj_UpdatedAt")
-              SELECT CAST('3c3827e7-d90c-4c0f-8e41-2c2a17dafd31' AS UUID), CAST('DFAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', 1, 1, 1, 1, NOW(), NOW()
+              SELECT CAST('3c3827e7-d90c-4c0f-8e41-2c2a17dafd31' AS UUID), CAST('DFAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', TRUE, TRUE, TRUE, TRUE, NOW(), NOW()
               WHERE NOT EXISTS (
                 SELECT 1 FROM __mj."EntityPermission"
                 WHERE "EntityID" = CAST('3c3827e7-d90c-4c0f-8e41-2c2a17dafd31' AS UUID) AND "RoleID" = CAST('DFAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID) AND "Type" = 'Allow'
@@ -842,7 +843,7 @@ INSERT INTO __mj."ApplicationEntity"
 
 INSERT INTO __mj."EntityPermission"
                 ("EntityID", "RoleID", "Type", "CanRead", "CanCreate", "CanUpdate", "CanDelete", "__mj_CreatedAt", "__mj_UpdatedAt")
-              SELECT CAST('ca348384-97e9-4a6f-a28b-56dc169c0051' AS UUID), CAST('E0AFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', 1, 0, 0, 0, NOW(), NOW()
+              SELECT CAST('ca348384-97e9-4a6f-a28b-56dc169c0051' AS UUID), CAST('E0AFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', TRUE, FALSE, FALSE, FALSE, NOW(), NOW()
               WHERE NOT EXISTS (
                 SELECT 1 FROM __mj."EntityPermission"
                 WHERE "EntityID" = CAST('ca348384-97e9-4a6f-a28b-56dc169c0051' AS UUID) AND "RoleID" = CAST('E0AFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID) AND "Type" = 'Allow'
@@ -852,7 +853,7 @@ INSERT INTO __mj."EntityPermission"
 
 INSERT INTO __mj."EntityPermission"
                 ("EntityID", "RoleID", "Type", "CanRead", "CanCreate", "CanUpdate", "CanDelete", "__mj_CreatedAt", "__mj_UpdatedAt")
-              SELECT CAST('ca348384-97e9-4a6f-a28b-56dc169c0051' AS UUID), CAST('DEAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', 1, 1, 1, 1, NOW(), NOW()
+              SELECT CAST('ca348384-97e9-4a6f-a28b-56dc169c0051' AS UUID), CAST('DEAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', TRUE, TRUE, TRUE, TRUE, NOW(), NOW()
               WHERE NOT EXISTS (
                 SELECT 1 FROM __mj."EntityPermission"
                 WHERE "EntityID" = CAST('ca348384-97e9-4a6f-a28b-56dc169c0051' AS UUID) AND "RoleID" = CAST('DEAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID) AND "Type" = 'Allow'
@@ -862,7 +863,7 @@ INSERT INTO __mj."EntityPermission"
 
 INSERT INTO __mj."EntityPermission"
                 ("EntityID", "RoleID", "Type", "CanRead", "CanCreate", "CanUpdate", "CanDelete", "__mj_CreatedAt", "__mj_UpdatedAt")
-              SELECT CAST('ca348384-97e9-4a6f-a28b-56dc169c0051' AS UUID), CAST('DFAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', 1, 1, 1, 1, NOW(), NOW()
+              SELECT CAST('ca348384-97e9-4a6f-a28b-56dc169c0051' AS UUID), CAST('DFAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID), 'Allow', TRUE, TRUE, TRUE, TRUE, NOW(), NOW()
               WHERE NOT EXISTS (
                 SELECT 1 FROM __mj."EntityPermission"
                 WHERE "EntityID" = CAST('ca348384-97e9-4a6f-a28b-56dc169c0051' AS UUID) AND "RoleID" = CAST('DFAFCCEC-6A37-EF11-86D4-000D3A4E707E' AS UUID) AND "Type" = 'Allow'
@@ -871,7 +872,7 @@ INSERT INTO __mj."EntityPermission"
 /* SQL text to add special date field __mj_CreatedAt to entity __mj_BizAppsCommon.ContactMethodConsent */
 
 /* SQL text to add special date field __mj_CreatedAt to entity __mj_BizAppsCommon.ContactMethodConsent */
-UPDATE "__mj_BizAppsCommon"."ContactMethodConsent" SET "__mj_CreatedAt" = NOW() WHERE "__mj_CreatedAt" IS NULL;
+UPDATE __mj_bizappscommon."ContactMethodConsent" SET "__mj_CreatedAt" = NOW() WHERE "__mj_CreatedAt" IS NULL;
 
 /* SQL text to add special date field __mj_CreatedAt to entity __mj_BizAppsCommon.ContactMethodConsent */
 ALTER TABLE __mj_BizAppsCommon."ContactMethodConsent" ALTER COLUMN "__mj_CreatedAt" SET NOT NULL;
@@ -880,7 +881,7 @@ ALTER TABLE __mj_BizAppsCommon."ContactMethodConsent"
   ALTER COLUMN "__mj_CreatedAt" SET DEFAULT NOW();
 
 /* SQL text to add special date field __mj_UpdatedAt to entity __mj_BizAppsCommon.ContactMethodConsent */
-UPDATE "__mj_BizAppsCommon"."ContactMethodConsent" SET "__mj_UpdatedAt" = NOW() WHERE "__mj_UpdatedAt" IS NULL;
+UPDATE __mj_bizappscommon."ContactMethodConsent" SET "__mj_UpdatedAt" = NOW() WHERE "__mj_UpdatedAt" IS NULL;
 
 /* SQL text to add special date field __mj_UpdatedAt to entity __mj_BizAppsCommon.ContactMethodConsent */
 ALTER TABLE __mj_BizAppsCommon."ContactMethodConsent" ALTER COLUMN "__mj_UpdatedAt" SET NOT NULL;
@@ -889,7 +890,7 @@ ALTER TABLE __mj_BizAppsCommon."ContactMethodConsent"
   ALTER COLUMN "__mj_UpdatedAt" SET DEFAULT NOW();
 
 /* SQL text to add special date field __mj_CreatedAt to entity __mj_BizAppsCommon.ContactMethodConsentHistory */
-UPDATE "__mj_BizAppsCommon"."ContactMethodConsentHistory" SET "__mj_CreatedAt" = NOW() WHERE "__mj_CreatedAt" IS NULL;
+UPDATE __mj_bizappscommon."ContactMethodConsentHistory" SET "__mj_CreatedAt" = NOW() WHERE "__mj_CreatedAt" IS NULL;
 
 /* SQL text to add special date field __mj_CreatedAt to entity __mj_BizAppsCommon.ContactMethodConsentHistory */
 ALTER TABLE __mj_BizAppsCommon."ContactMethodConsentHistory" ALTER COLUMN "__mj_CreatedAt" SET NOT NULL;
@@ -898,7 +899,7 @@ ALTER TABLE __mj_BizAppsCommon."ContactMethodConsentHistory"
   ALTER COLUMN "__mj_CreatedAt" SET DEFAULT NOW();
 
 /* SQL text to add special date field __mj_UpdatedAt to entity __mj_BizAppsCommon.ContactMethodConsentHistory */
-UPDATE "__mj_BizAppsCommon"."ContactMethodConsentHistory" SET "__mj_UpdatedAt" = NOW() WHERE "__mj_UpdatedAt" IS NULL;
+UPDATE __mj_bizappscommon."ContactMethodConsentHistory" SET "__mj_UpdatedAt" = NOW() WHERE "__mj_UpdatedAt" IS NULL;
 
 /* SQL text to add special date field __mj_UpdatedAt to entity __mj_BizAppsCommon.ContactMethodConsentHistory */
 ALTER TABLE __mj_BizAppsCommon."ContactMethodConsentHistory" ALTER COLUMN "__mj_UpdatedAt" SET NOT NULL;
@@ -907,7 +908,7 @@ ALTER TABLE __mj_BizAppsCommon."ContactMethodConsentHistory"
   ALTER COLUMN "__mj_UpdatedAt" SET DEFAULT NOW();
 
 /* SQL text to add special date field __mj_CreatedAt to entity __mj_BizAppsCommon.ConsentPurpose */
-UPDATE "__mj_BizAppsCommon"."ConsentPurpose" SET "__mj_CreatedAt" = NOW() WHERE "__mj_CreatedAt" IS NULL;
+UPDATE __mj_bizappscommon."ConsentPurpose" SET "__mj_CreatedAt" = NOW() WHERE "__mj_CreatedAt" IS NULL;
 
 /* SQL text to add special date field __mj_CreatedAt to entity __mj_BizAppsCommon.ConsentPurpose */
 ALTER TABLE __mj_BizAppsCommon."ConsentPurpose" ALTER COLUMN "__mj_CreatedAt" SET NOT NULL;
@@ -916,7 +917,7 @@ ALTER TABLE __mj_BizAppsCommon."ConsentPurpose"
   ALTER COLUMN "__mj_CreatedAt" SET DEFAULT NOW();
 
 /* SQL text to add special date field __mj_UpdatedAt to entity __mj_BizAppsCommon.ConsentPurpose */
-UPDATE "__mj_BizAppsCommon"."ConsentPurpose" SET "__mj_UpdatedAt" = NOW() WHERE "__mj_UpdatedAt" IS NULL;
+UPDATE __mj_bizappscommon."ConsentPurpose" SET "__mj_UpdatedAt" = NOW() WHERE "__mj_UpdatedAt" IS NULL;
 
 /* SQL text to add special date field __mj_UpdatedAt to entity __mj_BizAppsCommon.ConsentPurpose */
 ALTER TABLE __mj_BizAppsCommon."ConsentPurpose" ALTER COLUMN "__mj_UpdatedAt" SET NOT NULL;
@@ -2653,7 +2654,7 @@ UPDATE __mj."Entity"
             WHERE e."AllowUserSearchAPI" = TRUE
               AND e."AutoUpdateAllowUserSearchAPI" = TRUE
               AND e."VirtualEntity" = FALSE
-              AND COALESCE(e."FullTextSearchEnabled", 0) = 0
+              AND COALESCE(e."FullTextSearchEnabled", FALSE) = FALSE
               AND e."SchemaName" NOT IN ('__mj','sys')
               AND NOT EXISTS (
                SELECT 1 FROM __mj."EntityField" f2
@@ -3888,3 +3889,489 @@ SELECT __mj."spUpdateEntityFieldRelatedEntityNameFieldMap"('DB56EA60-777B-4A0E-A
 SELECT __mj."spUpdateEntityFieldRelatedEntityNameFieldMap"('438B7DBE-F13B-42EF-97A3-5D952B58E2E3'::uuid, 'CommunicationBaseMessageType');
 SELECT __mj."spUpdateEntityFieldRelatedEntityNameFieldMap"('428C56B9-02B4-4042-B3EC-6D94FB052FC7'::uuid, 'ConsentPurpose');
 SELECT __mj."spUpdateEntityFieldRelatedEntityNameFieldMap"('CC1DFBB8-63BC-42CE-A127-36081C6C1F88'::uuid, 'RequestingOrganization');
+
+-- Added native PG CRUD functions needed by downstream migrations (V202611091351):
+-- Drop old spCreateContactType overload and recreate with CommunicationBaseMessageTypeID:
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spCreateContactType' AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END $do$;
+
+CREATE OR REPLACE FUNCTION __mj_bizappscommon."spCreateContactType"(
+    IN p_id UUID DEFAULT NULL,
+    IN p_name VARCHAR(100) DEFAULT NULL,
+    IN p_description_clear BOOLEAN DEFAULT FALSE,
+    IN p_description TEXT DEFAULT NULL,
+    IN p_iconclass_clear BOOLEAN DEFAULT FALSE,
+    IN p_iconclass VARCHAR(100) DEFAULT NULL,
+    IN p_displayrank INTEGER DEFAULT 100,
+    IN p_isactive BOOLEAN DEFAULT TRUE,
+    IN p_communicationbasemessagetypeid_clear BOOLEAN DEFAULT FALSE,
+    IN p_communicationbasemessagetypeid UUID DEFAULT NULL
+)
+RETURNS SETOF __mj_bizappscommon."vwContactTypes" AS $$
+DECLARE
+    v_id UUID := COALESCE(p_id, gen_random_uuid());
+BEGIN
+    INSERT INTO __mj_bizappscommon."ContactType" (
+        "ID", "Name", "Description", "IconClass", "DisplayRank", "IsActive", "CommunicationBaseMessageTypeID"
+    ) VALUES (
+        v_id,
+        p_name,
+        CASE WHEN p_description_clear THEN NULL ELSE p_description END,
+        CASE WHEN p_iconclass_clear THEN NULL ELSE p_iconclass END,
+        COALESCE(p_displayrank, 100),
+        COALESCE(p_isactive, TRUE),
+        CASE WHEN p_communicationbasemessagetypeid_clear THEN NULL ELSE p_communicationbasemessagetypeid END
+    );
+    RETURN QUERY SELECT * FROM __mj_bizappscommon."vwContactTypes" WHERE "ID" = v_id;
+END;
+$$ LANGUAGE plpgsql;
+
+GRANT EXECUTE ON FUNCTION __mj_bizappscommon."spCreateContactType"(uuid, character varying, boolean, text, boolean, character varying, integer, boolean, boolean, uuid) TO "cdp_Developer", "cdp_Integration";
+
+DROP FUNCTION IF EXISTS __mj_bizappscommon."spUpdateContactType"(uuid, character varying, boolean, text, boolean, character varying, integer, boolean);
+
+CREATE OR REPLACE FUNCTION __mj_bizappscommon."spUpdateContactType"(
+    IN p_id UUID,
+    IN p_name VARCHAR(100) DEFAULT NULL,
+    IN p_description_clear BOOLEAN DEFAULT FALSE,
+    IN p_description TEXT DEFAULT NULL,
+    IN p_iconclass_clear BOOLEAN DEFAULT FALSE,
+    IN p_iconclass VARCHAR(100) DEFAULT NULL,
+    IN p_displayrank INTEGER DEFAULT NULL,
+    IN p_isactive BOOLEAN DEFAULT NULL,
+    IN p_communicationbasemessagetypeid_clear BOOLEAN DEFAULT FALSE,
+    IN p_communicationbasemessagetypeid UUID DEFAULT NULL
+)
+RETURNS SETOF __mj_bizappscommon."vwContactTypes" AS $$
+BEGIN
+    UPDATE __mj_bizappscommon."ContactType"
+    SET
+        "Name" = COALESCE(p_name, "Name"),
+        "Description" = CASE WHEN p_description_clear THEN NULL ELSE COALESCE(p_description, "Description") END,
+        "IconClass" = CASE WHEN p_iconclass_clear THEN NULL ELSE COALESCE(p_iconclass, "IconClass") END,
+        "DisplayRank" = COALESCE(p_displayrank, "DisplayRank"),
+        "IsActive" = COALESCE(p_isactive, "IsActive"),
+        "CommunicationBaseMessageTypeID" = CASE WHEN p_communicationbasemessagetypeid_clear THEN NULL ELSE COALESCE(p_communicationbasemessagetypeid, "CommunicationBaseMessageTypeID") END
+    WHERE "ID" = p_id;
+    RETURN QUERY SELECT * FROM __mj_bizappscommon."vwContactTypes" WHERE "ID" = p_id;
+END;
+$$ LANGUAGE plpgsql;
+
+GRANT EXECUTE ON FUNCTION __mj_bizappscommon."spUpdateContactType"(uuid, character varying, boolean, text, boolean, character varying, integer, boolean, boolean, uuid) TO "cdp_Developer", "cdp_Integration";
+
+CREATE OR REPLACE FUNCTION __mj_bizappscommon."spCreateConsentPurpose"(
+    IN p_id UUID DEFAULT NULL,
+    IN p_name VARCHAR(100) DEFAULT NULL,
+    IN p_description_clear BOOLEAN DEFAULT FALSE,
+    IN p_description TEXT DEFAULT NULL,
+    IN p_sequence INTEGER DEFAULT 0,
+    IN p_isactive BOOLEAN DEFAULT TRUE
+)
+RETURNS SETOF __mj_bizappscommon."vwConsentPurposes" AS $$
+DECLARE
+    v_id UUID := COALESCE(p_id, gen_random_uuid());
+BEGIN
+    INSERT INTO __mj_bizappscommon."ConsentPurpose" (
+        "ID", "Name", "Description", "Sequence", "IsActive"
+    ) VALUES (
+        v_id,
+        p_name,
+        CASE WHEN p_description_clear THEN NULL ELSE p_description END,
+        COALESCE(p_sequence, 0),
+        COALESCE(p_isactive, TRUE)
+    );
+    RETURN QUERY SELECT * FROM __mj_bizappscommon."vwConsentPurposes" WHERE "ID" = v_id;
+END;
+$$ LANGUAGE plpgsql;
+
+GRANT EXECUTE ON FUNCTION __mj_bizappscommon."spCreateConsentPurpose"(uuid, character varying, boolean, text, integer, boolean) TO "cdp_Developer", "cdp_Integration";
+
+
+-- ============================================================
+-- Missing CRUD functions for ConsentPurpose, ContactMethodConsent, ContactMethodConsentHistory
+-- ============================================================
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spUpdateConsentPurpose'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spUpdateConsentPurpose"(
+    p_id uuid,
+    p_name character varying(100) DEFAULT NULL,
+    p_description_clear BOOLEAN DEFAULT FALSE,
+    p_description text DEFAULT NULL,
+    p_sequence integer DEFAULT NULL,
+    p_isactive boolean DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwConsentPurposes" AS $$
+DECLARE
+    v_updated_count INTEGER;
+BEGIN
+    UPDATE "__mj_bizappscommon"."ConsentPurpose"
+    SET
+        "Name" = COALESCE(p_name, "Name"),
+        "Description" = CASE WHEN p_description_clear THEN NULL ELSE COALESCE(p_description, "Description") END,
+        "Sequence" = COALESCE(p_sequence, "Sequence"),
+        "IsActive" = COALESCE(p_isactive, "IsActive"),
+        "__mj_UpdatedAt" = NOW()
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+    IF v_updated_count = 0 THEN
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwConsentPurposes"
+    WHERE "ID" = p_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spUpdateConsentPurpose" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spDeleteConsentPurpose'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spDeleteConsentPurpose"(
+    p_id uuid
+) RETURNS TABLE("ID" uuid) AS $$
+#variable_conflict use_column
+DECLARE
+    v_affected_count INTEGER;
+BEGIN
+    DELETE FROM "__mj_bizappscommon"."ConsentPurpose"
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_affected_count = ROW_COUNT;
+    IF v_affected_count = 0 THEN
+        RETURN QUERY SELECT NULL::uuid AS "ID";
+    ELSE
+        RETURN QUERY SELECT p_id AS "ID";
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spDeleteConsentPurpose" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spCreateContactMethodConsent'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spCreateContactMethodConsent"(
+    p_id uuid DEFAULT NULL,
+    p_contactmethodid uuid DEFAULT NULL,
+    p_consentpurposeid_clear BOOLEAN DEFAULT FALSE,
+    p_consentpurposeid uuid DEFAULT NULL,
+    p_requestingorganizationid_clear BOOLEAN DEFAULT FALSE,
+    p_requestingorganizationid uuid DEFAULT NULL,
+    p_consentstatus character varying(20) DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwContactMethodConsents" AS $$
+DECLARE
+    v_new_id UUID := COALESCE(p_id, gen_random_uuid());
+BEGIN
+    INSERT INTO "__mj_bizappscommon"."ContactMethodConsent" (
+        "ID", "ContactMethodID", "ConsentPurposeID", "RequestingOrganizationID", "ConsentStatus"
+    ) VALUES (
+        v_new_id,
+        p_contactmethodid,
+        CASE WHEN p_consentpurposeid_clear THEN NULL ELSE p_consentpurposeid END,
+        CASE WHEN p_requestingorganizationid_clear THEN NULL ELSE p_requestingorganizationid END,
+        COALESCE(p_consentstatus, 'Not Specified'::character varying)
+    );
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwContactMethodConsents"
+    WHERE "ID" = v_new_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spCreateContactMethodConsent" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spUpdateContactMethodConsent'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spUpdateContactMethodConsent"(
+    p_id uuid,
+    p_contactmethodid uuid DEFAULT NULL,
+    p_consentpurposeid_clear BOOLEAN DEFAULT FALSE,
+    p_consentpurposeid uuid DEFAULT NULL,
+    p_requestingorganizationid_clear BOOLEAN DEFAULT FALSE,
+    p_requestingorganizationid uuid DEFAULT NULL,
+    p_consentstatus character varying(20) DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwContactMethodConsents" AS $$
+DECLARE
+    v_updated_count INTEGER;
+BEGIN
+    UPDATE "__mj_bizappscommon"."ContactMethodConsent"
+    SET
+        "ContactMethodID" = COALESCE(p_contactmethodid, "ContactMethodID"),
+        "ConsentPurposeID" = CASE WHEN p_consentpurposeid_clear THEN NULL ELSE COALESCE(p_consentpurposeid, "ConsentPurposeID") END,
+        "RequestingOrganizationID" = CASE WHEN p_requestingorganizationid_clear THEN NULL ELSE COALESCE(p_requestingorganizationid, "RequestingOrganizationID") END,
+        "ConsentStatus" = COALESCE(p_consentstatus, "ConsentStatus"),
+        "__mj_UpdatedAt" = NOW()
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+    IF v_updated_count = 0 THEN
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwContactMethodConsents"
+    WHERE "ID" = p_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spUpdateContactMethodConsent" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spDeleteContactMethodConsent'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spDeleteContactMethodConsent"(
+    p_id uuid
+) RETURNS TABLE("ID" uuid) AS $$
+#variable_conflict use_column
+DECLARE
+    v_affected_count INTEGER;
+BEGIN
+    DELETE FROM "__mj_bizappscommon"."ContactMethodConsent"
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_affected_count = ROW_COUNT;
+    IF v_affected_count = 0 THEN
+        RETURN QUERY SELECT NULL::uuid AS "ID";
+    ELSE
+        RETURN QUERY SELECT p_id AS "ID";
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spDeleteContactMethodConsent" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spCreateContactMethodConsentHistory'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spCreateContactMethodConsentHistory"(
+    p_id uuid DEFAULT NULL,
+    p_contactmethodconsentid uuid DEFAULT NULL,
+    p_newconsentstatus character varying(20) DEFAULT NULL,
+    p_consentstatusat timestamp with time zone DEFAULT NULL,
+    p_consentsource character varying(50) DEFAULT NULL,
+    p_recordedbyuserid_clear BOOLEAN DEFAULT FALSE,
+    p_recordedbyuserid uuid DEFAULT NULL,
+    p_consentdetails_clear BOOLEAN DEFAULT FALSE,
+    p_consentdetails text DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwContactMethodConsentHistories" AS $$
+DECLARE
+    v_new_id UUID := COALESCE(p_id, gen_random_uuid());
+BEGIN
+    INSERT INTO "__mj_bizappscommon"."ContactMethodConsentHistory" (
+        "ID", "ContactMethodConsentID", "NewConsentStatus", "ConsentStatusAt", "ConsentSource", "RecordedByUserID", "ConsentDetails"
+    ) VALUES (
+        v_new_id,
+        p_contactmethodconsentid,
+        p_newconsentstatus,
+        p_consentstatusat,
+        COALESCE(p_consentsource, 'Staff'::character varying),
+        CASE WHEN p_recordedbyuserid_clear THEN NULL ELSE p_recordedbyuserid END,
+        CASE WHEN p_consentdetails_clear THEN NULL ELSE p_consentdetails END
+    );
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwContactMethodConsentHistories"
+    WHERE "ID" = v_new_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spCreateContactMethodConsentHistory" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spUpdateContactMethodConsentHistory'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spUpdateContactMethodConsentHistory"(
+    p_id uuid,
+    p_contactmethodconsentid uuid DEFAULT NULL,
+    p_newconsentstatus character varying(20) DEFAULT NULL,
+    p_consentstatusat timestamp with time zone DEFAULT NULL,
+    p_consentsource character varying(50) DEFAULT NULL,
+    p_recordedbyuserid_clear BOOLEAN DEFAULT FALSE,
+    p_recordedbyuserid uuid DEFAULT NULL,
+    p_consentdetails_clear BOOLEAN DEFAULT FALSE,
+    p_consentdetails text DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwContactMethodConsentHistories" AS $$
+DECLARE
+    v_updated_count INTEGER;
+BEGIN
+    UPDATE "__mj_bizappscommon"."ContactMethodConsentHistory"
+    SET
+        "ContactMethodConsentID" = COALESCE(p_contactmethodconsentid, "ContactMethodConsentID"),
+        "NewConsentStatus" = COALESCE(p_newconsentstatus, "NewConsentStatus"),
+        "ConsentStatusAt" = COALESCE(p_consentstatusat, "ConsentStatusAt"),
+        "ConsentSource" = COALESCE(p_consentsource, "ConsentSource"),
+        "RecordedByUserID" = CASE WHEN p_recordedbyuserid_clear THEN NULL ELSE COALESCE(p_recordedbyuserid, "RecordedByUserID") END,
+        "ConsentDetails" = CASE WHEN p_consentdetails_clear THEN NULL ELSE COALESCE(p_consentdetails, "ConsentDetails") END,
+        "__mj_UpdatedAt" = NOW()
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+    IF v_updated_count = 0 THEN
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwContactMethodConsentHistories"
+    WHERE "ID" = p_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spUpdateContactMethodConsentHistory" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spDeleteContactMethodConsentHistory'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spDeleteContactMethodConsentHistory"(
+    p_id uuid
+) RETURNS TABLE("ID" uuid) AS $$
+#variable_conflict use_column
+DECLARE
+    v_affected_count INTEGER;
+BEGIN
+    DELETE FROM "__mj_bizappscommon"."ContactMethodConsentHistory"
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_affected_count = ROW_COUNT;
+    IF v_affected_count = 0 THEN
+        RETURN QUERY SELECT NULL::uuid AS "ID";
+    ELSE
+        RETURN QUERY SELECT p_id AS "ID";
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spDeleteContactMethodConsentHistory" TO "cdp_Developer", "cdp_Integration";
+
+-- ============================================================
+-- Ensure __mj_UpdatedAt advances automatically on every UPDATE
+-- across all __mj_bizappscommon tables (matching T-SQL trgUpdate* triggers)
+-- ============================================================
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."fn_trg_update_mj_updated_at"()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW."__mj_UpdatedAt" := NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DO $do$
+DECLARE
+    r RECORD;
+    v_trg_name TEXT;
+BEGIN
+    FOR r IN
+        SELECT c.table_name
+        FROM information_schema.columns c
+        JOIN information_schema.tables t
+          ON t.table_schema = c.table_schema
+         AND t.table_name = c.table_name
+        WHERE c.table_schema = '__mj_bizappscommon'
+          AND t.table_type = 'BASE TABLE'
+          AND c.column_name = '__mj_UpdatedAt'
+    LOOP
+        v_trg_name := 'trg_mj_updated_at_' || lower(r.table_name);
+        EXECUTE format(
+            'DROP TRIGGER IF EXISTS %I ON "__mj_bizappscommon".%I',
+            v_trg_name, r.table_name
+        );
+        EXECUTE format(
+            'CREATE TRIGGER %I BEFORE UPDATE ON "__mj_bizappscommon".%I FOR EACH ROW EXECUTE FUNCTION "__mj_bizappscommon"."fn_trg_update_mj_updated_at"()',
+            v_trg_name, r.table_name
+        );
+    END LOOP;
+END
+$do$;
+
+

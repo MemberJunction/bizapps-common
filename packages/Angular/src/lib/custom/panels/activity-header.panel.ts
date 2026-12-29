@@ -20,12 +20,26 @@ import type { mjBizAppsCommonActivityEntity } from '@mj-biz-apps/common-entities
     standalone: false,
     selector: 'bizapps-activity-header-panel',
     template: `
-        <bizapps-activity-identity
-            [Record]="Record"
-            [EditMode]="EditMode"
-            [FormContext]="FormContext"
-            (Navigate)="FormComponent.OnFormNavigate($event)">
-        </bizapps-activity-identity>
+        <mj-surface Level="bare" [Frameless]="true" Padding="none">
+            @if (Record) {
+                <bizapps-activity-identity
+                    [Record]="Record"
+                    [EditMode]="EditMode"
+                    [FormContext]="FormContext"
+                    [Provider]="FormComponent.ProviderToUse"
+                    (Navigate)="FormComponent.OnFormNavigate($event)">
+                </bizapps-activity-identity>
+            } @else {
+                <mj-card Level="sunken" Elevation="none" Padding="sm" Gap="none">
+                    <mj-row Density="sm" Tone="neutral">
+                        <span mjRowLeading aria-hidden="true">
+                            <mj-icon Name="info" Size="sm" Tone="neutral" [Decorative]="true" />
+                        </span>
+                        <span mjRowContent>No activity record loaded.</span>
+                    </mj-row>
+                </mj-card>
+            }
+        </mj-surface>
     `,
 })
 export class ActivityHeaderPanel extends BaseFormPanel<mjBizAppsCommonActivityEntity> {}

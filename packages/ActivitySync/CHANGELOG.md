@@ -1,5 +1,93 @@
 # @mj-biz-apps/common-activity-sync
 
+## 7.1.0
+
+### Minor Changes
+
+- f1e0705: Add per-connection overlap lock/lease on `ActivitySyncConnection` (`LockedAt`, `LockToken`, `LockedByInstance`, `LockExpiresAt`) and `Activity.IsAutoReply` (`BIT NOT NULL DEFAULT 0`):
+  - `ActivitySyncEngine` acquires a token-scoped overlap lock (default 20-minute lease matching the hourly job's `MaxRuntimeMinutes`, configured in `limits.config.ts`) via dialect-neutral conditional `ExecuteSQL` (mirroring `ScheduledJobEngine`) once per connection in `RunConnections` (or in standalone `Run`), renews it after `Fetch`, after `Gather`, throttled every 60 s in the item loop, and before finalization/position stamping (`setAsideStuckItems`, extensions, consent sweep, calendar backfill, and surface watermark), aborting via `failClosed` without stamping health if the lock is lost, and conditionally releases it in `finally`.
+  - On contention (`Locked: true`), no failed `ActivitySyncRun` is written, `stampConnectionHealth` is skipped, `FleetRunResult.Success` is not cleared, and `FleetRunResult.Locked` counts skipped connections (reported in the action summary when non-zero).
+  - Adds `Activity.IsAutoReply` (`BIT NOT NULL DEFAULT 0`) schema column and edit-mode checkbox in `ActivityIdentityComponent`; the automated-reply header detector is deferred pending real-mailbox header verification.
+
+### Patch Changes
+
+- Updated dependencies [f1e0705]
+- Updated dependencies [d99d45c]
+- Updated dependencies [a392074]
+- Updated dependencies [8c5a24f]
+  - @mj-biz-apps/common-entities@7.1.0
+
+## 7.0.2
+
+### Patch Changes
+
+- 1ddb837: One item can no longer stop Activity Sync for a mailbox, and a run no longer undoes a pause. A meeting
+  location over 500 characters is cut to the column, a thread id over 400 characters is keyed like the
+  id (`KeyedItem`), and a participant address over 320 characters gets no link while the Activity and
+  its other links are written; before, MJ refused each of these rows on every run. An item whose write
+  still fails in `MaxItemFailedRuns` runs (default 3) of a connection is set aside, when the same run
+  wrote another item (a duplicate is not enough, as it needs only a read): it stays `Failed` with its reason, and the backfill, the sweep and the watermark move
+  past it. A refused save is logged with the row it was for, and a write failure's reason now reaches
+  the connection's `LastError`. A failed run changes only `Active` to `Error`, so a connection paused or
+  disabled while the run was going stays as the person set it.
+  - @mj-biz-apps/common-entities@7.0.2
+
+## 7.0.1
+
+### Patch Changes
+
+- cebfde3: A meeting or email whose id is longer than 400 characters no longer stops Activity Sync for that
+  mailbox. Such an id, for example the iCalUId Outlook gives a Google Calendar invite, could not be
+  saved, so the item failed on every run and the calendar backfill or mail watermark never moved past
+  it. An id that fits is stored as before; a longer one is stored under its start plus a SHA-256 of the
+  whole id (`ExternalKey`), in both consent modes, and reply chains and withdrawals match it the same
+  way. Message-ID lookups are now split by filter length as well as by count, so long Message-IDs never
+  build one very long Graph `$filter`.
+  - @mj-biz-apps/common-entities@7.0.1
+
+## 7.0.0
+
+### Patch Changes
+
+- 415b383: Fix the Activities, Organizations and People screens on large hosts (#542).
+
+  - Activities page: the page scrolls; the timeline is a server-side feed paged with Load more; the KPI figures are database counts for the current filter; search runs in the database over the text columns, and an email address or domain finds the activities linked to those people, organizations or addresses; withdrawn activities are left out; a failed load shows an error with Try again instead of an empty list. The page query follows `IX_Activity_StartedAt` so it stops after one page, and the counts load after the timeline.
+  - Activity drawer: shows Visibility, the mailbox, the people and records grouped by role (by record name), and the full body.
+  - Activity record: the Thread panel shows only for an activity in a thread and walks the thread on indexed columns (the old panel filtered on the computed `RootParentActivityID`: 17 s per record at 350k activities); Participants shows record names and an error state instead of "none" when it fails.
+  - Organization and Person records gain an Activities section. The org chart draws the organization's own parent and subsidiaries instead of the first 1,000 organizations by name.
+  - Organizations and People lists have one search box; hierarchy bookkeeping fields are hidden from the generated forms.
+  - Directory: the people-per-day query no longer reads a table function in FROM, which MJ 6.3's query relation gate refused.
+  - `@mj-biz-apps/common-entities` exports the withdrawal marker (`ACTIVITY_WITHDRAWN_EXTERNAL_ID_PREFIX`, `IsWithdrawnActivity`, `NotWithdrawnActivityFilter`).
+
+- 2ab211b: Add `CommonEngine` (`BaseEngine` / `BaseSingleton`) caching all bounded reference/taxonomy tables with O(1) lookup maps, multi-provider & impersonation safety, permission gating (`GetUserPermisions`), and incremental bounded `People`/`Organizations` ID batching with `BaseEntity` event invalidation. Collapse sequential and `Promise.all` `RunView` calls into batched `rv.RunViews([...])` calls with `RunView.FromMetadataProvider(...)`, narrow `Fields`, and RLS-safe two-step entity reads across `Entities`, `Angular`, and `ActivitySync`. Document the Canonical 5-Rule Performance Standard in `CLAUDE.md` and `AGENTS.md`.
+- 3309e4b: Complete Epic 1b limits sweep, typed limits configuration resolvers (`limits.config.ts`) across Angular, ActivitySync, Entities, and Server, inline `ProtocolLimit` rationale annotations, CI static gate updates, and unit + Playwright verification.
+- Updated dependencies [415b383]
+- Updated dependencies [10178ae]
+- Updated dependencies [47f3d0a]
+- Updated dependencies [2ab211b]
+- Updated dependencies [67cd036]
+- Updated dependencies [3309e4b]
+- Updated dependencies [5e792b3]
+- Updated dependencies [f31dcf3]
+- Updated dependencies [7ca8d3e]
+- Updated dependencies [4cd9a6a]
+- Updated dependencies [394a851]
+  - @mj-biz-apps/common-entities@7.0.0
+
+## 5.67.0
+
+### Patch Changes
+
+- @mj-biz-apps/common-entities@5.67.0
+
+## 5.66.0
+
+### Patch Changes
+
+- Updated dependencies [8bae1a8]
+- Updated dependencies [d888586]
+  - @mj-biz-apps/common-entities@5.66.0
+
 ## 5.65.0
 
 ### Minor Changes

@@ -1,4 +1,9 @@
+/**
+ * Copyright (c) MemberJunction.com
+ * SPDX-License-Identifier: BUSL-1.1
+ */
 export * from './generated/entity_subclasses'
+export * from './generated/queries/index.js';
 export type {
     ActivityDetails,
     ActivitySyncConnectionSettings,
@@ -6,6 +11,7 @@ export type {
 } from './activity-json-types';
 
 export * from './business-day.js';
+export * from './common-engine.js';
 export * from './party-signals.js';
 export * from './offboarding-holdings.js';
 export * from './business-time-zone-engine.js';
@@ -15,6 +21,12 @@ export * from './sender-identity.js';
 export * from './CompanySenderIdentityEntity.js';
 export * from './contact-method-consent-entity.js';
 export * from './contact-preference-engine.js';
+export * from './company-organization-mirror.js';
+export * from './company-organization-sync.operation.js';
+export * from './reporting-chain.js';
+export * from './limits.config.js';
+export * from './PersonEntity.js';
+export * from './activity-withdrawal.js';
 
 /**
  * This function is used to force the generated entities to be loaded. This is necessary because of the way that tree shaking works in webpack.

@@ -17,6 +17,7 @@ export interface FleetSurfaceResult {
 export interface FleetLike {
     Success: boolean;
     ConnectionsAttempted: number;
+    Locked?: number;
     Issues: readonly string[];
     Results: ReadonlyArray<{ Result: FleetSurfaceResult }>;
 }
@@ -67,13 +68,16 @@ export function ActionResultFromFleet(fleet: FleetLike, totals: FleetTotals): Sy
             Message: 'No Active activity-sync connection exists, so nothing was read.',
         };
     }
+    const locked = fleet.Locked ?? 0;
     return {
         Success: fleet.Success,
         ResultCode: fleet.Success ? 'SUCCESS' : 'PARTIAL',
         Message:
             `${fleet.ConnectionsAttempted} connection(s): fetched ${totals.Fetched}, ` +
             `written ${totals.Written}, duplicates ${totals.Duplicates}, ` +
-            `excluded ${totals.Excluded}, failed ${totals.Failed}.` +
+            `excluded ${totals.Excluded}, failed ${totals.Failed}` +
+            (locked > 0 ? `, locked ${locked}` : '') +
+            '.' +
             (fleet.Issues.length ? ` Issues: ${fleet.Issues.join(' | ')}` : ''),
     };
 }

@@ -6,6 +6,7 @@ import type { IMetadataProvider, UserInfo } from '@memberjunction/core';
 // that a failed read is reported as a failure, not as "nothing found".
 const H = vi.hoisted(() => ({
     runViewProviders: [] as unknown[],
+    runViewsBatches: [] as Array<Array<{ ExtraFilter?: string }>>,
     failTypeLookup: false,
     failDedupeLookup: false,
     logError: vi.fn(),
@@ -27,6 +28,10 @@ vi.mock('@memberjunction/core', () => ({
             }
             return { Success: true, Results: [] };
         }
+        public async RunViews(requests: Array<{ ExtraFilter?: string }>) {
+            H.runViewsBatches.push(requests);
+            return Promise.all(requests.map((params) => this.RunView(params)));
+        }
     },
     LogError: H.logError,
 }));
@@ -45,10 +50,11 @@ function input(overrides: Partial<WriteManualActivityInput> = {}): WriteManualAc
     };
 }
 
-function fakeProvider(options: { rollbackThrows?: boolean; saveFails?: boolean } = {}) {
-    const state = { rolledBack: false, saved: 0 };
+function fakeProvider(options: { rollbackThrows?: boolean; saveFails?: boolean; saveRefused?: string } = {}) {
+    const state = { rolledBack: false, saved: 0, rows: [] as Array<Record<string, unknown>> };
     const provider = {
         Entities: [],
+        EntityByName: () => undefined,
         BeginEntityTransaction: async () => ({
             Commit: async () => undefined,
             Rollback: async () => {
@@ -56,14 +62,20 @@ function fakeProvider(options: { rollbackThrows?: boolean; saveFails?: boolean }
                 if (options.rollbackThrows) throw new Error('rollback exploded');
             },
         }),
-        GetEntityObject: async () => ({
-            NewRecord: () => undefined,
-            Save: async () => {
-                if (options.saveFails) throw new Error('save exploded');
-                state.saved++;
-                return true;
-            },
-        }),
+        GetEntityObject: async () => {
+            const row: Record<string, unknown> = {
+                NewRecord: () => undefined,
+                LatestResult: { CompleteMessage: options.saveRefused },
+                Save: async () => {
+                    if (options.saveFails) throw new Error('save exploded');
+                    if (options.saveRefused) return false;
+                    state.saved++;
+                    state.rows.push(row);
+                    return true;
+                },
+            };
+            return row;
+        },
     } as unknown as IMetadataProvider;
     return { provider, state };
 }
@@ -71,6 +83,7 @@ function fakeProvider(options: { rollbackThrows?: boolean; saveFails?: boolean }
 describe('ActivityWriter — provider discipline and read failures', () => {
     beforeEach(() => {
         H.runViewProviders.length = 0;
+        H.runViewsBatches.length = 0;
         H.failTypeLookup = false;
         H.failDedupeLookup = false;
         H.logError.mockClear();
@@ -84,8 +97,10 @@ describe('ActivityWriter — provider discipline and read failures', () => {
             USER,
         );
         expect(result.Success).toBe(true);
-        expect(H.runViewProviders).toHaveLength(2); // type lookup + dedupe lookup
+        expect(H.runViewProviders).toHaveLength(1); // single batched RunViews instance
         expect(H.runViewProviders.every((p) => p === provider)).toBe(true);
+        expect(H.runViewsBatches).toHaveLength(1);
+        expect(H.runViewsBatches[0]).toHaveLength(2); // type lookup + dedupe lookup in one batch
     });
 
     it('reports a failed type lookup as a failure, not as an unseeded type', async () => {
@@ -127,5 +142,21 @@ describe('IsDatabaseProvider', () => {
     it('accepts a provider that can open a transaction and rejects one that cannot', () => {
         expect(IsDatabaseProvider(fakeProvider().provider)).toBe(true);
         expect(IsDatabaseProvider({} as IMetadataProvider)).toBe(false);
+    });
+
+    it('cuts a Location longer than the 500-character column instead of failing the write', async () => {
+        const { provider, state } = fakeProvider();
+        const place = 'Room '.padEnd(650, 'r');
+        const result = await new ActivityWriter().WriteManual(input({ Location: place }), provider, USER);
+        expect(result.Success, result.Issues.join(' | ')).toBe(true);
+        expect(state.rows[0]?.['Location']).toBe(place.slice(0, 500));
+    });
+
+    it('logs a refused Activity save with the database message, and reports it', async () => {
+        const { provider } = fakeProvider({ saveRefused: 'Title cannot be empty' });
+        const result = await new ActivityWriter().WriteManual(input(), provider, USER);
+        expect(result.Success).toBe(false);
+        expect(result.Issues).toEqual(['Title cannot be empty']);
+        expect(H.logError).toHaveBeenCalledWith(expect.stringContaining('a manual SystemEvent activity was refused: Title cannot be empty'));
     });
 });

@@ -543,3 +543,181 @@ DO $$ BEGIN GRANT EXECUTE ON FUNCTION __mj_BizAppsCommon."spDeleteActivity" TO "
 -- ===================== Other =====================
 
 /* spUpdate Permissions for MJ_BizApps_Common: Activities */
+
+
+-- ============================================================
+-- Restore Activity CRUD functions dropped by vwActivities CASCADE rebuild above
+-- ============================================================
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spCreateActivity'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spCreateActivity"(
+    p_id uuid DEFAULT NULL,
+    p_activitytypeid uuid DEFAULT NULL,
+    p_startedat timestamp with time zone DEFAULT NULL,
+    p_endedat_clear BOOLEAN DEFAULT FALSE,
+    p_endedat timestamp with time zone DEFAULT NULL,
+    p_title character varying(500) DEFAULT NULL,
+    p_description_clear BOOLEAN DEFAULT FALSE,
+    p_description text DEFAULT NULL,
+    p_direction character varying(20) DEFAULT NULL,
+    p_status character varying(20) DEFAULT NULL,
+    p_outcome_clear BOOLEAN DEFAULT FALSE,
+    p_outcome character varying(40) DEFAULT NULL,
+    p_visibility character varying(20) DEFAULT NULL,
+    p_source character varying(20) DEFAULT NULL,
+    p_sourcesystem_clear BOOLEAN DEFAULT FALSE,
+    p_sourcesystem character varying(80) DEFAULT NULL,
+    p_externalid_clear BOOLEAN DEFAULT FALSE,
+    p_externalid character varying(400) DEFAULT NULL,
+    p_externalthreadid_clear BOOLEAN DEFAULT FALSE,
+    p_externalthreadid character varying(400) DEFAULT NULL,
+    p_parentactivityid_clear BOOLEAN DEFAULT FALSE,
+    p_parentactivityid uuid DEFAULT NULL,
+    p_loggedbyuserid uuid DEFAULT NULL,
+    p_location_clear BOOLEAN DEFAULT FALSE,
+    p_location character varying(500) DEFAULT NULL,
+    p_addressid_clear BOOLEAN DEFAULT FALSE,
+    p_addressid uuid DEFAULT NULL,
+    p_activitysyncconnectionid_clear BOOLEAN DEFAULT FALSE,
+    p_activitysyncconnectionid uuid DEFAULT NULL,
+    p_details_clear BOOLEAN DEFAULT FALSE,
+    p_details text DEFAULT NULL,
+    p_sentimentscore_clear BOOLEAN DEFAULT FALSE,
+    p_sentimentscore numeric(4,3) DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwActivities" AS $$
+DECLARE
+    v_new_id UUID := COALESCE(p_id, gen_random_uuid());
+BEGIN
+    INSERT INTO "__mj_bizappscommon"."Activity" (
+        "ID", "ActivityTypeID", "StartedAt", "EndedAt", "Title", "Description", "Direction", "Status", "Outcome", "Visibility", "Source", "SourceSystem", "ExternalID", "ExternalThreadID", "ParentActivityID", "LoggedByUserID", "Location", "AddressID", "ActivitySyncConnectionID", "Details", "SentimentScore"
+    ) VALUES (
+        v_new_id,
+        p_activitytypeid,
+        p_startedat,
+        CASE WHEN p_endedat_clear THEN NULL ELSE p_endedat END,
+        p_title,
+        CASE WHEN p_description_clear THEN NULL ELSE p_description END,
+        p_direction,
+        COALESCE(p_status, 'Logged'::character varying),
+        CASE WHEN p_outcome_clear THEN NULL ELSE p_outcome END,
+        COALESCE(p_visibility, 'Internal'::character varying),
+        COALESCE(p_source, 'Manual'::character varying),
+        CASE WHEN p_sourcesystem_clear THEN NULL ELSE p_sourcesystem END,
+        CASE WHEN p_externalid_clear THEN NULL ELSE p_externalid END,
+        CASE WHEN p_externalthreadid_clear THEN NULL ELSE p_externalthreadid END,
+        CASE WHEN p_parentactivityid_clear THEN NULL ELSE p_parentactivityid END,
+        p_loggedbyuserid,
+        CASE WHEN p_location_clear THEN NULL ELSE p_location END,
+        CASE WHEN p_addressid_clear THEN NULL ELSE p_addressid END,
+        CASE WHEN p_activitysyncconnectionid_clear THEN NULL ELSE p_activitysyncconnectionid END,
+        CASE WHEN p_details_clear THEN NULL ELSE p_details END,
+        CASE WHEN p_sentimentscore_clear THEN NULL ELSE p_sentimentscore END
+    );
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwActivities"
+    WHERE "ID" = v_new_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spCreateActivity" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spUpdateActivity'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spUpdateActivity"(
+    p_id uuid,
+    p_activitytypeid uuid DEFAULT NULL,
+    p_startedat timestamp with time zone DEFAULT NULL,
+    p_endedat_clear BOOLEAN DEFAULT FALSE,
+    p_endedat timestamp with time zone DEFAULT NULL,
+    p_title character varying(500) DEFAULT NULL,
+    p_description_clear BOOLEAN DEFAULT FALSE,
+    p_description text DEFAULT NULL,
+    p_direction character varying(20) DEFAULT NULL,
+    p_status character varying(20) DEFAULT NULL,
+    p_outcome_clear BOOLEAN DEFAULT FALSE,
+    p_outcome character varying(40) DEFAULT NULL,
+    p_visibility character varying(20) DEFAULT NULL,
+    p_source character varying(20) DEFAULT NULL,
+    p_sourcesystem_clear BOOLEAN DEFAULT FALSE,
+    p_sourcesystem character varying(80) DEFAULT NULL,
+    p_externalid_clear BOOLEAN DEFAULT FALSE,
+    p_externalid character varying(400) DEFAULT NULL,
+    p_externalthreadid_clear BOOLEAN DEFAULT FALSE,
+    p_externalthreadid character varying(400) DEFAULT NULL,
+    p_parentactivityid_clear BOOLEAN DEFAULT FALSE,
+    p_parentactivityid uuid DEFAULT NULL,
+    p_loggedbyuserid uuid DEFAULT NULL,
+    p_location_clear BOOLEAN DEFAULT FALSE,
+    p_location character varying(500) DEFAULT NULL,
+    p_addressid_clear BOOLEAN DEFAULT FALSE,
+    p_addressid uuid DEFAULT NULL,
+    p_activitysyncconnectionid_clear BOOLEAN DEFAULT FALSE,
+    p_activitysyncconnectionid uuid DEFAULT NULL,
+    p_details_clear BOOLEAN DEFAULT FALSE,
+    p_details text DEFAULT NULL,
+    p_sentimentscore_clear BOOLEAN DEFAULT FALSE,
+    p_sentimentscore numeric(4,3) DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwActivities" AS $$
+DECLARE
+    v_updated_count INTEGER;
+BEGIN
+    UPDATE "__mj_bizappscommon"."Activity"
+    SET
+        "ActivityTypeID" = COALESCE(p_activitytypeid, "ActivityTypeID"),
+        "StartedAt" = COALESCE(p_startedat, "StartedAt"),
+        "EndedAt" = CASE WHEN p_endedat_clear THEN NULL ELSE COALESCE(p_endedat, "EndedAt") END,
+        "Title" = COALESCE(p_title, "Title"),
+        "Description" = CASE WHEN p_description_clear THEN NULL ELSE COALESCE(p_description, "Description") END,
+        "Direction" = COALESCE(p_direction, "Direction"),
+        "Status" = COALESCE(p_status, "Status"),
+        "Outcome" = CASE WHEN p_outcome_clear THEN NULL ELSE COALESCE(p_outcome, "Outcome") END,
+        "Visibility" = COALESCE(p_visibility, "Visibility"),
+        "Source" = COALESCE(p_source, "Source"),
+        "SourceSystem" = CASE WHEN p_sourcesystem_clear THEN NULL ELSE COALESCE(p_sourcesystem, "SourceSystem") END,
+        "ExternalID" = CASE WHEN p_externalid_clear THEN NULL ELSE COALESCE(p_externalid, "ExternalID") END,
+        "ExternalThreadID" = CASE WHEN p_externalthreadid_clear THEN NULL ELSE COALESCE(p_externalthreadid, "ExternalThreadID") END,
+        "ParentActivityID" = CASE WHEN p_parentactivityid_clear THEN NULL ELSE COALESCE(p_parentactivityid, "ParentActivityID") END,
+        "LoggedByUserID" = COALESCE(p_loggedbyuserid, "LoggedByUserID"),
+        "Location" = CASE WHEN p_location_clear THEN NULL ELSE COALESCE(p_location, "Location") END,
+        "AddressID" = CASE WHEN p_addressid_clear THEN NULL ELSE COALESCE(p_addressid, "AddressID") END,
+        "ActivitySyncConnectionID" = CASE WHEN p_activitysyncconnectionid_clear THEN NULL ELSE COALESCE(p_activitysyncconnectionid, "ActivitySyncConnectionID") END,
+        "Details" = CASE WHEN p_details_clear THEN NULL ELSE COALESCE(p_details, "Details") END,
+        "SentimentScore" = CASE WHEN p_sentimentscore_clear THEN NULL ELSE COALESCE(p_sentimentscore, "SentimentScore") END
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+    IF v_updated_count = 0 THEN
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwActivities"
+    WHERE "ID" = p_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spUpdateActivity" TO "cdp_Developer", "cdp_Integration";
+

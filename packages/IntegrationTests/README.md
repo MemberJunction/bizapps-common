@@ -45,15 +45,16 @@ Rows are keyed by `@com-world.test` emails so they are idempotent and easy to fi
 | `organizations` | O1–O3 |
 | `contacts-addresses` | CA1–CA3 |
 | `relationships` | R1–R4 |
-| `activities` | A1–A5 |
+| `activities` | A1–A7 (types, regarding/xor/unresolved links, ExternalID, sync, `SaveReturnMode`, and A7 Category B Hybrid `Activity.ArtifactID` fast-path/link/unlink/FK refusal) |
 | `party-lookup` | PL1–PL4 |
-| `activity-sync` | AS-D1–D4, AS-R1–R5, AS-S1–S3 (needs a sandbox host, below; not in the default run, so name it) |
+| `company-org-mirror` | CM1–CM4 (`MJ: Companies` → `Organization` auto-mirroring, update sync, `SyncCompaniesToOrganizations` RPC, `UQ_Organization_LinkedCompanyID` uniqueness) |
+| `activity-sync` | AS-D1–D4, AS-R1–R5, AS-S1–S3, AS-C1–C5 (needs a sandbox host, below; not in the default run, so name it) |
 
 ## Activity Sync sandbox (`activity-sync`)
 
 These checks run the real `Common.SyncActivities` action over GraphQL against Microsoft365
 connections whose mail and calendar come from fixture files in [`sandbox/`](sandbox/), instead of
-Microsoft Graph. Like Stripe test mode: same front door, test data.
+Microsoft Graph. Like a payment sandbox test mode: same front door, test data.
 
 - **The host must opt in.** Start MJAPI with `ACTIVITY_SYNC_SANDBOX_DIR` set to the absolute path of
   `packages/IntegrationTests/sandbox`. On any other host a `sandbox:` connection is refused (never
@@ -74,6 +75,12 @@ Microsoft Graph. Like Stripe test mode: same front door, test data.
   engine dedupes on SourceSystem + ExternalID across all mailboxes and fixed fixture ids would
   collide between runs.
 - **Rows written are `Source = 'System'`**, never `'Integration'`. Connections end Disabled.
+- **Tagged (consent) connections** (`AS-C1–C5`, `consent` and `consent-late` scenarios): a connection
+  whose `Settings` holds `{"Consent":{"Mode":"Tagged","Tag":"AIDP"}}` captures only what the mailbox
+  owner tagged, proven replies to it and the earlier messages it names. `consent-late` is the same
+  mailbox after the owner tagged one old email and untagged one email and one meeting, so the checks
+  cover the late-tag sweep and the withdrawal. The fixtures carry the reply headers and sensitivity as
+  the `singleValueExtendedProperties` a live read expands.
 - **Fixtures are generated** by `node sandbox/build-fixtures.mjs` from the ActivitySync demo Graph
   payloads; `src/__tests__/sandbox-fixtures.test.ts` checks the committed files match. Calendar
   shapes were never compared with live Graph data; the files say so.
@@ -82,5 +89,20 @@ Microsoft Graph. Like Stripe test mode: same front door, test data.
 
 1. Use `ctx.Provider.GetEntityObject<TypedEntity>(...)` and typed properties — never `.Get()` / `.Set()`.
 2. Lookups go through `RunView.FromMetadataProvider(ctx.Provider)` — never `ctx.Pool`.
-3. Compare IDs with `SameID` (SQL Server uppercases GUIDs).
+3. Compare IDs with `SameID` / `UUIDsEqual` (SQL Server uppercases GUIDs; PostgreSQL lowercases UUIDs).
 4. A refused save must assert the refusal (`Assert(!saved)`), not only that something failed.
+
+## Dual-DBMS Cross-Stack Activity Hybrid Verification
+
+For parallel SQL Server + PostgreSQL schema parity, multi-entity domain seeding (`scripts/seed-activity-hybrid-world.mjs`, `>= 20` domain records across organizations, people, roles/permissions, `Note`/`Call`/`Meeting`/`Email` activities, and linked/unlinked MJ Docs), FK adversarial checks, RLS boundaries, and transactional rollback hygiene, run via the workspace broker:
+
+```bash
+node ../bizapps-software-factory/scripts/sf-workspace-db-broker.mjs rehearse-dual-db \
+  --repo . \
+  --schema __mj_BizAppsCommon \
+  --migrations migrations/V202612170000__v7.0.x__MJ_6_3_Consolidated_Edge.sql \
+  --sync-metadata \
+  --integration-cmd "node packages/IntegrationTests/checks/activity-hybrid-artifact.check.mjs"
+```
+
+Deterministic offline parity and guard checks also run automatically inside `pnpm test` via `src/__tests__/ActivityPgParityAndGuards.test.ts`.

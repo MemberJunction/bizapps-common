@@ -18,6 +18,10 @@
       "Address __mj_Latitude / __mj_Longitude are the geo aliases of Latitude / Longitude, which the",
       "'Geographic Location' section already shows, so they stay off the generated form.",
       "",
+      "Hierarchy columns CodeGen adds for a self-referencing FK (Root*, *Depth, *Path, *IsLeaf, *ChildCount)",
+      "are bookkeeping for tree queries, not facts a person reads, so they stay off the generated forms",
+      "(#542 item 8). Organizations' ChildOrgCount ('Total Child Organizations') is a business figure and stays.",
+      "",
       "Dev loop after editing: mj migrate -> mj sync push --dir metadata -> mj codegen."
     ],
     "fields": {
@@ -245,7 +249,8 @@
       "AutoUpdateDisplayName": false,
       "Category": "Hierarchy and Structure",
       "GeneratedFormSection": "Category",
-      "AutoUpdateCategory": false
+      "AutoUpdateCategory": false,
+      "IncludeInGeneratedForm": false
     },
     "primaryKey": {
       "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=ParentIDChildCount"
@@ -261,7 +266,8 @@
       "AutoUpdateDisplayName": false,
       "Category": "Hierarchy and Structure",
       "GeneratedFormSection": "Category",
-      "AutoUpdateCategory": false
+      "AutoUpdateCategory": false,
+      "IncludeInGeneratedForm": false
     },
     "primaryKey": {
       "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=ParentIDDepth"
@@ -277,7 +283,8 @@
       "AutoUpdateDisplayName": false,
       "Category": "Hierarchy and Structure",
       "GeneratedFormSection": "Category",
-      "AutoUpdateCategory": false
+      "AutoUpdateCategory": false,
+      "IncludeInGeneratedForm": false
     },
     "primaryKey": {
       "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=ParentIDIsLeaf"
@@ -293,7 +300,8 @@
       "AutoUpdateDisplayName": false,
       "Category": "Hierarchy and Structure",
       "GeneratedFormSection": "Category",
-      "AutoUpdateCategory": false
+      "AutoUpdateCategory": false,
+      "IncludeInGeneratedForm": false
     },
     "primaryKey": {
       "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=ParentIDPath"
@@ -474,7 +482,8 @@
   {
     "fields": {
       "DisplayName": "Root Parent",
-      "AutoUpdateDisplayName": false
+      "AutoUpdateDisplayName": false,
+      "IncludeInGeneratedForm": false
     },
     "primaryKey": {
       "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=RootParentID"
@@ -910,6 +919,110 @@
     },
     "primaryKey": {
       "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Organizations&Name=Acronym"
+    }
+  },
+  {
+    "fields": {
+      "DisplayName": "Supervisor",
+      "AutoUpdateDisplayName": false,
+      "Category": "Professional and Profile",
+      "GeneratedFormSection": "Category",
+      "AutoUpdateCategory": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=SupervisorPersonID"
+    }
+  },
+  {
+    "fields": {
+      "DisplayName": "Supervisor Name",
+      "AutoUpdateDisplayName": false,
+      "Category": "Professional and Profile",
+      "GeneratedFormSection": "Category",
+      "AutoUpdateCategory": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: People&Name=SupervisorPerson"
+    }
+  },
+  {
+    "fields": {
+      "IncludeInGeneratedForm": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Activities&Name=RootParentActivityID"
+    }
+  },
+  {
+    "fields": {
+      "IncludeInGeneratedForm": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Activities&Name=ParentActivityIDDepth"
+    }
+  },
+  {
+    "fields": {
+      "IncludeInGeneratedForm": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Activities&Name=ParentActivityIDPath"
+    }
+  },
+  {
+    "fields": {
+      "IncludeInGeneratedForm": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Activities&Name=ParentActivityIDIsLeaf"
+    }
+  },
+  {
+    "fields": {
+      "IncludeInGeneratedForm": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Activities&Name=ParentActivityIDChildCount"
+    }
+  },
+  {
+    "fields": {
+      "IncludeInGeneratedForm": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Activity Types&Name=RootParentID"
+    }
+  },
+  {
+    "fields": {
+      "IncludeInGeneratedForm": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Activity Types&Name=ParentIDDepth"
+    }
+  },
+  {
+    "fields": {
+      "IncludeInGeneratedForm": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Activity Types&Name=ParentIDPath"
+    }
+  },
+  {
+    "fields": {
+      "IncludeInGeneratedForm": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Activity Types&Name=ParentIDIsLeaf"
+    }
+  },
+  {
+    "fields": {
+      "IncludeInGeneratedForm": false
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entity Fields.Entity=MJ_BizApps_Common: Activity Types&Name=ParentIDChildCount"
     }
   }
 ]
