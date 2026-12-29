@@ -21,6 +21,7 @@ import { LoadGraphTransportFactory } from './custom/graph-transport-factory.js';
 import { LoadLiveMailboxPolicyFromEnv } from './custom/live-mailbox-policy.js';
 import { LoadActivitySyncSandboxFromEnv } from './custom/activity-sync-sandbox.js';
 import { LoadActivityContentCipher } from './custom/activity-content-cipher.js';
+import { LoadOffboardingDeactivationWarning } from './custom/offboarding-deactivation-warning.js';
 import { LoadBizAppsCommonInboxMessageActions } from './custom/inbox-message-actions.js';
 
 // Import generated GraphQL resolvers
@@ -71,6 +72,9 @@ export function LoadBizAppsCommonServer(): void {
     // make the engine's refusal, when a policy DOES ask, be about the policy rather than about this
     // host being half-wired.
     LoadActivityContentCipher();
+    // Warns a leaver's supervisor and the CFO approvers when a User or Employee is deactivated while
+    // still holding open items. Listens to entity save events; it never blocks or alters the save.
+    LoadOffboardingDeactivationWarning();
     // Registers BizApps Common's Axis 5 Inbox contextual message actions (link Person, link Organization,
     // log manual communication with explicit consent) with MJGlobal ClassFactory.
     LoadBizAppsCommonInboxMessageActions();
@@ -92,6 +96,15 @@ export {
 } from './custom/limits.config.js';
 export { LogActivityAction, LoadLogActivityAction } from './custom/log-activity.action.js';
 export { GetPartySignalsAction, LoadGetPartySignalsAction } from './custom/get-party-signals.action.js';
+export {
+    ACCOUNTING_COMPANY_PROFILES_ENTITY,
+    BuildOffboardingWarning,
+    DetectOffboardingDeactivation,
+    LoadOffboardingDeactivationWarning,
+    OffboardingDeactivationWarning,
+    OffboardingWarningRecipients,
+    type OffboardingDeactivation,
+} from './custom/offboarding-deactivation-warning.js';
 export { GraphTransportFactory, LoadGraphTransportFactory } from './custom/graph-transport-factory.js';
 export {
     ENV_SANDBOX_DIR,
