@@ -160,7 +160,7 @@ rm -rf temp_sql_scripts
   CodeGen types them from the view's column types — this is CodeGen's own
   fixed-point output, not leftover conversion damage.
 - **Single canonical SchemaInfo row** (`__mj_bizappscommon` with
-  `CanonicalSchemaName = '__mj_BizAppsCommon'`): `V202612220100` removes the
+  `CanonicalSchemaName = '__mj_BizAppsCommon'`): `V202612220101` removes the
   legacy mixed-case duplicate row (`870e2e72-...`) left by `V202607092207` so
   both fresh installs and upgrades retain exactly one `SchemaInfo` row.
 
