@@ -872,3 +872,228 @@ DO $$ BEGIN GRANT EXECUTE ON FUNCTION __mj_BizAppsCommon."spDeletePerson" TO "cd
 /* spUpdate Permissions for MJ_BizApps_Common: Organizations */
 
 /* spUpdate Permissions for MJ_BizApps_Common: People */
+
+
+-- ============================================================
+-- Restore layered vwPeople view and Person CRUD functions dropped by vwPeopleGenerated CASCADE
+-- ============================================================
+CREATE OR REPLACE VIEW ${flyway:defaultSchema}."vwPeople" AS
+SELECT
+    g.*,
+    addr."Line1"               AS "PrimaryAddressLine1",
+    addr."Line2"               AS "PrimaryAddressLine2",
+    addr."City"                AS "PrimaryAddressCity",
+    addr."StateProvince"       AS "PrimaryAddressState",
+    addr."PostalCode"          AS "PrimaryAddressPostalCode",
+    addr."Country"             AS "PrimaryAddressCountry",
+    addr."Latitude"            AS "PrimaryAddressLatitude",
+    addr."Longitude"           AS "PrimaryAddressLongitude",
+    addrType."Name"            AS "PrimaryAddressType",
+    COALESCE(cm_email."Value", g."Email") AS "PrimaryEmail",
+    COALESCE(cm_phone."Value", g."Phone") AS "PrimaryPhone",
+    emp_org."ID"               AS "CurrentOrganizationID",
+    emp_org."Name"             AS "CurrentOrganizationName",
+    emp_rel."Title"            AS "CurrentJobTitle",
+    primary_jf."JobFunctionID"   AS "PrimaryJobFunctionID",
+    primary_jf."JobFunctionName" AS "PrimaryJobFunction"
+FROM ${flyway:defaultSchema}."vwPeopleGenerated" AS g
+LEFT OUTER JOIN ${flyway:defaultSchema}."AddressLink" AS al
+    ON al."RecordID" = CAST(g."ID" AS TEXT)
+   AND al."EntityID" = (SELECT "ID" FROM ${mjSchema}."Entity" WHERE "Name" = 'MJ_BizApps_Common: People')
+   AND al."IsPrimary" = TRUE
+LEFT OUTER JOIN ${flyway:defaultSchema}."Address" AS addr
+    ON addr."ID" = al."AddressID"
+LEFT OUTER JOIN ${flyway:defaultSchema}."AddressType" AS addrType
+    ON addrType."ID" = al."AddressTypeID"
+LEFT OUTER JOIN ${flyway:defaultSchema}."ContactMethod" AS cm_email
+    ON cm_email."PersonID" = g."ID"
+   AND cm_email."IsPrimary" = TRUE
+   AND cm_email."ContactTypeID" = (SELECT "ID" FROM ${flyway:defaultSchema}."ContactType" WHERE "Name" = 'Email')
+LEFT OUTER JOIN ${flyway:defaultSchema}."ContactMethod" AS cm_phone
+    ON cm_phone."PersonID" = g."ID"
+   AND cm_phone."IsPrimary" = TRUE
+   AND cm_phone."ContactTypeID" = (SELECT "ID" FROM ${flyway:defaultSchema}."ContactType" WHERE "Name" = 'Mobile Phone')
+LEFT JOIN LATERAL (
+    SELECT r."Title", r."ToOrganizationID"
+    FROM ${flyway:defaultSchema}."Relationship" AS r
+    INNER JOIN ${flyway:defaultSchema}."RelationshipType" AS rt
+        ON rt."ID" = r."RelationshipTypeID"
+    WHERE rt."Name" = 'Employee'
+      AND r."FromPersonID" = g."ID"
+      AND r."Status" = 'Active'
+    ORDER BY r."StartDate" DESC
+    LIMIT 1
+) AS emp_rel ON TRUE
+LEFT OUTER JOIN ${flyway:defaultSchema}."Organization" AS emp_org
+    ON emp_org."ID" = emp_rel."ToOrganizationID"
+LEFT JOIN LATERAL (
+    SELECT pjf."JobFunctionID", jf."Name" AS "JobFunctionName"
+    FROM ${flyway:defaultSchema}."PersonJobFunction" AS pjf
+    INNER JOIN ${flyway:defaultSchema}."JobFunction" AS jf
+        ON jf."ID" = pjf."JobFunctionID"
+    WHERE pjf."PersonID" = g."ID"
+    ORDER BY pjf."Sequence" ASC, jf."Name" ASC
+    LIMIT 1
+) AS primary_jf ON TRUE;
+
+DO $$ BEGIN GRANT SELECT ON ${flyway:defaultSchema}."vwPeople" TO "cdp_UI", "cdp_Developer", "cdp_Integration"; EXCEPTION WHEN others THEN NULL; END $$;
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spCreatePerson'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spCreatePerson"(
+    p_id uuid DEFAULT NULL,
+    p_firstname character varying(100) DEFAULT NULL,
+    p_lastname character varying(100) DEFAULT NULL,
+    p_middlename_clear BOOLEAN DEFAULT FALSE,
+    p_middlename character varying(100) DEFAULT NULL,
+    p_prefix_clear BOOLEAN DEFAULT FALSE,
+    p_prefix character varying(20) DEFAULT NULL,
+    p_suffix_clear BOOLEAN DEFAULT FALSE,
+    p_suffix character varying(20) DEFAULT NULL,
+    p_preferredname_clear BOOLEAN DEFAULT FALSE,
+    p_preferredname character varying(100) DEFAULT NULL,
+    p_title_clear BOOLEAN DEFAULT FALSE,
+    p_title character varying(200) DEFAULT NULL,
+    p_email_clear BOOLEAN DEFAULT FALSE,
+    p_email character varying(255) DEFAULT NULL,
+    p_phone_clear BOOLEAN DEFAULT FALSE,
+    p_phone character varying(50) DEFAULT NULL,
+    p_dateofbirth_clear BOOLEAN DEFAULT FALSE,
+    p_dateofbirth date DEFAULT NULL,
+    p_gender_clear BOOLEAN DEFAULT FALSE,
+    p_gender character varying(50) DEFAULT NULL,
+    p_photourl_clear BOOLEAN DEFAULT FALSE,
+    p_photourl text DEFAULT NULL,
+    p_bio_clear BOOLEAN DEFAULT FALSE,
+    p_bio text DEFAULT NULL,
+    p_linkeduserid_clear BOOLEAN DEFAULT FALSE,
+    p_linkeduserid uuid DEFAULT NULL,
+    p_status character varying(50) DEFAULT NULL,
+    p_senioritylevelid_clear BOOLEAN DEFAULT FALSE,
+    p_senioritylevelid uuid DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwPeople" AS $$
+DECLARE
+    v_new_id UUID := COALESCE(p_id, gen_random_uuid());
+BEGIN
+    INSERT INTO "__mj_bizappscommon"."Person" (
+        "ID", "FirstName", "LastName", "MiddleName", "Prefix", "Suffix", "PreferredName", "Title", "Email", "Phone", "DateOfBirth", "Gender", "PhotoURL", "Bio", "LinkedUserID", "Status", "SeniorityLevelID"
+    ) VALUES (
+        v_new_id,
+        p_firstname,
+        p_lastname,
+        CASE WHEN p_middlename_clear THEN NULL ELSE p_middlename END,
+        CASE WHEN p_prefix_clear THEN NULL ELSE p_prefix END,
+        CASE WHEN p_suffix_clear THEN NULL ELSE p_suffix END,
+        CASE WHEN p_preferredname_clear THEN NULL ELSE p_preferredname END,
+        CASE WHEN p_title_clear THEN NULL ELSE p_title END,
+        CASE WHEN p_email_clear THEN NULL ELSE p_email END,
+        CASE WHEN p_phone_clear THEN NULL ELSE p_phone END,
+        CASE WHEN p_dateofbirth_clear THEN NULL ELSE p_dateofbirth END,
+        CASE WHEN p_gender_clear THEN NULL ELSE p_gender END,
+        CASE WHEN p_photourl_clear THEN NULL ELSE p_photourl END,
+        CASE WHEN p_bio_clear THEN NULL ELSE p_bio END,
+        CASE WHEN p_linkeduserid_clear THEN NULL ELSE p_linkeduserid END,
+        COALESCE(p_status, 'Active'::character varying),
+        CASE WHEN p_senioritylevelid_clear THEN NULL ELSE p_senioritylevelid END
+    );
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwPeople"
+    WHERE "ID" = v_new_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spCreatePerson" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spUpdatePerson'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spUpdatePerson"(
+    p_id uuid,
+    p_firstname character varying(100) DEFAULT NULL,
+    p_lastname character varying(100) DEFAULT NULL,
+    p_middlename_clear BOOLEAN DEFAULT FALSE,
+    p_middlename character varying(100) DEFAULT NULL,
+    p_prefix_clear BOOLEAN DEFAULT FALSE,
+    p_prefix character varying(20) DEFAULT NULL,
+    p_suffix_clear BOOLEAN DEFAULT FALSE,
+    p_suffix character varying(20) DEFAULT NULL,
+    p_preferredname_clear BOOLEAN DEFAULT FALSE,
+    p_preferredname character varying(100) DEFAULT NULL,
+    p_title_clear BOOLEAN DEFAULT FALSE,
+    p_title character varying(200) DEFAULT NULL,
+    p_email_clear BOOLEAN DEFAULT FALSE,
+    p_email character varying(255) DEFAULT NULL,
+    p_phone_clear BOOLEAN DEFAULT FALSE,
+    p_phone character varying(50) DEFAULT NULL,
+    p_dateofbirth_clear BOOLEAN DEFAULT FALSE,
+    p_dateofbirth date DEFAULT NULL,
+    p_gender_clear BOOLEAN DEFAULT FALSE,
+    p_gender character varying(50) DEFAULT NULL,
+    p_photourl_clear BOOLEAN DEFAULT FALSE,
+    p_photourl text DEFAULT NULL,
+    p_bio_clear BOOLEAN DEFAULT FALSE,
+    p_bio text DEFAULT NULL,
+    p_linkeduserid_clear BOOLEAN DEFAULT FALSE,
+    p_linkeduserid uuid DEFAULT NULL,
+    p_status character varying(50) DEFAULT NULL,
+    p_senioritylevelid_clear BOOLEAN DEFAULT FALSE,
+    p_senioritylevelid uuid DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwPeople" AS $$
+DECLARE
+    v_updated_count INTEGER;
+BEGIN
+    UPDATE "__mj_bizappscommon"."Person"
+    SET
+        "FirstName" = COALESCE(p_firstname, "FirstName"),
+        "LastName" = COALESCE(p_lastname, "LastName"),
+        "MiddleName" = CASE WHEN p_middlename_clear THEN NULL ELSE COALESCE(p_middlename, "MiddleName") END,
+        "Prefix" = CASE WHEN p_prefix_clear THEN NULL ELSE COALESCE(p_prefix, "Prefix") END,
+        "Suffix" = CASE WHEN p_suffix_clear THEN NULL ELSE COALESCE(p_suffix, "Suffix") END,
+        "PreferredName" = CASE WHEN p_preferredname_clear THEN NULL ELSE COALESCE(p_preferredname, "PreferredName") END,
+        "Title" = CASE WHEN p_title_clear THEN NULL ELSE COALESCE(p_title, "Title") END,
+        "Email" = CASE WHEN p_email_clear THEN NULL ELSE COALESCE(p_email, "Email") END,
+        "Phone" = CASE WHEN p_phone_clear THEN NULL ELSE COALESCE(p_phone, "Phone") END,
+        "DateOfBirth" = CASE WHEN p_dateofbirth_clear THEN NULL ELSE COALESCE(p_dateofbirth, "DateOfBirth") END,
+        "Gender" = CASE WHEN p_gender_clear THEN NULL ELSE COALESCE(p_gender, "Gender") END,
+        "PhotoURL" = CASE WHEN p_photourl_clear THEN NULL ELSE COALESCE(p_photourl, "PhotoURL") END,
+        "Bio" = CASE WHEN p_bio_clear THEN NULL ELSE COALESCE(p_bio, "Bio") END,
+        "LinkedUserID" = CASE WHEN p_linkeduserid_clear THEN NULL ELSE COALESCE(p_linkeduserid, "LinkedUserID") END,
+        "Status" = COALESCE(p_status, "Status"),
+        "SeniorityLevelID" = CASE WHEN p_senioritylevelid_clear THEN NULL ELSE COALESCE(p_senioritylevelid, "SeniorityLevelID") END
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+    IF v_updated_count = 0 THEN
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwPeople"
+    WHERE "ID" = p_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spUpdatePerson" TO "cdp_Developer", "cdp_Integration";
+

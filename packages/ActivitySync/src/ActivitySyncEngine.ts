@@ -3,11 +3,12 @@
  *
  * No model call inside a transaction. No model call before the deterministic filter.
  * Dry run never advances the watermark (CK_ActivitySyncRun_DryRunNoWatermark).
- * Synced activities are Visibility=Private. Unmatched addresses stay unresolved links.
+ * Synced activities take the connection's Settings.Visibility (default Private). Unmatched addresses stay unresolved links.
  */
 import {
     LogError,
     RunView,
+    type RunViewParams,
     type IMetadataProvider,
     type UserInfo,
 } from '@memberjunction/core';
@@ -19,6 +20,13 @@ import type {
     mjBizAppsCommonActivitySyncRunEntity,
 } from '@mj-biz-apps/common-entities';
 
+import {
+    AskConsentSources,
+    BaseActivityConsentSource,
+    StandingGrantDomains,
+    type KeyedConsentSource,
+    type StandingConsent,
+} from './BaseActivityConsentSource.js';
 import { BaseActivitySyncExtension } from './BaseActivitySyncExtension.js';
 import { BaseActivitySyncProvider } from './BaseActivitySyncProvider.js';
 import { ACTIVITY_SYNC_ENTITIES } from './entity-names.js';
@@ -29,7 +37,7 @@ import {
     type ExtensionStamp,
 } from './extensions.js';
 import { IdentityResolver } from './identity.js';
-import { ParseInternalDomains, ParticipantScopeWarning } from './participants.js';
+import { DomainOf, ParseInternalDomains, ParticipantScopeWarning } from './participants.js';
 import { AttachmentPolicyFor, HostActivityFileSink, type ActivityFileSink } from './attachments.js';
 import {
     DefaultDeterministicStages,
@@ -37,6 +45,10 @@ import {
     type ExclusionRow,
     type RuleRow,
 } from './stages.js';
+import { ConsentPolicyFromSettings, HasTag, MergeConsentSweptThrough, ResolveConsent, type ConsentPolicy, type StandingDomains } from './consent.js';
+import { ConsentIntake } from './consent-intake.js';
+import { DatabaseConsentStore } from './consent-store.js';
+import { ConsentEligible, ConsentStages, type ConsentQualificationContext } from './consent-stages.js';
 import { FixtureActivitySyncProvider } from './providers/FixtureActivitySyncProvider.js';
 import { MSGraphActivitySyncProvider } from './providers/MSGraphActivitySyncProvider.js';
 import { MSGraphCalendarSyncProvider } from './providers/MSGraphCalendarSyncProvider.js';
@@ -61,20 +73,36 @@ import {
     HostActivityContentCipher,
     type ActivityContentCipher,
 } from './content-capture.js';
-import { RequireUUID, UuidInList } from './sql.js';
-import type { ActivitySourceKind, NormalizedItem } from './types.js';
+import { KeyedItem } from './external-key.js';
+import { InList, RequireUUID, UuidInList } from './sql.js';
+import type { ActivitySourceKind, ActivitySourceQuery, NormalizedItem } from './types.js';
 import {
+    CalendarBackfillFromSettings,
+    CalendarBackfillStart,
     CanAdvanceWatermark,
+    MergeCalendarBackfillProgress,
     MergeCalendarWatermark,
     NextWatermark,
     SurfaceWatermark,
     type RunOutcome,
 } from './watermark.js';
 import { ExclusionsExtraFilter, FromRunView, RulesExtraFilter, type ViewLoad } from './load.js';
-import { ActivityWriter, StoreBodyFromSettings } from './writer.js';
+import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from './limits.config.js';
+import { ActivityWriter, StoreBodyFromSettings, SyncVisibilityFromSettings } from './writer.js';
+import {
+    AcquireConnectionLock,
+    ExtendConnectionLock,
+    ReleaseConnectionLock,
+    ShouldRenewConnectionLock,
+    type ConnectionLockHandle,
+} from './connection-lock.js';
 
 export interface SyncEngineResult {
     Success: boolean;
+    /** True when another worker held a live overlap lock on this connection (no failed run or health stamp written). */
+    Locked?: boolean;
+    /** True when a previously held overlap lock was lost during renewal (aborted without further writes or position stamps). */
+    LockLost?: boolean;
     RunID: string | null;
     Fetched: number;
     Included: number;
@@ -86,9 +114,30 @@ export interface SyncEngineResult {
     Issues: string[];
 }
 
+/** One item's decision in a run, before it is saved as an ActivitySyncRunDetail. */
+interface RunDetailDraft {
+    Item: NormalizedItem;
+    Decision: SyncDecision;
+    Stage: string;
+    Reason: string;
+    RuleID?: string;
+    ExclusionID?: string;
+    ActivityID?: string | null;
+}
+
+/**
+ * The stages whose failure counts toward setting an item aside: only the write. A failed contact lookup
+ * (`Resolve`) says nothing about the item, and a `Qualification` failure is a stage throwing, which a
+ * host stage that calls an outside service does for every item it reaches while that service is down;
+ * items decided by earlier stages still get written, so the write guard below would not catch it.
+ */
+const ITEM_FAILURE_STAGES = ['Write'] as const;
+
 export interface FleetRunResult {
     Success: boolean;
     ConnectionsAttempted: number;
+    /** Number of connections skipped because another active sync run held the overlap lock. */
+    Locked: number;
     Results: Array<{ ConnectionID: string; Surface: string; Result: SyncEngineResult }>;
     Issues: string[];
 }
@@ -110,7 +159,7 @@ export function NotRunConnectionIssues(
 }
 
 /** Hard cap on the fleet query. Unbounded RunView is how a tenant with a burst of mailboxes stalls the hourly job. */
-export const MAX_RUNNABLE_CONNECTIONS = 500;
+export const MAX_RUNNABLE_CONNECTIONS = DEFAULT_ACTIVITY_SYNC_LIMITS.ResourceGuards.MaxRunnableConnections;
 
 interface ConnectionRow {
     ID: string;
@@ -128,6 +177,8 @@ interface ConnectionRow {
     /** Overrides the provider type's default key. Null means "use the type's". */
     EncryptionKeyID: string | null;
     Settings: string | null;
+    /** Whose mailbox this is. Standing consent is asked about this user; null means it cannot be asked. */
+    OwnerUserID: string | null;
 }
 
 interface ProviderTypeRow {
@@ -165,6 +216,8 @@ interface RunSurfaceOptions {
     connection?: ConnectionRow;
     /** Skip the type reload when the fleet already loaded it. */
     typeRow?: ProviderTypeRow | null;
+    /** Overlap lock already acquired by `RunConnections` (held across primary and calendar surfaces). */
+    lockHandle?: ConnectionLockHandle | null;
 }
 
 /**
@@ -247,6 +300,22 @@ function failedSurfaceResult(issues: readonly string[]): SyncEngineResult {
     };
 }
 
+function lockedSurfaceResult(): SyncEngineResult {
+    return {
+        Success: false,
+        Locked: true,
+        RunID: null,
+        Fetched: 0,
+        Included: 0,
+        Excluded: 0,
+        Duplicates: 0,
+        Failed: 0,
+        ExtensionErrors: 0,
+        WatermarkAdvancedTo: null,
+        Issues: ['Connection is locked by another active sync run.'],
+    };
+}
+
 
 /**
  * The driver class of the SURFACE being run, which is not always the connection's.
@@ -297,6 +366,7 @@ export class ActivitySyncEngine {
          * the host registry or the seam is unreachable. `common-server` fills it at bootstrap.
          */
         private readonly cipher: ActivityContentCipher | null = HostActivityContentCipher(),
+        private readonly consentIntake: ConsentIntake = new ConsentIntake(),
     ) {}
 
     public async Run(
@@ -323,7 +393,7 @@ export class ActivitySyncEngine {
 
         let connection = reusableConnection(surface?.connection, connectionID);
         if (!connection) {
-            const loadedConnection = await this.loadConnection(connectionID, contextUser);
+            const loadedConnection = await this.loadConnection(connectionID, contextUser, provider);
             if (loadedConnection.Failed) {
                 result.Issues.push(loadedConnection.Issue);
                 return result;
@@ -352,7 +422,7 @@ export class ActivitySyncEngine {
         if (surface && Object.prototype.hasOwnProperty.call(surface, 'typeRow')) {
             typeRow = surface.typeRow ?? null;
         } else if (connection.ActivitySyncProviderTypeID) {
-            const loadedType = await this.loadProviderType(connection.ActivitySyncProviderTypeID, contextUser);
+            const loadedType = await this.loadProviderType(connection.ActivitySyncProviderTypeID, contextUser, provider);
             if (loadedType.Failed) {
                 result.Issues.push(loadedType.Issue);
                 return result;
@@ -367,6 +437,33 @@ export class ActivitySyncEngine {
             result.Issues.push(`Provider type '${typeRow.Code}' is not active.`);
             return result;
         }
+        // CONSENT IS SETTLED BEFORE ANYTHING IS READ, for the reason retention is: a connection whose
+        // consent block cannot be read must not touch the mailbox, least of all by falling back to the
+        // broadest mode there is.
+        const consentRead = ConsentPolicyFromSettings(connection.Settings);
+        if (consentRead.Error !== undefined) {
+            result.Issues.push(consentRead.Error);
+            return result;
+        }
+        const consent: ConsentPolicy = consentRead.Policy;
+        // Same rule for who may see the rows: a Visibility that cannot be read stops the run before the
+        // mailbox is, so no row is written under a visibility nobody chose.
+        const visibilityRead = SyncVisibilityFromSettings(connection.Settings);
+        if (visibilityRead.Error !== undefined) {
+            result.Issues.push(visibilityRead.Error);
+            return result;
+        }
+        const visibility = visibilityRead.Visibility;
+        const tagged = consent.Mode === 'Tagged' && consent.Tag ? { ...consent, Tag: consent.Tag } : null;
+        // A SOURCE KEY NOBODY REGISTERED IS A BAD SETTING, and is treated as one: the run stops here,
+        // before the mailbox is read. Carrying on tag-only would look like automatic capture that
+        // happens to find nothing.
+        const consentSources = this.resolveConsentSources(consent.Sources);
+        if ('Issue' in consentSources) {
+            result.Issues.push(consentSources.Issue);
+            return result;
+        }
+
         /**
          * AUDIT RETENTION IS SETTLED BEFORE ANYTHING IS READ, not at persist time.
          *
@@ -393,6 +490,16 @@ export class ActivitySyncEngine {
             result.Issues.push(String(err instanceof Error ? err.message : err));
             return result;
         }
+        if (tagged && capture.Capture !== 'None') {
+            // A TAGGED CONNECTION RETAINS NOTHING IT WAS NOT GIVEN. Everything it excludes is excluded for
+            // want of the owner's consent, so keeping its subject or body, encrypted or not, is the very
+            // capture the mode exists to prevent. The policy is set aside and the run says so.
+            result.Issues.push(
+                'SkippedContentPolicy is ignored on a Tagged connection: content of items the owner did not ' +
+                    'tag is never retained.',
+            );
+            capture = { Capture: 'None', EncryptionKeyID: null };
+        }
         if (capture.Capture !== 'None' && !this.cipher) {
             // The ActivityFileSink lesson, applied. A host that asked for retention and cannot
             // encrypt must not quietly proceed: plaintext is forbidden outright, and writing nothing
@@ -408,6 +515,7 @@ export class ActivitySyncEngine {
         // Missing type row: the cascade still needs a default, and that default is
         // Exclude — never `?? 'Include'`.
         const defaultPolicy = DefaultPolicyFromProviderType(typeRow?.DefaultQualificationPolicy);
+
 
         const plugin = (surface?.source ?? source) ?? (typeRow ? this.resolvePlugin(typeRow.DriverClass) : null);
         if (!plugin) {
@@ -441,16 +549,72 @@ export class ActivitySyncEngine {
 
         const sourceSystem = typeRow?.Code ?? plugin.ProviderTypeCode;
         const since = SurfaceWatermark(plugin.Kind, connection.LastSyncAt, connection.Settings);
+        // A CALENDAR setting, so only the calendar surface reads it, and refuses on it before the calendar
+        // is read: running without a backfill someone asked for would look like a calendar with no past.
+        const backfillRead = plugin.Kind === 'Calendar' ? CalendarBackfillFromSettings(connection.Settings, now, consent.Mode) : { Backfill: null };
+        if (backfillRead.Error !== undefined) {
+            result.Issues.push(backfillRead.Error);
+            return result;
+        }
+        const backfill = backfillRead.Backfill;
 
-        const extensions = await this.loadExtensions(connection.ID, typeRow?.ID ?? null, contextUser);
+        let lockHandle: ConnectionLockHandle | null = surface?.lockHandle ?? null;
+        let ownsLock = false;
+        if (!options.DryRun && !lockHandle) {
+            const acquired = await AcquireConnectionLock(connection.ID, provider, contextUser, { Now: now });
+            if (acquired.Status === 'locked') {
+                return lockedSurfaceResult();
+            }
+            if (acquired.Status === 'error') {
+                return this.failClosed(connection, options, result, since, provider, contextUser, acquired.Issue, stampHealth);
+            }
+            lockHandle = acquired.Handle;
+            ownsLock = true;
+        }
+
+        const lockLostIssue = 'Connection sync lock was lost; aborting without further writes or position stamps.';
+        const ensureLockHeld = async (force: boolean): Promise<boolean> => {
+            if (!lockHandle) return true;
+            if (!force && !ShouldRenewConnectionLock(lockHandle)) return true;
+            const extended = await ExtendConnectionLock(lockHandle, provider, contextUser);
+            if (!extended) {
+                lockHandle = null;
+                result.LockLost = true;
+                return false;
+            }
+            return true;
+        };
+
+        try {
+        const extensions = await this.loadExtensions(connection.ID, typeRow?.ID ?? null, contextUser, provider);
         if (extensions.Failed) {
             return this.failClosed(connection, options, result, since, provider, contextUser, extensions.Issue, stampHealth);
         }
-        const batch = await plugin.Fetch({
+        // STANDING CONSENT IS ASKED BEFORE THE MAILBOX IS READ. A source that cannot answer leaves the run
+        // not knowing what the owner agreed to, so the run fails whole: no item is decided, no tag is
+        // processed, the watermark stays, and the next run starts from the same place.
+        let standingAsked: StandingConsent;
+        try {
+            standingAsked = await this.askStandingConsent(consentSources.Sources, connection, provider, contextUser);
+        } catch (err) {
+            return this.failClosed(connection, options, result, since, provider, contextUser, err instanceof Error ? err.message : String(err), stampHealth);
+        }
+        result.Issues.push(...standingAsked.Issues);
+        // Only standing consent reads the Private mark; on MJ 6.2 learning it costs three requests a window,
+        // or two when standing consent ignores the mark and only the message class is wanted. The same
+        // query goes to every lookup below, so all of them read the mail the same way.
+        const fetchQuery: ActivitySourceQuery = {
             Mailbox: connection.Mailbox ?? '',
             Since: since,
             Limit: options.Limit,
-        });
+            ReadPrivateMarks: standingAsked.Domains.length > 0,
+            StandingIgnoresSensitivity: tagged?.StandingIgnoresSensitivity === true,
+            CalendarBackfillFrom: backfill ? CalendarBackfillStart(backfill) : undefined,
+        };
+        const batch = await plugin.Fetch(fetchQuery);
+        if (!(await ensureLockHeld(true))) {
+            return this.failClosed(connection, options, result, since, provider, contextUser, lockLostIssue, false);
+        }
         result.Fetched = batch.Items.length;
         result.Issues.push(...batch.Issues);
         if (batch.Failed) {
@@ -466,20 +630,37 @@ export class ActivitySyncEngine {
             );
         }
 
-        const bound = await this.loadBoundSetIds(connectionID, contextUser);
+        const consentStore = new DatabaseConsentStore(provider, contextUser);
+        const gathered = tagged
+            ? await this.consentIntake.Gather(plugin, fetchQuery, batch.Items, tagged, connection.ID, consentStore)
+            : null;
+        if (tagged && !(await ensureLockHeld(true))) {
+            return this.failClosed(connection, options, result, since, provider, contextUser, lockLostIssue, false);
+        }
+        if (gathered) {
+            result.Issues.push(...gathered.Issues);
+            if (gathered.Failure) {
+                return this.failClosed(connection, options, result, since, provider, contextUser, gathered.Failure, stampHealth);
+            }
+            batch.Items = gathered.Items;
+            result.Fetched = batch.Items.length;
+        }
+        // CUT TO THE COLUMN in every mode. The Tagged intake has already keyed each ExternalID (it compares
+        // them with stored keys before this point), so this repeats it on purpose: a KnownContact connection
+        // skips the intake, and an id or thread id over 400 characters would otherwise be refused on every save.
+        batch.Items = batch.Items.map(KeyedItem);
+
+        const bound = await this.loadBoundSetIds(connectionID, contextUser, provider);
         if (bound.Failed) {
             return this.failClosed(connection, options, result, since, provider, contextUser, bound.Issue, stampHealth);
         }
-        const exclusions = await this.loadExclusions(bound.Rows, contextUser);
+        const { exclusions, rules, internalDomains } = await this.loadRuleContext(connectionID, bound.Rows, contextUser, provider);
         if (exclusions.Failed) {
             return this.failClosed(connection, options, result, since, provider, contextUser, exclusions.Issue, stampHealth);
         }
-        const rules = await this.loadRules(connectionID, bound.Rows, contextUser);
         if (rules.Failed) {
             return this.failClosed(connection, options, result, since, provider, contextUser, rules.Issue, stampHealth);
         }
-
-        const internalDomains = await this.loadInternalDomains(bound.Rows, contextUser);
         if (internalDomains.Failed) {
             return this.failClosed(
                 connection,
@@ -503,6 +684,13 @@ export class ActivitySyncEngine {
             result.Issues.push(scopeWarning);
         }
 
+        // The mailbox's own domain counts as ours even when no rule set lists it: a deployment that kept
+        // itself as an account and configured no InternalDomains must still not capture its internal mail.
+        const ownDomain = DomainOf(connection.Mailbox ?? '');
+        const standingClean = StandingGrantDomains(standingAsked.Domains, ownDomain ? [...internalDomains.Rows, ownDomain] : internalDomains.Rows);
+        result.Issues.push(...standingClean.Issues);
+        const standing: StandingDomains = standingClean.Granting;
+
         const allParticipants = batch.Items.flatMap((i) => i.Participants);
         const extensionStamps: ExtensionStamp[] = [];
         const identities = await this.resolver.Resolve(allParticipants, contextUser, provider);
@@ -522,29 +710,42 @@ export class ActivitySyncEngine {
             return result;
         }
 
-        const details: Array<{
-            Item: NormalizedItem;
-            Decision: SyncDecision;
-            Stage: string;
-            Reason: string;
-            RuleID?: string;
-            ExclusionID?: string;
-            ActivityID?: string | null;
-        }> = [];
+        const details: RunDetailDraft[] = [];
 
+        const base: EngineQualificationContext = {
+            ConnectionID: connection.ID,
+            ProviderTypeCode: sourceSystem,
+            Exclusions: exclusions.Rows,
+            Rules: rules.Rows,
+            InternalDomains: internalDomains.Rows,
+            KnownAddresses: identities.Known,
+        };
+        // Only items the cascade will not block or exclude may grant consent to others (see ConsentEligible).
+        const grants =
+            tagged && gathered
+                ? ResolveConsent(
+                      batch.Items,
+                      gathered.Prior,
+                      tagged.Tag,
+                      plugin.Kind,
+                      await ConsentEligible(batch.Items, { ...base, Consent: new Map(), Kind: plugin.Kind, Tag: tagged.Tag, SkipTag: tagged.SkipTag }),
+                      standing,
+                      tagged.StandingIgnoresSensitivity,
+                  )
+                : null;
+        const stages = tagged ? ConsentStages() : this.stages;
         for (const item of batch.Items) {
-            const ctx: EngineQualificationContext = {
-                ConnectionID: connection.ID,
-                ProviderTypeCode: sourceSystem,
-                Exclusions: exclusions.Rows,
-                Rules: rules.Rows,
-                InternalDomains: internalDomains.Rows,
-                KnownAddresses: identities.Known,
-            };
+            if (!(await ensureLockHeld(false))) {
+                return this.failClosed(connection, options, result, since, provider, contextUser, lockLostIssue, false);
+            }
+            const ctx: EngineQualificationContext | ConsentQualificationContext =
+                tagged && grants
+                    ? { ...base, Consent: grants, Kind: plugin.Kind, Tag: tagged.Tag, SkipTag: tagged.SkipTag, StandingIgnoresSensitivity: tagged.StandingIgnoresSensitivity }
+                    : base;
             let verdict;
             try {
                 verdict = await RunQualificationCascade(
-                    this.stages,
+                    stages,
                     item,
                     ctx,
                     defaultPolicy,
@@ -650,6 +851,7 @@ export class ActivitySyncEngine {
                     Resolved: itemIdentities.Resolved,
                     Unresolved: itemIdentities.Unresolved,
                     StoreBody: StoreBodyFromSettings(connection.Settings),
+                    Visibility: visibility,
                 },
                 provider,
                 contextUser,
@@ -671,22 +873,31 @@ export class ActivitySyncEngine {
                 },
             );
             if (!written.Success) {
+                const reason = written.Issues.join('; ') || 'write failed';
                 result.Failed++;
+                // Into the run's issues as well as its detail: the connection's LastError is made from the
+                // issues, and without this it said only "Activity sync run failed."
+                result.Issues.push(`Item ${item.ExternalID} was not written: ${reason}`);
                 details.push({
                     Item: item,
                     Decision: 'Failed',
                     Stage: 'Write',
-                    Reason: written.Issues.join('; ') || 'write failed',
+                    Reason: reason,
                 });
                 continue;
             }
+            // A write that succeeded can still have left something out (a party with no link); say so.
+            result.Issues.push(...written.Issues.map((issue) => `Item ${item.ExternalID}: ${issue}`));
             if (written.AlreadyPresent) {
                 result.Duplicates++;
                 details.push({
                     Item: item,
                     Decision: 'Duplicate',
-                    Stage: 'Write',
-                    Reason: 'SourceSystem+ExternalID already present',
+                    // ON A TAGGED CONNECTION THE DUPLICATE IS STILL THIS MAILBOX'S CONSENT. One email in two
+                    // ADs' mailboxes is one Activity; the second owner's tag is recorded here, on their own
+                    // connection's run, or their consent would be invisible to proof and to withdrawal.
+                    Stage: tagged ? verdict.StageName : 'Write',
+                    Reason: tagged ? verdict.Reason : 'SourceSystem+ExternalID already present',
                     ActivityID: written.ActivityID,
                 });
                 continue;
@@ -702,14 +913,55 @@ export class ActivitySyncEngine {
             });
         }
 
+        if (!(await ensureLockHeld(true))) {
+            return this.failClosed(connection, options, result, since, provider, contextUser, lockLostIssue, false);
+        }
+
+        // Failures that hold the sync position. An item set aside is still counted in `Failed` (the run
+        // and the connection show it), but it no longer stops the backfill, the sweep or the watermark.
+        const holding = result.Failed - (options.DryRun ? 0 : await this.setAsideStuckItems(connectionID, details, result, contextUser, provider));
+
         if (!options.DryRun) {
             await this.stampExtensions(collapseExtensionStamps(extensionStamps), provider, contextUser);
+        }
+
+        if (tagged) {
+            const withdrawn = await this.consentIntake.Withdraw(
+                plugin, fetchQuery, batch.Items, tagged, connection.ID, options.DryRun, consentStore, standing,
+            );
+            result.Issues.push(...withdrawn.Issues);
+            // Record that THIS mailbox's consent ended, so it stops counting as consenting (see ConsentStore).
+            for (const item of withdrawn.Revoked) {
+                details.push({
+                    Item: item,
+                    Decision: options.DryRun ? 'WouldExclude' : 'Excluded',
+                    Stage: 'Consent',
+                    Reason:
+                        tagged.SkipTag && HasTag(item.Raw, tagged.SkipTag)
+                            ? `Consent withdrawn: the owner tagged it "${tagged.SkipTag}"`
+                            : 'Consent withdrawn: the tag was removed',
+                });
+            }
+            const sweptThrough = gathered?.SweptThrough ?? null;
+            if (!options.DryRun && sweptThrough && holding === 0) {
+                if (!(await this.stampConsentSweep(connectionID, sweptThrough, contextUser, provider))) {
+                    result.Issues.push('Failed to persist the late-tag sweep position; the next run re-reads it.');
+                }
+            }
+        }
+
+        // AFTER THE SLICE WAS WRITTEN, and only when all of it was: a failed item means the next run must
+        // read that slice again, so the mark stays where it was. Same rule as the late-tag sweep above.
+        if (!options.DryRun && backfill && batch.BackfillThrough && holding === 0) {
+            if (!(await this.stampCalendarBackfill(connectionID, backfill.From, batch.BackfillThrough, contextUser, provider))) {
+                result.Issues.push('Failed to persist the calendar backfill position; the next run re-reads that slice.');
+            }
         }
 
         const outcome: RunOutcome = {
             Settled: result.Included + result.Duplicates,
             Discarded: result.Excluded,
-            Failed: result.Failed,
+            Failed: holding,
         };
         const candidate = batch.HighWatermark;
         const next = options.DryRun ? since : NextWatermark(since, candidate, outcome);
@@ -750,6 +1002,11 @@ export class ActivitySyncEngine {
             );
         }
         return result;
+        } finally {
+            if (ownsLock && lockHandle) {
+                await ReleaseConnectionLock(lockHandle, provider, contextUser);
+            }
+        }
     }
 
     /**
@@ -766,8 +1023,9 @@ export class ActivitySyncEngine {
         provider: IMetadataProvider,
         contextUser: UserInfo,
     ): Promise<FleetRunResult> {
-        const fleet: FleetRunResult = { Success: true, ConnectionsAttempted: 0, Results: [], Issues: [] };
-        const loaded = await this.loadRunnableConnections(options, contextUser);
+        const MAX_RUNNABLE_CONNECTIONS = ResolveActivitySyncLimits().ResourceGuards.MaxRunnableConnections;
+        const fleet: FleetRunResult = { Success: true, ConnectionsAttempted: 0, Locked: 0, Results: [], Issues: [] };
+        const loaded = await this.loadRunnableConnections(options, contextUser, MAX_RUNNABLE_CONNECTIONS, provider);
         if (loaded.Failed) {
             fleet.Success = false;
             fleet.Issues.push(loaded.Issue);
@@ -785,11 +1043,45 @@ export class ActivitySyncEngine {
             );
             rows = rows.slice(0, MAX_RUNNABLE_CONNECTIONS);
         }
+        const providerTypeCache = new Map<string, ViewLoad<ProviderTypeRow>>();
         for (const connection of rows) {
             fleet.ConnectionsAttempted++;
+            let connLock: ConnectionLockHandle | null = null;
+            if (!options.DryRun) {
+                const acquired = await AcquireConnectionLock(connection.ID, provider, contextUser);
+                if (acquired.Status === 'locked') {
+                    const locked = lockedSurfaceResult();
+                    fleet.Locked++;
+                    fleet.Results.push({ ConnectionID: connection.ID, Surface: 'primary', Result: locked });
+                    fleet.Issues.push(...locked.Issues);
+                    continue;
+                }
+                if (acquired.Status === 'error') {
+                    const failed = failedSurfaceResult([acquired.Issue]);
+                    fleet.Results.push({ ConnectionID: connection.ID, Surface: 'primary', Result: failed });
+                    fleet.Success = false;
+                    fleet.Issues.push(...failed.Issues);
+                    await this.stampConnectionHealth(
+                        connection.ID,
+                        false,
+                        healthErrorFromResults([failed]),
+                        contextUser,
+                        provider,
+                    );
+                    continue;
+                }
+                connLock = acquired.Handle;
+            }
+            let anyLockLost = false;
+            try {
             let typeRow: ProviderTypeRow | null = null;
             if (connection.ActivitySyncProviderTypeID) {
-                const loadedType = await this.loadProviderType(connection.ActivitySyncProviderTypeID, contextUser);
+                const typeKey = NormalizeUUID(connection.ActivitySyncProviderTypeID);
+                let loadedType = providerTypeCache.get(typeKey);
+                if (!loadedType) {
+                    loadedType = await this.loadProviderType(connection.ActivitySyncProviderTypeID, contextUser, provider);
+                    providerTypeCache.set(typeKey, loadedType);
+                }
                 if (loadedType.Failed) {
                     const failed = failedSurfaceResult([loadedType.Issue]);
                     fleet.Results.push({ ConnectionID: connection.ID, Surface: 'primary', Result: failed });
@@ -812,6 +1104,7 @@ export class ActivitySyncEngine {
                 stampHealth: false,
                 connection,
                 typeRow,
+                lockHandle: connLock,
             });
             fleet.Results.push({ ConnectionID: connection.ID, Surface: 'primary', Result: primary });
             // Issues travel whether or not the surface succeeded; only `Success` keys on failure. The
@@ -823,7 +1116,7 @@ export class ActivitySyncEngine {
             }
             const surfaces: SyncEngineResult[] = [primary];
             const calendarDriver = typeRow?.CalendarDriverClass?.trim();
-            if (calendarDriver) {
+            if (calendarDriver && !primary.LockLost) {
                 const calendarPlugin = this.resolvePlugin(calendarDriver);
                 if (!calendarPlugin) {
                     const missing = failedSurfaceResult([
@@ -839,6 +1132,7 @@ export class ActivitySyncEngine {
                         connection,
                         typeRow,
                         source: calendarPlugin,
+                        lockHandle: connLock,
                     });
                     fleet.Results.push({ ConnectionID: connection.ID, Surface: 'Calendar', Result: calendar });
                     // Same as the primary surface above: issues travel regardless of success.
@@ -849,7 +1143,8 @@ export class ActivitySyncEngine {
                     surfaces.push(calendar);
                 }
             }
-            if (!options.DryRun) {
+            anyLockLost = surfaces.some((s) => s.LockLost === true);
+            if (!options.DryRun && !anyLockLost) {
                 const combinedSuccess = surfaces.every((s) => s.Success);
                 await this.stampConnectionHealth(
                     connection.ID,
@@ -858,6 +1153,11 @@ export class ActivitySyncEngine {
                     contextUser,
                     provider,
                 );
+            }
+            } finally {
+                if (connLock && !anyLockLost) {
+                    await ReleaseConnectionLock(connLock, provider, contextUser);
+                }
             }
         }
         return fleet;
@@ -904,6 +1204,51 @@ export class ActivitySyncEngine {
         return result;
     }
 
+    /** Every `Settings.Consent.Sources` key as a registered source, or the first key that is not one. */
+    private resolveConsentSources(keys: readonly string[]): { Sources: KeyedConsentSource[] } | { Issue: string } {
+        const sources: KeyedConsentSource[] = [];
+        for (const key of keys) {
+            const created = MJGlobal.Instance.ClassFactory.TryCreateInstance<BaseActivityConsentSource>(BaseActivityConsentSource, key);
+            if (!created.Resolved || !created.Instance) {
+                return {
+                    Issue:
+                        `Settings.Consent.Sources names "${key}", but no BaseActivityConsentSource is registered under that key ` +
+                        'in this host. Fix the key or install the app that provides it; the mailbox was not read.',
+                };
+            }
+            sources.push({ Key: key, Source: created.Instance });
+        }
+        return { Sources: sources };
+    }
+
+    /**
+     * What the connection's sources grant its owner. Throws when a source does (see `AskConsentSources`).
+     *
+     * A connection with no owner is not an error: there is nobody to ask about, so nothing is granted,
+     * the run says so, and the tag goes on working.
+     */
+    private async askStandingConsent(
+        sources: readonly KeyedConsentSource[],
+        connection: ConnectionRow,
+        provider: IMetadataProvider,
+        contextUser: UserInfo,
+    ): Promise<StandingConsent> {
+        if (sources.length === 0) return { Domains: [], Issues: [] };
+        if (!connection.OwnerUserID) {
+            return {
+                Domains: [],
+                Issues: [`Connection ${connection.ID} has no OwnerUserID, so its consent sources were not asked; only tagged items are captured.`],
+            };
+        }
+        return AskConsentSources(sources, {
+            ConnectionID: connection.ID,
+            OwnerUserID: connection.OwnerUserID,
+            Mailbox: connection.Mailbox ?? '',
+            ContextUser: contextUser,
+            Provider: provider,
+        });
+    }
+
     private resolveExtension(driverClass: string): BaseActivitySyncExtension | null {
         try {
             const created = MJGlobal.Instance.ClassFactory.TryCreateInstance<BaseActivitySyncExtension>(
@@ -917,12 +1262,20 @@ export class ActivitySyncEngine {
         }
     }
 
+    private createRunView(provider?: IMetadataProvider): RunView {
+        if (provider && typeof RunView.FromMetadataProvider === 'function') {
+            return RunView.FromMetadataProvider(provider);
+        }
+        return new RunView();
+    }
+
     private async loadExtensions(
         connectionID: string,
         providerTypeID: string | null,
         user: UserInfo,
+        provider?: IMetadataProvider,
     ): Promise<ViewLoad<ExtensionRegistration>> {
-        const rv = new RunView();
+        const rv = this.createRunView(provider);
         const res = await rv.RunView<ExtensionRegistration>(
             {
                 EntityName: ACTIVITY_SYNC_ENTITIES.Extensions,
@@ -950,11 +1303,113 @@ export class ActivitySyncEngine {
                 if (!(await row.Load(stamp.ID))) continue;
                 row.LastRunAt = now;
                 row.LastError = stamp.LastError;
-                await row.Save();
+                if (!(await row.Save())) {
+                    LogError(
+                        `ActivitySyncEngine: the run stamp of extension ${stamp.ID} was not saved: ` +
+                            `${row.LatestResult?.CompleteMessage ?? 'no message'}`,
+                    );
+                }
             } catch (err) {
                 LogError(`ActivitySyncEngine.stampExtensions failed for ${stamp.ID}: ${err}`);
             }
         }
+    }
+
+    /**
+     * SET ASIDE AN ITEM THAT FAILS ON EVERY RUN, so one item cannot stop a mailbox for good.
+     *
+     * Any failed item holds the backfill position, the sweep and the watermark where they are, and that is
+     * right for a failure that will pass: the next run reads the item again. An item that fails the same
+     * way every time (in production, a meeting whose id did not fit its column) held a calendar for weeks.
+     * So an item that has failed in `MaxItemFailedRuns` runs on this connection, this one included, is set
+     * aside: it stays `Failed`, its reason says it was set aside, and it no longer holds the position.
+     *
+     * Only when this run also WROTE another item. A database that refuses writes fails every new item in
+     * every run, and setting those aside would move the position past all of them. A duplicate is no
+     * proof: it needs only a read, and mail and the calendar window re-read an item they already hold on
+     * almost every run (rkihm-BC, #554). One item written is the proof that the failure belongs to the
+     * item. If the earlier failures cannot be read, nothing is set aside. Returns how many items were set
+     * aside; their reasons are rewritten in `details`.
+     */
+    private async setAsideStuckItems(
+        connectionID: string,
+        details: RunDetailDraft[],
+        result: SyncEngineResult,
+        user: UserInfo,
+        provider: IMetadataProvider,
+    ): Promise<number> {
+        const failed = details.filter((d) => d.Decision === 'Failed' && (ITEM_FAILURE_STAGES as readonly string[]).includes(d.Stage));
+        if (failed.length === 0 || result.Included === 0) return 0;
+
+        const prior = await this.countPriorFailedRuns(connectionID, failed.map((d) => d.Item.ExternalID), user, provider);
+        if (prior.Failed) {
+            result.Issues.push(`Earlier failures could not be read for ${failed.length} failed item(s) (${prior.Issue}); none was set aside.`);
+            return 0;
+        }
+        const maxRuns = ResolveActivitySyncLimits().ResourceGuards.MaxItemFailedRuns;
+        let setAside = 0;
+        for (const detail of failed) {
+            const runs = (prior.Value.get(detail.Item.ExternalID) ?? 0) + 1; // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+            if (runs < maxRuns) continue;
+            detail.Reason = `Set aside after ${runs} failed runs; the sync moved past it. ${detail.Reason}`;
+            result.Issues.push(`Item ${detail.Item.ExternalID} failed in ${runs} runs and was set aside; its run detail keeps the reason.`);
+            setAside++;
+        }
+        return setAside;
+    }
+
+    /**
+     * For each external id, the number of earlier runs of this connection in which it failed at an item
+     * stage. Two reads, as the consent store does (no raw view subquery): the failed details, then which
+     * of their runs belong to this connection. A run is counted once however many rows it left.
+     */
+    private async countPriorFailedRuns(
+        connectionID: string,
+        externalIDs: readonly string[],
+        user: UserInfo,
+        provider: IMetadataProvider,
+    ): Promise<{ Failed: true; Issue: string } | { Failed: false; Value: Map<string, number> }> {
+        const rv = this.createRunView(provider);
+        const rows = await rv.RunView<{ ExternalID: string; ActivitySyncRunID: string }>(
+            {
+                EntityName: ACTIVITY_SYNC_ENTITIES.RunDetails,
+                ExtraFilter:
+                    `Decision = 'Failed' AND DecidedByStage IN (${InList(ITEM_FAILURE_STAGES)}) ` +
+                    `AND ExternalID IN (${InList([...new Set(externalIDs)])})`,
+                Fields: ['ExternalID', 'ActivitySyncRunID'],
+                ResultType: 'simple',
+                CacheLocal: false,
+            },
+            user,
+        );
+        if (!rows.Success) return { Failed: true, Issue: `run detail lookup failed: ${rows.ErrorMessage}` };
+        const found = rows.Results ?? [];
+        if (found.length === 0) return { Failed: false, Value: new Map() };
+
+        const runs = await rv.RunView<{ ID: string }>(
+            {
+                EntityName: ACTIVITY_SYNC_ENTITIES.Runs,
+                ExtraFilter:
+                    `ID IN (${UuidInList([...new Set(found.map((r) => r.ActivitySyncRunID))], 'ActivitySyncRunID')}) ` +
+                    `AND ActivitySyncConnectionID = '${RequireUUID(connectionID, 'ActivitySyncConnectionID')}'`,
+                Fields: ['ID'],
+                ResultType: 'simple',
+                CacheLocal: false,
+            },
+            user,
+        );
+        if (!runs.Success) return { Failed: true, Issue: `run lookup failed: ${runs.ErrorMessage}` };
+        const mine = new Set((runs.Results ?? []).map((r) => NormalizeUUID(r.ID)));
+
+        const runsPerItem = new Map<string, Set<string>>();
+        for (const row of found) {
+            const run = NormalizeUUID(row.ActivitySyncRunID);
+            if (!mine.has(run)) continue;
+            const seen = runsPerItem.get(row.ExternalID) ?? new Set<string>(); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+            seen.add(run);
+            runsPerItem.set(row.ExternalID, seen); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+        }
+        return { Failed: false, Value: new Map([...runsPerItem].map(([id, seen]) => [id, seen.size])) };
     }
 
     private async stampConnectionHealth(
@@ -969,25 +1424,40 @@ export class ActivitySyncEngine {
                 ACTIVITY_SYNC_ENTITIES.Connections,
                 user,
             );
-            if (!(await row.Load(connectionID))) return;
+            if (!(await row.Load(connectionID))) {
+                LogError(`ActivitySyncEngine: connection ${connectionID} could not be loaded to record its health.`);
+                return;
+            }
             if (success) {
                 row.LastError = null;
                 if (row.Status === 'Error') row.Status = 'Active';
             } else {
-                row.Status = 'Error';
+                // Only a run's own verdict moves Active to Error. Paused and Disabled are a person's
+                // decision, read fresh here because they can change while the run is going; a failed run
+                // that overwrote them would undo the pause, and the next hourly run would sync the mailbox.
+                if (row.Status === 'Active') row.Status = 'Error';
                 // Not truncated here either. Removing the cap from `healthErrorFromResults` and
                 // leaving it on the only write site would have changed nothing an operator can
                 // see — the column is NVARCHAR(MAX), and this is where the text lands.
                 row.LastError = error ?? 'Activity sync run failed.';
             }
-            await row.Save();
+            if (!(await row.Save())) {
+                LogError(
+                    `ActivitySyncEngine: the health of connection ${connectionID} was not saved: ` +
+                        `${row.LatestResult?.CompleteMessage ?? 'no message'}`,
+                );
+            }
         } catch (err) {
             LogError(`ActivitySyncEngine.stampConnectionHealth failed: ${err}`);
         }
     }
 
-    private async loadConnection(id: string, user: UserInfo): Promise<ViewLoad<ConnectionRow>> {
-        const rv = new RunView();
+    private async loadConnection(
+        id: string,
+        user: UserInfo,
+        provider?: IMetadataProvider,
+    ): Promise<ViewLoad<ConnectionRow>> {
+        const rv = this.createRunView(provider);
         const res = await rv.RunView<ConnectionRow>(
             {
                 EntityName: ACTIVITY_SYNC_ENTITIES.Connections,
@@ -1000,8 +1470,13 @@ export class ActivitySyncEngine {
         return FromRunView(res.Success, res.Results, 'ActivitySyncConnection');
     }
 
-    private async loadRunnableConnections(options: SyncRunOptions, user: UserInfo): Promise<ViewLoad<ConnectionRow>> {
-        const rv = new RunView();
+    private async loadRunnableConnections(
+        options: SyncRunOptions,
+        user: UserInfo,
+        MAX_RUNNABLE_CONNECTIONS: number = ResolveActivitySyncLimits().ResourceGuards.MaxRunnableConnections,
+        provider?: IMetadataProvider,
+    ): Promise<ViewLoad<ConnectionRow>> {
+        const rv = this.createRunView(provider);
         const res = await rv.RunView<ConnectionRow>(
             {
                 EntityName: ACTIVITY_SYNC_ENTITIES.Connections,
@@ -1014,8 +1489,12 @@ export class ActivitySyncEngine {
         return FromRunView(res.Success, res.Results, 'ActivitySyncConnection');
     }
 
-    private async loadProviderType(id: string, user: UserInfo): Promise<ViewLoad<ProviderTypeRow>> {
-        const rv = new RunView();
+    private async loadProviderType(
+        id: string,
+        user: UserInfo,
+        provider?: IMetadataProvider,
+    ): Promise<ViewLoad<ProviderTypeRow>> {
+        const rv = this.createRunView(provider);
         const res = await rv.RunView<ProviderTypeRow>(
             {
                 EntityName: ACTIVITY_SYNC_ENTITIES.ProviderTypes,
@@ -1043,12 +1522,17 @@ export class ActivitySyncEngine {
         return FromRunView(res.Success, res.Results, 'ActivitySyncProviderType');
     }
 
-    private async loadBoundSetIds(connectionID: string, user: UserInfo): Promise<ViewLoad<string>> {
-        const rv = new RunView();
+    private async loadBoundSetIds(
+        connectionID: string,
+        user: UserInfo,
+        provider?: IMetadataProvider,
+    ): Promise<ViewLoad<string>> {
+        const rv = this.createRunView(provider);
         const bound = await rv.RunView<{ ActivitySyncRuleSetID: string }>(
             {
                 EntityName: ACTIVITY_SYNC_ENTITIES.ConnectionRuleSets,
                 ExtraFilter: `ActivitySyncConnectionID = '${RequireUUID(connectionID, 'ActivitySyncConnectionID')}'`,
+                Fields: ['ActivitySyncRuleSetID'],
                 ResultType: 'simple',
             },
             user,
@@ -1063,75 +1547,135 @@ export class ActivitySyncEngine {
     }
 
     /**
-     * The domains this deployment calls INTERNAL, merged across every rule set bound to the
-     * connection.
-     *
-     * WHY THIS EXISTS. `ActivitySyncRuleSet.InternalDomains` describes itself as "Required for any
-     * rule using ParticipantScope", `participants.ts` names it as where the list lives, and the
-     * engine passed a hard-coded `[]` — so nothing ever read the column. Same shape as the
-     * `CredentialsRef` gap: a column that documents its own purpose, with no reader.
+     * Loads exclusions, rules, and bound rule sets' internal domains in a single batched `RunViews`
+     * round trip once the connection's bound rule set IDs are known.
      *
      * MALFORMED IS NOT EMPTY. A list that fails to parse fails the run rather than degrading to
-     * `[]`, because `[]` silently inverts every participant rule (see the caller). Parsing itself
-     * lives in {@link ParseInternalDomains} so it is testable without standing up a RunView.
+     * `[]`, because `[]` silently inverts every participant rule. Parsing itself lives in
+     * {@link ParseInternalDomains} so it is testable without standing up a RunView.
      */
-    private async loadInternalDomains(setIds: readonly string[], user: UserInfo): Promise<ViewLoad<string>> {
-        if (setIds.length === 0) {
-            return { Failed: false, Rows: [] };
-        }
-        const rv = new RunView();
-        const res = await rv.RunView<{ ID: string; Name: string; InternalDomains: string | null }>(
-            {
-                EntityName: ACTIVITY_SYNC_ENTITIES.RuleSets,
-                ExtraFilter: `ID IN (${UuidInList(setIds, 'ActivitySyncRuleSetID')})`,
-                Fields: ['ID', 'Name', 'InternalDomains'],
-                ResultType: 'simple',
-            },
-            user,
-        );
-        if (!res.Success) {
-            return { Failed: true, Issue: 'ActivitySyncRuleSet lookup failed.' };
-        }
-
-        const domains = new Set<string>();
-        for (const row of res.Results ?? []) {
-            const parsed = ParseInternalDomains(row.InternalDomains, row.Name);
-            if (!parsed.Ok) {
-                return { Failed: true, Issue: parsed.Issue };
-            }
-            for (const d of parsed.Domains) domains.add(d);
-        }
-        return { Failed: false, Rows: [...domains] };
-    }
-
-    private async loadExclusions(setIds: readonly string[], user: UserInfo): Promise<ViewLoad<ExclusionRow>> {
-        const rv = new RunView();
-        const res = await rv.RunView<ExclusionRow>(
-            {
-                EntityName: ACTIVITY_SYNC_ENTITIES.Exclusions,
-                ExtraFilter: ExclusionsExtraFilter(setIds),
-                ResultType: 'simple',
-            },
-            user,
-        );
-        return FromRunView(res.Success, res.Results, 'ActivitySyncExclusion');
-    }
-
-    private async loadRules(
+    private async loadRuleContext(
         connectionID: string,
         setIds: readonly string[],
         user: UserInfo,
-    ): Promise<ViewLoad<RuleRow>> {
-        const rv = new RunView();
-        const res = await rv.RunView<RuleRow>(
+        provider?: IMetadataProvider,
+    ): Promise<{
+        exclusions: ViewLoad<ExclusionRow>;
+        rules: ViewLoad<RuleRow>;
+        internalDomains: ViewLoad<string>;
+    }> {
+        const rv = this.createRunView(provider);
+        const requests: RunViewParams[] = [
+            {
+                EntityName: ACTIVITY_SYNC_ENTITIES.Exclusions,
+                ExtraFilter: ExclusionsExtraFilter(setIds),
+                ResultType: 'simple' as const,
+            },
             {
                 EntityName: ACTIVITY_SYNC_ENTITIES.Rules,
                 ExtraFilter: RulesExtraFilter(setIds, connectionID),
-                ResultType: 'simple',
+                ResultType: 'simple' as const,
             },
+            ...(setIds.length > 0
+                ? [
+                      {
+                          EntityName: ACTIVITY_SYNC_ENTITIES.RuleSets,
+                          ExtraFilter: `ID IN (${UuidInList(setIds, 'ActivitySyncRuleSetID')})`,
+                          Fields: ['ID', 'Name', 'InternalDomains'],
+                          ResultType: 'simple' as const,
+                      },
+                  ]
+                : []),
+        ];
+
+        const results = typeof rv.RunViews === 'function'
+            ? await rv.RunViews(requests, user)
+            : await Promise.all(requests.map((req) => rv.RunView(req, user)));
+
+        const exclusionsRes = results[0];
+        const rulesRes = results[1];
+        const exclusions = FromRunView<ExclusionRow>(
+            Boolean(exclusionsRes?.Success),
+            exclusionsRes?.Results as ExclusionRow[] | undefined,
+            'ActivitySyncExclusion',
+        );
+        const rules = FromRunView<RuleRow>(
+            Boolean(rulesRes?.Success),
+            rulesRes?.Results as RuleRow[] | undefined,
+            'ActivitySyncRule',
+        );
+
+        let internalDomains: ViewLoad<string>;
+        if (setIds.length === 0) {
+            internalDomains = { Failed: false, Rows: [] };
+        } else {
+            const domainsRes = results[2];
+            if (!domainsRes?.Success) {
+                internalDomains = { Failed: true, Issue: 'ActivitySyncRuleSet lookup failed.' };
+            } else {
+                const domains = new Set<string>();
+                let parseFailure: string | null = null;
+                for (const row of (domainsRes.Results ?? []) as Array<{ ID: string; Name: string; InternalDomains: string | null }>) {
+                    const parsed = ParseInternalDomains(row.InternalDomains, row.Name);
+                    if (!parsed.Ok) {
+                        parseFailure = parsed.Issue;
+                        break;
+                    }
+                    for (const d of parsed.Domains) domains.add(d);
+                }
+                internalDomains = parseFailure
+                    ? { Failed: true, Issue: parseFailure }
+                    : { Failed: false, Rows: [...domains] };
+            }
+        }
+
+        return { exclusions, rules, internalDomains };
+    }
+
+    /** Record how far the late-tag sweep read, so the next sweep starts there. */
+    private async stampConsentSweep(
+        connectionID: string,
+        at: Date,
+        user: UserInfo,
+        provider: IMetadataProvider,
+    ): Promise<boolean> {
+        const row = await provider.GetEntityObject<mjBizAppsCommonActivitySyncConnectionEntity>(
+            ACTIVITY_SYNC_ENTITIES.Connections,
             user,
         );
-        return FromRunView(res.Success, res.Results, 'ActivitySyncRule');
+        if (!(await row.Load(connectionID))) return false;
+        return this.saveMergedSettings(row, MergeConsentSweptThrough(row.Settings, at), 'the late-tag sweep position');
+    }
+
+    /** Record how far the calendar backfill for `from` has read, so the next run resumes there. */
+    private async stampCalendarBackfill(
+        connectionID: string,
+        from: Date,
+        through: Date,
+        user: UserInfo,
+        provider: IMetadataProvider,
+    ): Promise<boolean> {
+        const row = await provider.GetEntityObject<mjBizAppsCommonActivitySyncConnectionEntity>(
+            ACTIVITY_SYNC_ENTITIES.Connections,
+            user,
+        );
+        if (!(await row.Load(connectionID))) return false;
+        return this.saveMergedSettings(row, MergeCalendarBackfillProgress(row.Settings, from, through), 'the calendar backfill position');
+    }
+
+    /**
+     * Save a position merged into Settings, or nothing at all. A merge returns null when the stored
+     * Settings are not a JSON object (an operator saved a typo while the run read): writing then would
+     * replace the whole column, consent block included, so the row is left as it is and the position
+     * is recorded by a later run.
+     */
+    private async saveMergedSettings(row: mjBizAppsCommonActivitySyncConnectionEntity, merged: string | null, what: string): Promise<boolean> {
+        if (merged === null) {
+            LogError(`ActivitySync: connection ${row.ID} Settings are not a JSON object, so ${what} was not saved; the Settings were left as they are.`);
+            return false;
+        }
+        row.Settings = merged;
+        return row.Save();
     }
 
     private async stampSurfaceWatermark(
@@ -1146,11 +1690,8 @@ export class ActivitySyncEngine {
             user,
         );
         if (!(await row.Load(connectionID))) return false;
-        if (kind === 'Calendar') {
-            row.Settings = MergeCalendarWatermark(row.Settings, at);
-        } else {
-            row.LastSyncAt = at;
-        }
+        if (kind === 'Calendar') return this.saveMergedSettings(row, MergeCalendarWatermark(row.Settings, at), 'the calendar watermark');
+        row.LastSyncAt = at;
         return row.Save();
     }
 
@@ -1163,15 +1704,7 @@ export class ActivitySyncEngine {
         provider: IMetadataProvider,
         user: UserInfo,
         capture: { Capture: 'None' | 'Subject' | 'Full'; EncryptionKeyID: string | null },
-        details: Array<{
-            Item: NormalizedItem;
-            Decision: SyncDecision;
-            Stage: string;
-            Reason: string;
-            RuleID?: string;
-            ExclusionID?: string;
-            ActivityID?: string | null;
-        }>,
+        details: RunDetailDraft[],
     ): Promise<void> {
         try {
             const run = await provider.GetEntityObject<mjBizAppsCommonActivitySyncRunEntity>(
@@ -1219,7 +1752,10 @@ export class ActivitySyncEngine {
              */
             run.ErrorMessage = result.Issues.length > 0 ? result.Issues.join(' | ') : null;
             if (!(await run.Save())) {
-                result.Issues.push(run.LatestResult?.CompleteMessage ?? 'ActivitySyncRun.Save failed.');
+                // Nothing else will hold this run's issues: they were going onto this row.
+                const why = run.LatestResult?.CompleteMessage ?? 'ActivitySyncRun.Save failed.';
+                LogError(`ActivitySyncEngine: the run of connection ${connection.ID} was not saved (${why}); its issues: ${result.Issues.join(' | ')}`);
+                result.Issues.push(why);
                 return;
             }
             result.RunID = run.ID;
@@ -1302,10 +1838,12 @@ export class ActivitySyncEngine {
                     }
                 }
                 if (!(await row.Save())) {
-                    result.Issues.push(
-                        row.LatestResult?.CompleteMessage ??
-                            `ActivitySyncRunDetail.Save failed for ${detail.Item.ExternalID}.`,
+                    const why = row.LatestResult?.CompleteMessage ?? 'ActivitySyncRunDetail.Save failed.';
+                    LogError(
+                        `ActivitySyncEngine: the ${detail.Decision} run detail of item ${detail.Item.ExternalID} ` +
+                            `(run ${run.ID}) was not saved (${why}); its reason: ${detail.Reason}`,
                     );
+                    result.Issues.push(`Run detail for ${detail.Item.ExternalID} was not saved: ${why}`);
                 }
             }
         } catch (err) {
@@ -1318,6 +1856,7 @@ export class ActivitySyncEngine {
 export function LoadActivitySyncEngine(): void {
     void ActivitySyncEngine;
     void BaseActivitySyncExtension;
+    void BaseActivityConsentSource;
     void FixtureActivitySyncProvider;
     void MSGraphActivitySyncProvider;
     void MSGraphCalendarSyncProvider;

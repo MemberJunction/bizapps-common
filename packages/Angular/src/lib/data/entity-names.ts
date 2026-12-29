@@ -17,4 +17,6 @@ export const COMMON_ENTITIES = {
     ActivityType: 'MJ_BizApps_Common: Activity Types',
     ActivityLink: 'MJ_BizApps_Common: Activity Links',
     ActivityFile: 'MJ_BizApps_Common: Activity Files',
+    ActivitySyncConnection: 'MJ_BizApps_Common: Activity Sync Connections',
+    ActivitySyncRun: 'MJ_BizApps_Common: Activity Sync Runs',
 } as const;

@@ -118,11 +118,16 @@ import {
                 flex-wrap: wrap;
                 align-items: center;
                 gap: var(--mj-space-2);
+                max-width: 100%;
+                min-width: 0;
             }
             .bizapps-filterbar__period {
                 display: inline-flex;
                 align-items: center;
+                flex-wrap: wrap;
                 gap: var(--mj-space-2);
+                max-width: 100%;
+                min-width: 0;
             }
             .bizapps-filterbar__label {
                 font-size: var(--mj-text-sm);
@@ -137,6 +142,8 @@ import {
                 color: var(--mj-text-primary);
                 font: inherit;
                 font-size: var(--mj-text-sm);
+                min-width: 0;
+                max-width: 100%;
             }
             .bizapps-filterbar__window,
             .bizapps-filterbar__muted {
@@ -146,14 +153,17 @@ import {
             .bizapps-filterbar__range {
                 display: inline-flex;
                 align-items: center;
+                flex-wrap: wrap;
                 gap: var(--mj-space-1);
+                max-width: 100%;
+                min-width: 0;
             }
             .bizapps-filterlist {
                 display: flex;
                 flex-direction: column;
                 gap: var(--mj-space-1);
                 max-height: 18rem;
-                min-width: 14rem;
+                min-width: min(14rem, 100%);
                 overflow-y: auto;
             }
             .bizapps-filterlist__item {

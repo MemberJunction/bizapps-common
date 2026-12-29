@@ -126,6 +126,7 @@
     font-size: 14px;
     color: var(--mj-text-primary);
     cursor: pointer;
+    overflow-wrap: anywhere;
 }
 
 .cm-flat-value:hover {
@@ -530,4 +531,84 @@
     margin-top: 8px;
     padding-top: 8px;
     border-top: 1px solid var(--mj-border-subtle);
+}
+
+@media (max-width: 640px) {
+    .section-header {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .cm-flat-row {
+        flex-wrap: wrap;
+        align-items: flex-start;
+        padding: 10px 12px;
+        gap: 8px 10px;
+    }
+
+    .cm-flat-content {
+        flex: 1 1 calc(100% - 46px);
+    }
+
+    .cm-flat-badges {
+        flex-wrap: wrap;
+        flex-shrink: 1;
+        max-width: 100%;
+    }
+
+    .consent-badges {
+        justify-content: flex-start;
+    }
+
+    .cm-flat-actions {
+        opacity: 1;
+        margin-left: auto;
+    }
+
+    .consent-history {
+        min-width: 0;
+        width: min(320px, calc(100vw - 32px));
+        max-width: calc(100vw - 32px);
+        left: 0;
+        right: auto;
+    }
+
+    .consent-history-row {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .cm-flat-add-form,
+    .cm-flat-edit-row {
+        padding: 12px;
+    }
+
+    .cm-flat-add-form,
+    .cm-flat-edit-row .form-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+    }
+
+    .form-field,
+    .form-field.flex-1,
+    .form-field.type-field,
+    .form-field.label-field,
+    .form-field.consent-field {
+        min-width: 0;
+        max-width: none;
+        width: 100%;
+    }
+
+    .form-field.consent-field select {
+        min-width: 0;
+    }
+
+    .checkbox-field,
+    .form-actions {
+        padding-top: 4px;
+    }
+
+    .form-actions {
+        flex-wrap: wrap;
+    }
 }

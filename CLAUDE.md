@@ -31,12 +31,10 @@ bizapps-common/
 
 ## CRITICAL RULES - VIOLATIONS ARE UNACCEPTABLE
 
-### 1. NO COMMITS WITHOUT EXPLICIT APPROVAL
-- **NEVER run `git commit` without the user explicitly asking you to**
-- **Each commit requires ONE-TIME explicit approval** - don't assume ongoing permission
-- **NEVER ask to commit** - wait for the user to request it
-- **ONLY commit what is staged** - never modify or add to staged changes
-- **NEVER commit work-in-progress** that isn't staged by the user
+### 1. COMMIT YOUR OWN WORK ONLY
+- Commits need no approval: commit your work on a feature branch as it reaches a sound state.
+- **Commit only the files you changed.** Stage them by path, never `git add -A` or `git add .` in a shared checkout: the user may have other sessions with uncommitted work in it.
+- **Never modify, unstage or add to what someone else staged.**
 
 ### 2. NO DESTRUCTIVE GIT OPERATIONS WITHOUT EXPLICIT APPROVAL
 - **NEVER run `git checkout -- <file>`, `git restore <file>` or `git reset --hard`** without the user approving it, even in auto-approve mode. They destroy uncommitted work and cannot be undone.
@@ -78,31 +76,32 @@ git checkout -b my-feature-branch
 
 Before every push: `git branch -vv`, confirm `origin/<same-branch-name>`, fix with `git branch --set-upstream-to` if not.
 
-### Branching model: `next` → `main` release flow
-BAC uses a two-tier branching model (matching BCSaaS and MJ):
+### Branching model: `next`, release lines, `main`
+bizapps-common follows MJ's release-line model ([guides/RELEASE_LINES.md](guides/RELEASE_LINES.md)):
 
-- **`next`** — integration branch. All feature work merges here.
-- **`main`** — release branch. Only updated by the **Version Packages** PR (`changeset-release/main` → `main`) that `version.yml` maintains. A merge to `main` triggers the publish workflow.
+- **`next`** — integration branch, built on MJ Edge. All work merges here first. By default it never publishes; as a documented exception, the newest line may publish from `next` through `main` when `release-lines.json` sets `branch: "next"` and `releasesThrough: "main"` (see [guides/RELEASE_LINES.md](guides/RELEASE_LINES.md)).
+- **`lts/<MJ major.minor>`** — a release line (listed in `release-lines.json`), built on that MJ version. It only receives backports from `next`.
+- **`main`** — release branch for the newest line. Only updated by that line's **Version Packages** PR (`changeset-release/main` → `main`). A merge to `main` triggers the publish workflow.
 
 **Feature work flow:**
 1. Cut a feature branch from `next`: `git checkout next && git pull && git checkout -b <feature-name>`
-2. Make changes, commit, push, open a PR → `next` (`/create-pr` targets `next`)
-3. `changes.yml` + `build.yml` run validation on the PR
-4. Merge to `next`
+2. Make changes, commit, push, open a PR → `next` (`/create-pr` targets `next`). Add a `backport lts/X.Y` label for each line it should reach; a PR that adds a migration needs one for every open line, or its files listed as edge-only in `release-lines.json`.
+3. `changes.yml`, `build.yml` and `release-lines-gates.yml` run on the PR.
+4. Merge to `next`. The bot opens one cherry-pick PR per labelled line.
 
-**Release flow: merge the Version Packages PR.**
-1. Every push to `next` runs `version.yml` (changesets/action, GitHub App token). While changesets are pending it opens or updates ONE **Version Packages** PR (`changeset-release/main` → `main`), built by `pnpm run version:prepare` (`changeset version`, then `ci/sync-mj-app-version.mjs` syncs `mj-app.json`, then the lockfile).
-2. That PR is the release. PRs into `main` run `release-readiness.yml` (the `rr:` checks: changesets, minor bump, metadata shipped, pg counterparts, release base current, migration immutability, packages on npm) and `build.yml`. Merge it.
-3. The push to `main` runs `publish.yml`: it publishes over npm OIDC, tags `vX.Y.Z` only if something shipped, then the App opens and merges a `release-back-merge/vX.Y.Z` → `next` PR.
+**Release flow: merge the line's Version Packages PR.**
+1. Every push to a line runs `version.yml` (changesets/action, GitHub App token). While changesets are pending it opens or updates that line's **Version Packages** PR (`changeset-release/main` → `main` for the newest line, `changeset-release/lts/X.Y` → `lts/X.Y` for an older one), built by `pnpm run version:prepare`.
+2. That PR is the release. It runs the `rr:` checks, `repo: release seed`, `lines: mj pin` and `build.yml`. Dispatch **Cut the Release** (`release.yml`) to merge it.
+3. The push runs `publish.yml`: it publishes over npm OIDC under the line's dist-tag (`latest` through `main`, `lts-X.Y` otherwise), tags `vX.Y.Z`, back-merges `main` into the line, and removes the released changesets from `next`.
 
-There is no hand-opened `next` → `main` PR and no dispatch-driven publish.
+There is no hand-opened `next` → `main` PR and no PR straight into a line.
 
 **Rules:**
-- **Nothing pushes to `main` or `next`**, whether a human or a workflow. Every change reaches them through a PR; the release workflows push only `changeset-release/main`, `release-back-merge/*` and the `vX.Y.Z` tag.
+- **Nothing pushes to `main`, `next` or a line**, whether a human or a workflow. Every change reaches them through a PR; the release workflows push only `changeset-release/*`, `release-back-merge/*`, `release-changesets/*` and the `vX.Y.Z` tag.
 - **`Metadata_Sync` is release work, not PR work.** A feature PR carries only declarative JSON under `metadata/`: no `sync` block and no `*__Metadata_Sync.sql`. The build engineer generates one consolidated seed per release from a clean database: [`migrations/README.md`](migrations/README.md). `rr: metadata shipped` checks it on the release PR. The model: [Release Metadata Migrations Guide](https://github.com/MemberJunction/MJ/blob/next/guides/RELEASE_METADATA_MIGRATIONS_GUIDE.md).
 - **`mj-app.json` is checked on every PR** (`repo: guards` runs `scripts/sync-app-version.spec.mjs`): a PR that changes the `@memberjunction/core` pin must run `node scripts/sync-app-version.mjs` and commit `mj-app.json`. At release, `version:prepare` also syncs its `version` and range.
-- **Migrations need a changeset with at least a `minor` bump** (`changes.yml`'s `migration changeset` check), and a migration that has shipped is immutable. Changesets are written by the user, not by you.
-- **Hotfixes** still go through a PR — into `next`, with a changeset — and ship through the Version Packages PR like any other change.
+- **Migrations need a changeset with at least a `minor` bump** (`changes.yml`'s `migration changeset` check), and a migration that has shipped is immutable. Write the changeset yourself (`pnpm changeset`, or a file under `.changeset/`) in the PR that makes the change.
+- **Hotfixes** still go through a PR — into `next`, with a changeset, labelled for the lines that need it — and ship through each line's Version Packages PR.
 
 ---
 
@@ -110,19 +109,19 @@ There is no hand-opened `next` → `main` PR and no dispatch-driven publish.
 
 This clone is a member of an **`mj dev workspace`**: the parent folder (one level up) holds sibling clones of MJ and the Open App repos, and a generated pnpm workspace links every `@memberjunction/*` and `@mj-biz-apps/*` package to its source checkout. `@memberjunction/core` here resolves to `../MJ/packages/MJCore`. An edit in any repo is live in every other repo after a package build. Guide: [`../MJ/guides/DEV_WORKSPACE_QUICKSTART.md`](../MJ/guides/DEV_WORKSPACE_QUICKSTART.md).
 
-- **The MJ checkout stays on `next`.** New work here uses what MJ `next` has today. Do not design around the LTS line: no `backport lts/6.1` labels, no fallbacks for features that `next` already ships. A fix this repo needs in MJ goes to MJ `next` as a normal PR; it reaches this repo through the workspace link immediately and reaches CI and hosts in the next edge release.
+- **The MJ checkout stays on `next`.** New work here uses what MJ `next` has today; don't add fallbacks for features `next` already ships. A change that needs MJ Edge and can't run on a line's MJ version is edge-only: don't label it for that line. A fix this repo needs in MJ goes to MJ `next` as a normal PR; it reaches this repo through the workspace link immediately and reaches CI and hosts in the next edge release.
 - **Never install inside a member.** `pnpm install` runs at the **parent** only. A `node_modules` created inside this repo or inside `../MJ` gives MJ a second package store and splits every singleton (`ClassFactory`, `type-graphql`). Never `pnpm link`, never symlink a package by hand, never copy another checkout's `dist/`. If something looks wrongly linked: `node ../MJ/packages/MJCLI/bin/run.js dev workspace status`, then `... dev workspace --force --clean-members` to recover.
 - **Build from the parent or from here.** `pnpm --filter @mj-biz-apps/common-entities run build` from the parent, or `pnpm run build` in a package directory here. Consumers see the new `dist/` at once. MJ packages you changed need their own build before this repo sees the change.
 - **Local host files never commit.** MJ's `mj.config.cjs`, `.env` and generated host folders are local artifacts of the MJ checkout. That is where this app is registered as an Open App for running MJAPI and MJExplorer (below).
 
 ## MemberJunction version policy
 
-The pins are a **floor**, not a target. `^6.1.6` means "at least 6.1.6"; development happens on `next` through the workspace link above.
+The pins are a **floor**, not a target. `^6.2.1` means "at least 6.2.1"; development happens on `next` through the workspace link above. On a release line the ranges are capped at the line's MJ minor instead (`>=6.2.1 <6.3.0`): the cut sets them and `lines: mj pin` keeps them there.
 
-- **Declared ranges.** In a published package, `@memberjunction/*` (and any other app's `@mj-biz-apps/*`) is a **peer** with a caret range and never appears in `dependencies`: the host installs one copy, and a `~6.1.N` or exact peer makes every later host install a second tree, which splits the ClassFactory. Each peer also has a `devDependencies` entry with the same caret floor. `.github/scripts/check-dependency-model.mjs` enforces this in CI; it accepts a prerelease caret such as `^6.2.0-edge.3`. Packages MJ versions separately (`@memberjunction/connector-*`, `@memberjunction/skyway-*`) keep their own ranges.
-- **Overrides (`overrides:` in `pnpm-workspace.yaml`).** `@memberjunction/core` and `@memberjunction/global` carry the same caret floor as every other MJ range, so every request in the graph resolves to one copy. Two copies of `core` split the ClassFactory: registrations land in one factory while the resolver reads the other, and nothing errors. Overrides are workspace-local and never published. They do not go under `package.json`'s `pnpm` field: pnpm 10.33 warns that it no longer reads that field, and the field is deprecated. Do not exact-pin sibling `@mj-biz-apps/*` packages here.
+- **Declared ranges.** In a published package, `@memberjunction/*` (and any other app's `@mj-biz-apps/*`) is a **peer** with a caret range and never appears in `dependencies`: the host installs one copy, and a `~6.2.N` or exact peer makes every later host install a second tree, which splits the ClassFactory. Each peer also has a `devDependencies` entry with the same caret floor. `.github/scripts/check-dependency-model.mjs` enforces this in CI; it accepts a prerelease caret such as `^6.3.0-edge.1`. Packages MJ versions separately (`@memberjunction/connector-*`, `@memberjunction/skyway-*`) keep their own ranges.
+- **Overrides (`overrides:` in `pnpm-workspace.yaml`).** `@memberjunction/core` and `@memberjunction/global` carry the same caret floor as every other MJ range, so every request in the graph resolves to one copy. Two copies of `core` split the ClassFactory: registrations land in one factory while the resolver reads the other, and nothing errors. Overrides are workspace-local and never published. Keep them here rather than under `package.json`'s `pnpm` field so there is one place to look — not because that field is ignored: pnpm 10.33 does read `pnpm.overrides` from `package.json` and applies it, with no warning (bizapps-contracts keeps its MJ overrides there and its committed lockfile shows both applied). Do not exact-pin sibling `@mj-biz-apps/*` packages here.
 - **One copy of each.** After any install at the parent, `pnpm why @memberjunction/core` must show a single version. A sibling app package that exact-pins an old MJ build brings a second copy in; fix it by raising that package's floor, not with more overrides.
-- **Raising the floor.** Do it when this repo's code or migrations start to need something newer than the current floor, and raise it to the first **published** MJ build that carries it: CI's `clean-room-gate.yml` installs MJ core at the floor of `mj-app.json`'s `mjVersionRange` and replays this repo's migrations on it, so a floor below what the code needs fails there, not on your machine. Raise every `^` floor in peers, devDependencies and both overrides; `pnpm install` at the parent; confirm one copy; run `node scripts/sync-app-version.mjs` and commit `mj-app.json`; rebuild the database from migrations and regenerate; run the full test suite; the user adds a `patch` changeset; commit the lockfile. If CI then fails on the lockfile although a clean local install works, GitHub is testing the merge with `next`: merge `next` in, run `pnpm install --no-frozen-lockfile`, and commit the lockfile.
+- **Raising the floor.** Do it when this repo's code or migrations start to need something newer than the current floor, and raise it to the first **published** MJ build that carries it: CI's `clean-room-gate.yml` installs MJ core at the floor of `mj-app.json`'s `mjVersionRange` and replays this repo's migrations on it, so a floor below what the code needs fails there, not on your machine. Raise every `^` floor in peers, devDependencies and both overrides; `pnpm install` at the parent; confirm one copy; run `node scripts/sync-app-version.mjs` and commit `mj-app.json`; rebuild the database from migrations and regenerate; run the full test suite; add a `patch` changeset; commit the lockfile. If CI then fails on the lockfile although a clean local install works, GitHub is testing the merge with `next`: merge `next` in, run `pnpm install --no-frozen-lockfile`, and commit the lockfile.
 - **Never patch MemberJunction.** No `pnpm patch`, `patchedDependencies`, patch-package or `sed` against `@memberjunction/*` `dist/`. Fix it on MJ `next`.
 
 ### CodeGen output must be reproducible from this repo
@@ -177,7 +176,7 @@ CodeGen output lives in `packages/Entities/src/generated`, `packages/Actions/src
 
 ## Database migrations
 
-- Placeholders: `[${flyway:defaultSchema}]` for this schema, `[${mjSchema}]` for core. Plain DDL with no existence guards: Skyway runs each migration exactly once, in order, so no `IF OBJECT_ID(...) IS NULL`, `IF COL_LENGTH(...) IS NULL` or `IF NOT EXISTS` wrappers, around descriptions included. A guard turns a schema mismatch into silence and makes the PostgreSQL conversion harder. `MS_Description` on every column, no `__mj_CreatedAt`/`__mj_UpdatedAt` columns and no foreign-key indexes (CodeGen adds both), then 50 blank lines, then the appended CodeGen output with no literal `Sequence` on `EntityField` inserts.
+- Placeholders: `[${flyway:defaultSchema}]` for this schema, `[${mjSchema}]` for core. Migrations are not idempotent and must not try to be. Plain DDL with no existence guards: Skyway runs each migration exactly once, in order, so no `IF OBJECT_ID(...) IS NULL`, `IF COL_LENGTH(...) IS NULL` or `IF NOT EXISTS` wrappers, around descriptions included. A guard turns a schema mismatch into silence and makes the PostgreSQL conversion harder. `MS_Description` on every column, no `__mj_CreatedAt`/`__mj_UpdatedAt` columns and no foreign-key indexes (CodeGen adds both), then 50 blank lines, then the appended CodeGen output with no literal `Sequence` on `EntityField` inserts.
 - The stamp (`V<YYYYMMDDHHMM>`, Central Time) must sort after every migration on `next` at merge time; `changes.yml` rejects one that doesn't. A shipped migration is immutable.
 - T-SQL only in a feature PR. The PostgreSQL twin is release work (`docs/postgresql.md`).
 - Full rules: [`.claude/mj/migrations/CLAUDE.md`](.claude/mj/migrations/CLAUDE.md); the release-seed runbook: [`migrations/README.md`](migrations/README.md).
@@ -192,16 +191,45 @@ Declarative JSON under `metadata/`, pushed by `mj sync push`. Every record, nest
 ## Repo-specific conventions
 
 - **Server code always passes `contextUser`** to `GetEntityObject`, `RunView` and `RunViews`, and uses the request's provider rather than `new Metadata()`.
-- **Never `RunView` in a loop.** One `RunViews` per batch; use the denormalized fields on `vwPeople`, `vwRelationships` and friends instead of lookups.
 - **Angular:** `<mj-loading>` from `@memberjunction/ng-shared-generic` for every wait, never a custom spinner; confirm buttons on the **left**, cancel on the right; Font Awesome icons; getter/setter `@Input()`s; `cdr.detectChanges()` after programmatic changes and `Promise.resolve().then()` instead of `setTimeout`; semantic `--mj-*` tokens only.
+- **UUID comparisons:** Record IDs compare with `UUIDsEqual` from `@memberjunction/global` and map/set keys use `NormalizeUUID(id)` (`scripts/check-uuid-comparisons.mjs`).
 - **Functions stay short**, about 30 to 40 lines; decompose anything longer.
 - Everything else about data access, typing, naming and styling: the rules below.
+
+## Performance Standard (Canonical 5 Rules)
+
+Every data-access path in `bizapps-common` (`packages/Entities`, `packages/Angular`, `packages/ActivitySync`, `packages/CoreEntitiesServer`, `packages/Server`) must follow these five rules:
+
+1. **`BaseEngine` (`BaseSingleton`) for bounded reference/taxonomy metadata.**
+   Cache bounded reference/taxonomy tables (`Activity Types`, `Address Types`, `Consent Purposes`, `Contact Types`, `Job Functions`, `Organization Types`, `Relationship Types`, `Seniority Levels`, `Activity Sync Provider Types`) in `CommonEngine` (`packages/Entities/src/common-engine.ts`) via `BaseEnginePropertyConfig` with `AutoRefresh: true` and O(1) lookup maps rebuilt on every reload in `AdditionalLoading`. Components and services read taxonomy data from `CommonEngine.Instance` instead of issuing per-view `RunView`s.
+2. **Multi-Provider & Impersonation Safety.**
+   An engine's active `ProviderToUse` must follow the provider passed to `Config()` (or ambient `Metadata.Provider` when none is pinned); switching provider or `userId` (impersonation / persona switch) must auto-evict per-user caches; set `CacheLocal: false` on any RLS-filtered entity; gate optional queries on `EntityInfo.GetUserPermisions(user)?.CanRead`.
+3. **Mandatory `rv.RunViews([...])` single-request batching.**
+   Always create views via `RunView.FromMetadataProvider(provider)`, use `ResultType: 'simple'` + narrow `Fields` whenever mutation is not needed, and collapse independent reads into a single `rv.RunViews([...])` batch. Never write `Promise.all([new RunView().RunView(...), ...])`, never call `RunView` in a loop, and never write multi-hop `ParentID` loops when `RootParentID` exists.
+4. **`ConversationEngine`-style bounded container caching.**
+   Cache only bounded per-container windows/subtrees or bounded ID-keyed caches (such as `CommonEngine.Instance.GetPeopleByIDs` / `GetOrganizationsByIDs`) with `BaseEntity` event invalidation, explicit `Invalidate*()` helpers, and persona-switch eviction. **NEVER** globally cache unbounded transactional tables (`People`, `Organizations`, `Activities`, `Relationships`, `Addresses`) or arbitrary `ExtraFilter` list queries.
+5. **RLS-safe two-step entity reads.**
+   Never embed raw SQL subqueries against RLS-filtered `vw*` views inside `ExtraFilter` (they bypass entity-level RLS filters). Query the RLS-filtered entity first via `RunView`, then pass the resolved IDs (`ID IN (...)`) into the dependent query.
 
 ## Purpose
 
 **Consumer blindness.** Common must not name, refresh, cascade into, or heal consumer apps (Orders, Accounting, Tasks, …). FKs and package deps point **up** only. Shipped entities have `CascadeDeletes = false`. CodeGen cascade SQL is intra-schema unless a host sets `allowCrossSchemaCascadeDeletes` (do not turn that on here).
 
 This repository provides foundational business entities that other MemberJunction applications consume. Applications can reference the BizApps entities in their own migrations, link their entities to Person, Organization and so on, and extend the core entities with additional fields or relationships. The Committees application, for example, links Committee Members to BizApps Person records.
+
+## MJ Docs (MJ: Artifacts) vs. MJ: Comments vs. Quick Notes
+
+`MJ_BizApps_Common: Activities` (`[__mj_BizAppsCommon].[Activity]`) follows the **Category B Hybrid Spine** pattern:
+
+- **Fast path by default (`ArtifactID = NULL`, `<2s` capture):** Quick Notes, Calls, Meetings, and Emails persist directly into `Activity.Description` and `Activity.Details` with `ArtifactID = NULL`. **Never** auto-create an `MJ: Artifacts` record during quick capture or activity sync.
+- **Opt-in MJ Doc link or expansion (`Activity.ArtifactID` -> `[__mj].[Artifact]([ID])`):** When an activity requires a long-form, versioned, shareable collaborative document (account plan, legal brief, steering memo, proposal), the user explicitly links an existing `MJ: Artifacts` record or triggers opt-in expansion (atomically via `TransactionGroup` or compensating rollback). Unlinking resets `ArtifactID = NULL` without altering `Description`/`Details` or deleting the underlying Artifact.
+- **Batched hydration & graceful degradation:** Activity timelines hydrate distinct non-null `ArtifactID`s in a single batched `RunViews` query (`ResultType: 'simple'`, `Fields: ['ID', 'Name', 'Type']`, `CacheLocal: false`), short-circuiting with zero queries when no visible rows carry an `ArtifactID`, and rendering an unavailable fallback badge when an Artifact is deleted or permission-restricted.
+
+| Surface | Primary Purpose | Storage & Versioning | Latency / UX | When to Choose |
+|---|---|---|---|---|
+| **Quick Notes (`Common.Activity`, `ArtifactID = NULL`)** | Fast operational logging of Notes, Calls, Meetings, Emails tied to People/Organizations via `ActivityLink` | `Activity.Description` + JSON `Activity.Details`; single-table write, filtered FK index excludes `NULL` | `<2s` frictionless inline capture | Default for everyday CRM/interaction notes, call logs, meeting summaries, and synced emails |
+| **MJ: Comments** | Threaded record-level discussions, `@mentions`, and short back-and-forth feedback on an existing entity record | Core MJ comment stream attached to `(EntityID, RecordID)` | Instant inline thread replies | Conversational Q&A or review discussion scoped to a specific record rather than a standalone activity or formal document |
+| **MJ Docs (`MJ: Artifacts`, opt-in via `Activity.ArtifactID`)** | Long-form structured deliverables, collaborative briefs, proposals, and AI-authored/co-edited documents | `[__mj].[Artifact]` + `ArtifactVersion` + `ArtifactPermission` (version history, sharing, visibility) | Explicit opt-in **Link MJ Doc** or **Expand to MJ Doc** action; opens via `NavigationService` | Multi-section documents that need version history, sharing/permissions, or reuse across multiple records/conversations |
 
 ## Angular pinning model
 
@@ -241,10 +269,11 @@ MemberJunction's own Claude guidance is copied into this repo by `scripts/sync-m
 | [`design-tokens.md`](.claude/rules/design-tokens.md) | `**/*.scss`, `**/*.css` | Semantic `--mj-*` tokens only, hex to token mappings, `color-mix()` |
 | [`testing.md`](.claude/rules/testing.md) | `**/*.test.ts`, `**/__tests__/**` | Vitest conventions, structure, fixing test drift |
 
-MJ's `changesets.md` rule is deliberately not copied: here changesets are user-authored and `changes.yml` enforces `minor` for migrations.
+MJ's `changesets.md` rule is deliberately not copied: this repo's bump rules differ, and `changes.yml` enforces `minor` for migrations.
 
 ### Skills (`.claude/skills/`), load only when invoked
 
+- **`refresh-readme-screenshots`** (this repo's): re-seed the ICF More Cheese showcase dataset, capture all 8 HiDPI README screenshots (`docs/images/readme/`), and run the 7-point visual QA rubric.
 - **`report-issue`** (this repo's): file a bug on the right repo.
 - From MJ: **`bootstrap-clean-db`** (a database from migrations alone, see [Fresh database](#fresh-database)), **`debug-build-failures`** (a package won't build, Turbo, cycles), **`playwright-cli`** (browser automation against MJ's dev servers), **`scaffold-mj-dashboard`** (a new Explorer dashboard; the L3 pattern applies to `packages/Angular` pages here too).
 

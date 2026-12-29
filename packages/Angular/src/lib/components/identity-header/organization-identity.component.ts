@@ -1,9 +1,17 @@
-import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { CompositeKey } from '@memberjunction/core';
 import { UserInfoEngine } from '@memberjunction/core-entities';
 import { BaseFormsModule, FormContext, FormNavigationEvent } from '@memberjunction/ng-base-forms';
 import { LinkDirectivesModule } from '@memberjunction/ng-link-directives';
+import {
+    MJBadgeComponent,
+    MJBadgeIconDirective,
+    MJCardComponent,
+    MJRowComponent,
+    MJRowContentDirective,
+} from '@memberjunction/ui-primitives-core/angular';
+import type { PrimitiveTone } from '@memberjunction/ui-primitives-core/core';
 import { mjBizAppsCommonOrganizationEntity } from '@mj-biz-apps/common-entities';
 
 /**
@@ -12,8 +20,18 @@ import { mjBizAppsCommonOrganizationEntity } from '@mj-biz-apps/common-entities'
  */
 @Component({
     standalone: true,
+    changeDetection: ChangeDetectionStrategy.OnPush,
     selector: 'bizapps-organization-identity',
-    imports: [CommonModule, BaseFormsModule, LinkDirectivesModule],
+    imports: [
+        CommonModule,
+        BaseFormsModule,
+        LinkDirectivesModule,
+        MJCardComponent,
+        MJBadgeComponent,
+        MJBadgeIconDirective,
+        MJRowComponent,
+        MJRowContentDirective,
+    ],
     templateUrl: './organization-identity.component.html',
     styleUrls: ['./identity-header.css'],
 })
@@ -64,6 +82,17 @@ export class OrganizationIdentityComponent implements OnInit {
                 return 'warning';
             default:
                 return 'muted';
+        }
+    }
+
+    public get PrimitiveStatusTone(): PrimitiveTone {
+        switch (this.StatusTone) {
+            case 'success':
+                return 'success';
+            case 'warning':
+                return 'warning';
+            default:
+                return 'neutral';
         }
     }
 

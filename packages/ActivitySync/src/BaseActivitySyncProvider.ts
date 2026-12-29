@@ -91,6 +91,8 @@ export abstract class BaseActivitySyncProvider {
                 // past the sent-date filter of a delayed message still ahead of the window (#308).
                 HighWatermark: highWatermark,
                 Issues: raw.Issues,
+                Capped: raw.Capped === true,
+                BackfillThrough: raw.BackfillThrough,
             };
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);

@@ -24,6 +24,13 @@ module.exports = {
    */
   entityPackageName: '@mj-biz-apps/common-entities',
 
+  /**
+   * Soft foreign key declarations consumed by `mj codegen` so a rebuild-from-zero
+   * re-applies metadata-only FKs (such as vwPeople.CurrentOrganizationID -> Organization.ID)
+   * without creating database constraints or altering vwPeople.
+   */
+  additionalSchemaInfo: 'codegen-schema-info.json',
+
   output: [
     { type: 'SQL', directory: './SQL Scripts/generated', appendOutputCode: true },
     {

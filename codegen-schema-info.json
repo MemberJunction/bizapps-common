@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.memberjunction.org/codegen-schema-info/v1.json",
+  "description": "Additional schema info consumed by `mj codegen` (CodeGenLib additionalSchemaInfo). Declares soft foreign keys that have no physical database constraint so a rebuild-from-zero re-applies them instead of regressing generated forms to raw GUIDs.",
+  "__mj_BizAppsCommon": [
+    {
+      "_comment": "SOFT FOREIGN KEY — metadata only. People.CurrentOrganizationID is a virtual column projected by vwPeople (TOP 1 active Employee relationship -> Organization.ID), so there is no physical FK column on __mj_BizAppsCommon.Person. CodeGen sets RelatedEntityID + RelatedEntityFieldName + IsSoftForeignKey=1 and clears AutoUpdateRelatedEntityInfo so schema sync never retracts it. This declaration is the rebuild-from-zero half; metadata/entity-fields/.person-current-org-soft-fk.json is what ships via the release Metadata_Sync migration to hosts.",
+      "TableName": "Person",
+      "ForeignKeys": [
+        {
+          "FieldName": "CurrentOrganizationID",
+          "SchemaName": "__mj_BizAppsCommon",
+          "RelatedTable": "Organization",
+          "RelatedField": "ID",
+          "Description": "SOFT reference (virtual view column, no physical FK) to the person's current active employer organization."
+        }
+      ]
+    }
+  ]
+}

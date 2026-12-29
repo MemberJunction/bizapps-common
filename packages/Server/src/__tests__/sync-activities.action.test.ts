@@ -40,7 +40,7 @@ function params(inputs: Array<{ Name: string; Value: unknown }> = []): RunAction
 }
 
 function emptyFleet(): FleetRunResult {
-    return { Success: true, ConnectionsAttempted: 0, Results: [], Issues: [] };
+    return { Success: true, ConnectionsAttempted: 0, Locked: 0, Results: [], Issues: [] };
 }
 
 /** Stands in for the engine: opens a transaction on the provider it was handed, as the writer does per item. */
@@ -59,6 +59,19 @@ describe('SyncActivitiesAction', () => {
         H.shared.BeginEntityTransaction.mockClear();
         H.own.BeginEntityTransaction.mockClear();
         H.own.ReleaseIndependentInstance.mockClear();
+    });
+
+    it('refuses with VALIDATION_ERROR when ContextUser is missing', async () => {
+        const run = vi.spyOn(ActivitySyncEngine.prototype, 'RunConnections');
+        const noUser = { Params: [], ContextUser: undefined } as unknown as RunActionParams;
+
+        const result = await new TestableAction().Run(noUser);
+
+        expect(result.Success).toBe(false);
+        expect(result.ResultCode).toBe('VALIDATION_ERROR');
+        expect(result.Message).toMatch(/ContextUser/i);
+        expect(run).not.toHaveBeenCalled();
+        expect(H.shared.CreateIndependentInstance).not.toHaveBeenCalled();
     });
 
     it('runs on its own independent instance and releases it (never the process-global provider)', async () => {
