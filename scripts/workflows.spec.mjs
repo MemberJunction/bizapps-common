@@ -91,3 +91,38 @@ test('all workflows install sqlcmd with the same commands', () => {
         assert.deepEqual(first, other);
     }
 });
+
+// ── pg-objectmodel-test.spec.mjs: must execute in CI after install (issue #331) ────────────────
+
+test('package.json declares pg and runs scripts/pg-objectmodel-test.spec.mjs as part of pnpm run test', () => {
+    const pkg = JSON.parse(readRepoFile('package.json'));
+    assert.ok(pkg.devDependencies?.pg, 'root package.json devDependencies must declare pg');
+    assert.match(
+        pkg.scripts?.test ?? '',
+        /node\s+--test\s+scripts\/pg-objectmodel-test\.spec\.mjs\b/,
+        'root "test" script must execute scripts/pg-objectmodel-test.spec.mjs so CI jobs that install deps run it',
+    );
+    assert.equal(
+        pkg.scripts?.['test:objectmodel:pg:test'],
+        'node --test scripts/pg-objectmodel-test.spec.mjs',
+        'root package.json should expose test:objectmodel:pg:test matching the repo :test script convention',
+    );
+});
+
+test('CI build workflows install dependencies and run pnpm run test with PG_OBJECTMODEL_REQUIRE_PG enforced in ci.yml', () => {
+    const buildYml = readRepoFile('.github/workflows/build.yml');
+    const ciYml = readRepoFile('.github/workflows/ci.yml');
+
+    for (const [name, content] of [['build.yml', buildYml], ['ci.yml', ciYml]]) {
+        const installIdx = content.indexOf('uses: ./.github/actions/ci-install');
+        const testIdx = content.indexOf('run: pnpm run test');
+        assert.ok(installIdx !== -1, `${name} must run ./.github/actions/ci-install`);
+        assert.ok(testIdx > installIdx, `${name} must run pnpm run test after ci-install`);
+    }
+
+    assert.match(
+        ciYml,
+        /PG_OBJECTMODEL_REQUIRE_PG:\s*['"]?1['"]?[\s\S]{0,120}run:\s*pnpm run test/,
+        'ci.yml build-and-test must set PG_OBJECTMODEL_REQUIRE_PG=1 on pnpm run test so pg-objectmodel-test.spec.mjs cannot silently skip',
+    );
+});
