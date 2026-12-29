@@ -19,7 +19,11 @@ import {
 } from '@mj-biz-apps/common-entities';
 import {
     CompanyOrganizationMirrorEntityServer,
+    HasDeveloperRole,
+    IsOwnerUser,
+    IsSystemUser,
     MirrorCompanyToOrganization,
+    SYSTEM_USER_ID,
     SyncCompaniesToOrganizationsServerOperation,
 } from '@mj-biz-apps/common-core-entities-server';
 
@@ -80,16 +84,105 @@ describe('Company -> Organization mirroring & SyncCompaniesToOrganizationsOperat
         ID: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
         Name: 'Tester',
         Email: 'test@example.com',
+        Type: 'User',
+    });
+    const ownerUser = new UserInfo(undefined, {
+        ID: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
+        Name: 'Owner Tester',
+        Email: 'owner@example.com',
+        Type: 'Owner',
+    });
+    const developerUser = new UserInfo(undefined, {
+        ID: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
+        Name: 'Developer Tester',
+        Email: 'dev@example.com',
+        Type: 'User',
+        UserRoles: [
+            {
+                UserID: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
+                RoleID: '11111111-2222-3333-4444-555555555551',
+                Role: 'Developer',
+            },
+        ],
+    });
+    const systemUser = new UserInfo(undefined, {
+        ID: SYSTEM_USER_ID,
+        Name: 'System',
+        Email: 'system@example.com',
+        Type: 'User',
+    });
+    const uiUser = new UserInfo(undefined, {
+        ID: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
+        Name: 'UI User',
+        Email: 'ui@example.com',
+        Type: 'User',
+        UserRoles: [
+            {
+                UserID: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
+                RoleID: '11111111-2222-3333-4444-555555555552',
+                Role: 'UI',
+            },
+        ],
+    });
+    const integrationUser = new UserInfo(undefined, {
+        ID: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4',
+        Name: 'Integration User',
+        Email: 'integration@example.com',
+        Type: 'User',
+        UserRoles: [
+            {
+                UserID: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4',
+                RoleID: '11111111-2222-3333-4444-555555555553',
+                Role: 'Integration',
+            },
+        ],
     });
 
-    it('declares stable remotable operation key, authorized entity, and agent/MCP tool metadata', () => {
+    it('declares stable remotable operation key, authorized entity, and disables agent/MCP tool exposure (SEC-53)', () => {
         const op = new SyncCompaniesToOrganizationsOperation();
         expect(op.OperationKey).toBe(COMPANY_ORG_SYNC_OP_KEY);
         expect(op.OperationKey).toBe('BizAppsCommon.SyncCompaniesToOrganizations');
         expect(op.AuthorizedWriteEntities).toEqual(['MJ_BizApps_Common: Organizations']);
-        expect(op.ExposeAsAgentTool).toBe(true);
-        expect(op.ExposeAsMCPTool).toBe(true);
+        expect(op.ExposeAsAgentTool).toBe(false);
+        expect(op.ExposeAsMCPTool).toBe(false);
         expect(op.ToolDescription).toContain('LinkedCompanyID');
+    });
+
+    it('SyncCompaniesToOrganizationsServerOperation rejects non-admin callers before querying MJ: Companies (SEC-53)', async () => {
+        const provider = makeMockProvider(makeFakeOrg());
+        const runViewMock = vi.fn().mockResolvedValue({ Success: true, Results: [] });
+        const runViewSpy = vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue(
+            makeMockRunView(runViewMock),
+        );
+
+        try {
+            const serverOp = new SyncCompaniesToOrganizationsServerOperation();
+
+            for (const deniedUser of [user, uiUser, integrationUser]) {
+                const res = await serverOp.ExecuteServer({}, { provider, user: deniedUser, emitProgress: () => {} });
+                expect(res.Success).toBe(false);
+                expect(res.ResultCode).toBe('UNAUTHORIZED');
+                expect(res.ErrorMessage).toContain('Owner, Developer, or System');
+            }
+
+            // Fail closed on missing/null user in role guards
+            expect(IsOwnerUser(undefined)).toBe(false);
+            expect(IsSystemUser(undefined)).toBe(false);
+            expect(HasDeveloperRole(undefined)).toBe(false);
+            expect(HasDeveloperRole(uiUser)).toBe(false);
+            expect(HasDeveloperRole(developerUser)).toBe(true);
+            expect(runViewMock).not.toHaveBeenCalled();
+
+            // Developer and System users are authorized
+            for (const allowedUser of [ownerUser, developerUser, systemUser]) {
+                const ok = await serverOp.ExecuteServer({}, { provider, user: allowedUser, emitProgress: () => {} });
+                expect(ok.Success).toBe(true);
+                expect(ok.Output?.TotalCompanies).toBe(0);
+            }
+            expect(runViewMock).toHaveBeenCalledTimes(3);
+        } finally {
+            runViewSpy.mockRestore();
+        }
     });
 
     it('creates a new mirrored Active Organization with normalized fields when none exists for CompanyID', async () => {
@@ -297,7 +390,7 @@ describe('Company -> Organization mirroring & SyncCompaniesToOrganizationsOperat
 
         try {
             const serverOp = new SyncCompaniesToOrganizationsServerOperation();
-            const out = await serverOp.ExecuteServer({}, { provider, user, emitProgress: () => {} });
+            const out = await serverOp.ExecuteServer({}, { provider, user: ownerUser, emitProgress: () => {} });
 
             expect(out.Success).toBe(true);
             expect(out.Output?.TotalCompanies).toBe(3);
@@ -332,7 +425,7 @@ describe('Company -> Organization mirroring & SyncCompaniesToOrganizationsOperat
             const serverOp = new SyncCompaniesToOrganizationsServerOperation();
             const scoped = await serverOp.ExecuteServer(
                 { CompanyID: companyID },
-                { provider, user, emitProgress: () => {} },
+                { provider, user: ownerUser, emitProgress: () => {} },
             );
             expect(scoped.Success).toBe(true);
             expect(scoped.Output?.TotalCompanies).toBe(1);
@@ -341,7 +434,7 @@ describe('Company -> Organization mirroring & SyncCompaniesToOrganizationsOperat
             // Invalid UUID fails cleanly
             const bad = await serverOp.ExecuteServer(
                 { CompanyID: "bad'uuid" },
-                { provider, user, emitProgress: () => {} },
+                { provider, user: ownerUser, emitProgress: () => {} },
             );
             expect(bad.Success).toBe(false);
             expect(bad.ErrorMessage).toContain('Invalid CompanyID');
@@ -358,7 +451,7 @@ describe('Company -> Organization mirroring & SyncCompaniesToOrganizationsOperat
 
         try {
             const serverOp = new SyncCompaniesToOrganizationsServerOperation();
-            const out = await serverOp.ExecuteServer({}, { provider, user, emitProgress: () => {} });
+            const out = await serverOp.ExecuteServer({}, { provider, user: ownerUser, emitProgress: () => {} });
             expect(out.Success).toBe(true);
             expect(out.Output).toEqual({
                 TotalCompanies: 0,

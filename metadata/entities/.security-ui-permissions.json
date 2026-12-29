@@ -1,0 +1,273 @@
+[
+  {
+    "_comments": [
+      "SEC-12: Replace CodeGen's unfiltered UI CanRead = 1 on Activity Sync Connections with owner-scoped RLS (OwnerUserID = UserID)."
+    ],
+    "fields": {
+      "Name": "MJ_BizApps_Common: Activity Sync Connections"
+    },
+    "relatedEntities": {
+      "MJ: Entity Permissions": [
+        {
+          "fields": {
+            "CanRead": 1,
+            "CanCreate": 0,
+            "CanUpdate": 0,
+            "CanDelete": 0,
+            "ReadRLSFilterID": "@lookup:MJ: Row Level Security Filters.Name=Common: Own Activity Sync Connections"
+          },
+          "primaryKey": {
+            "ID": "@lookup:MJ: Entity Permissions.EntityID=@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Sync Connections&RoleID=@lookup:MJ: Roles.Name=UI"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Sync Connections"
+    }
+  },
+  {
+    "_comments": [
+      "SEC-12: Replace CodeGen's unfiltered UI CanRead = 1 on Activity Sync Runs with connection-owner-scoped RLS."
+    ],
+    "fields": {
+      "Name": "MJ_BizApps_Common: Activity Sync Runs"
+    },
+    "relatedEntities": {
+      "MJ: Entity Permissions": [
+        {
+          "fields": {
+            "CanRead": 1,
+            "CanCreate": 0,
+            "CanUpdate": 0,
+            "CanDelete": 0,
+            "ReadRLSFilterID": "@lookup:MJ: Row Level Security Filters.Name=Common: Own Activity Sync Connection Children"
+          },
+          "primaryKey": {
+            "ID": "@lookup:MJ: Entity Permissions.EntityID=@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Sync Runs&RoleID=@lookup:MJ: Roles.Name=UI"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Sync Runs"
+    }
+  },
+  {
+    "_comments": [
+      "SEC-12: Replace CodeGen's unfiltered UI CanRead = 1 on Activity Sync Connection Rule Sets with connection-owner-scoped RLS."
+    ],
+    "fields": {
+      "Name": "MJ_BizApps_Common: Activity Sync Connection Rule Sets"
+    },
+    "relatedEntities": {
+      "MJ: Entity Permissions": [
+        {
+          "fields": {
+            "CanRead": 1,
+            "CanCreate": 0,
+            "CanUpdate": 0,
+            "CanDelete": 0,
+            "ReadRLSFilterID": "@lookup:MJ: Row Level Security Filters.Name=Common: Own Activity Sync Connection Children"
+          },
+          "primaryKey": {
+            "ID": "@lookup:MJ: Entity Permissions.EntityID=@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Sync Connection Rule Sets&RoleID=@lookup:MJ: Roles.Name=UI"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Sync Connection Rule Sets"
+    }
+  },
+  {
+    "_comments": [
+      "SEC-12: Replace CodeGen's unfiltered UI CanRead = 1 on Activity Sync Rules with connection-owner-scoped RLS.",
+      "Rules attached to shared/system Activity Sync Rule Sets (ActivitySyncConnectionID IS NULL) are hidden from UI."
+    ],
+    "fields": {
+      "Name": "MJ_BizApps_Common: Activity Sync Rules"
+    },
+    "relatedEntities": {
+      "MJ: Entity Permissions": [
+        {
+          "fields": {
+            "CanRead": 1,
+            "CanCreate": 0,
+            "CanUpdate": 0,
+            "CanDelete": 0,
+            "ReadRLSFilterID": "@lookup:MJ: Row Level Security Filters.Name=Common: Own Activity Sync Connection Children"
+          },
+          "primaryKey": {
+            "ID": "@lookup:MJ: Entity Permissions.EntityID=@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Sync Rules&RoleID=@lookup:MJ: Roles.Name=UI"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Sync Rules"
+    }
+  },
+  {
+    "_comments": [
+      "SEC-12: Activity Sync Rule Sets carry global/admin sync configuration (InternalDomains, IsSystem) with no OwnerUserID.",
+      "Revoke CodeGen's unfiltered UI read; Developer and Integration retain their CodeGen rows."
+    ],
+    "fields": {
+      "Name": "MJ_BizApps_Common: Activity Sync Rule Sets"
+    },
+    "relatedEntities": {
+      "MJ: Entity Permissions": [
+        {
+          "fields": {
+            "CanRead": 0,
+            "CanCreate": 0,
+            "CanUpdate": 0,
+            "CanDelete": 0
+          },
+          "primaryKey": {
+            "ID": "@lookup:MJ: Entity Permissions.EntityID=@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Sync Rule Sets&RoleID=@lookup:MJ: Roles.Name=UI"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Sync Rule Sets"
+    }
+  },
+  {
+    "_comments": [
+      "SEC-12: Activity Sync Exclusions hold excluded email/phone/handle/domain PII and exclusion reasons with no OwnerUserID.",
+      "Revoke CodeGen's unfiltered UI read; Developer and Integration retain their CodeGen rows."
+    ],
+    "fields": {
+      "Name": "MJ_BizApps_Common: Activity Sync Exclusions"
+    },
+    "relatedEntities": {
+      "MJ: Entity Permissions": [
+        {
+          "fields": {
+            "CanRead": 0,
+            "CanCreate": 0,
+            "CanUpdate": 0,
+            "CanDelete": 0
+          },
+          "primaryKey": {
+            "ID": "@lookup:MJ: Entity Permissions.EntityID=@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Sync Exclusions&RoleID=@lookup:MJ: Roles.Name=UI"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Sync Exclusions"
+    }
+  },
+  {
+    "_comments": [
+      "SEC-12: Scope UI reads on Activity Files to mirror parent Activity visibility via Common: Accessible Activity Files."
+    ],
+    "fields": {
+      "Name": "MJ_BizApps_Common: Activity Files"
+    },
+    "relatedEntities": {
+      "MJ: Entity Permissions": [
+        {
+          "fields": {
+            "CanRead": 1,
+            "CanCreate": 0,
+            "CanUpdate": 0,
+            "CanDelete": 0,
+            "ReadRLSFilterID": "@lookup:MJ: Row Level Security Filters.Name=Common: Accessible Activity Files"
+          },
+          "primaryKey": {
+            "ID": "@lookup:MJ: Entity Permissions.EntityID=@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Files&RoleID=@lookup:MJ: Roles.Name=UI"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activity Files"
+    }
+  },
+  {
+    "_comments": [
+      "SEC-12: Addresses have no owner or tenant column; an unfiltered UI CanRead = 1 allows any authenticated user to dump all addresses across entities and tenants.",
+      "Revoke CodeGen's unfiltered UI read; Developer and Integration retain their CodeGen rows, and hosts grant scoped access via explicit roles."
+    ],
+    "fields": {
+      "Name": "MJ_BizApps_Common: Addresses"
+    },
+    "relatedEntities": {
+      "MJ: Entity Permissions": [
+        {
+          "fields": {
+            "CanRead": 0,
+            "CanCreate": 0,
+            "CanUpdate": 0,
+            "CanDelete": 0
+          },
+          "primaryKey": {
+            "ID": "@lookup:MJ: Entity Permissions.EntityID=@lookup:MJ: Entities.Name=MJ_BizApps_Common: Addresses&RoleID=@lookup:MJ: Roles.Name=UI"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Addresses"
+    }
+  },
+  {
+    "_comments": [
+      "SEC-12: Address Links polymorphically link Addresses to arbitrary entity records; an unfiltered UI CanRead = 1 leaks links across restricted records and tenants.",
+      "Revoke CodeGen's unfiltered UI read; Developer and Integration retain their CodeGen rows, and hosts grant scoped access via explicit roles."
+    ],
+    "fields": {
+      "Name": "MJ_BizApps_Common: Address Links"
+    },
+    "relatedEntities": {
+      "MJ: Entity Permissions": [
+        {
+          "fields": {
+            "CanRead": 0,
+            "CanCreate": 0,
+            "CanUpdate": 0,
+            "CanDelete": 0
+          },
+          "primaryKey": {
+            "ID": "@lookup:MJ: Entity Permissions.EntityID=@lookup:MJ: Entities.Name=MJ_BizApps_Common: Address Links&RoleID=@lookup:MJ: Roles.Name=UI"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Address Links"
+    }
+  },
+  {
+    "_comments": [
+      "SEC-12: Company Sender Identities configure outbound From mailboxes and domains for MJ: Companies.",
+      "Revoke CodeGen's unfiltered UI read; Developer and Integration retain their CodeGen rows."
+    ],
+    "fields": {
+      "Name": "MJ_BizApps_Common: Company Sender Identities"
+    },
+    "relatedEntities": {
+      "MJ: Entity Permissions": [
+        {
+          "fields": {
+            "CanRead": 0,
+            "CanCreate": 0,
+            "CanUpdate": 0,
+            "CanDelete": 0
+          },
+          "primaryKey": {
+            "ID": "@lookup:MJ: Entity Permissions.EntityID=@lookup:MJ: Entities.Name=MJ_BizApps_Common: Company Sender Identities&RoleID=@lookup:MJ: Roles.Name=UI"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Company Sender Identities"
+    }
+  }
+]

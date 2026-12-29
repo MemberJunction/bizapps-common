@@ -77,6 +77,7 @@ describe('Company <-> Organization mirror duplicate guard & structured error sur
         ID: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
         Name: 'Mirror Tester',
         Email: 'mirror-tester@example.com',
+        Type: 'Owner',
     });
 
     it('detects and links a pre-existing unlinked internal Organization via RunView simple lookup with zero duplicates created', async () => {

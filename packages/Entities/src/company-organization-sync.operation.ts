@@ -72,8 +72,8 @@ export class SyncCompaniesToOrganizationsOperation extends BaseRemotableOperatio
 > {
     public readonly OperationKey = COMPANY_ORG_SYNC_OP_KEY;
     public readonly AuthorizedWriteEntities = ['MJ_BizApps_Common: Organizations'] as const;
-    public readonly ExposeAsAgentTool = true;
-    public readonly ExposeAsMCPTool = true;
+    public readonly ExposeAsAgentTool = false;
+    public readonly ExposeAsMCPTool = false;
     public readonly ToolDescription =
         'Mirror MJ: Companies records into MJ_BizApps_Common: Organizations (linked via Organization.LinkedCompanyID).';
 }

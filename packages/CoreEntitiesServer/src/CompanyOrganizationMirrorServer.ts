@@ -45,7 +45,7 @@ import {
     SyncCompaniesToOrganizationsOutput,
     mjBizAppsCommonOrganizationEntity,
 } from '@mj-biz-apps/common-entities';
-import { MetadataOf } from './entity-guards.js';
+import { HasDeveloperRole, IsOwnerUser, IsSystemUser, MetadataOf } from './entity-guards.js';
 
 const ORGANIZATION_ENTITY_NAME = 'MJ_BizApps_Common: Organizations';
 const COMPANY_ENTITY_NAME = 'MJ: Companies';
@@ -654,6 +654,11 @@ export class CompanyOrganizationMirrorEntityServer extends MJCompanyEntity {
  * Server implementation of `BizAppsCommon.SyncCompaniesToOrganizations`.
  * Backfills or reconciles all `MJ: Companies` rows (or one specific `CompanyID`)
  * into `MJ_BizApps_Common: Organizations`.
+ *
+ * Authorization (SEC-53): restricted to `Owner`, `Developer`, and `System` users.
+ * `Integration` service accounts are intentionally excluded by default because batch
+ * company-to-organization reconciliation is a privileged administrative backfill; any
+ * automation invoking it must run under an Owner/Developer/System identity.
  */
 @RegisterClass(BaseRemotableOperation, COMPANY_ORG_SYNC_OP_KEY)
 export class SyncCompaniesToOrganizationsServerOperation extends SyncCompaniesToOrganizationsOperation {
@@ -662,6 +667,18 @@ export class SyncCompaniesToOrganizationsServerOperation extends SyncCompaniesTo
         provider: IMetadataProvider,
         user: UserInfo,
     ): Promise<SyncCompaniesToOrganizationsOutput> {
+        if (!IsOwnerUser(user) && !IsSystemUser(user) && !HasDeveloperRole(user)) {
+            throw new CompanyMirrorError({
+                Code: 'UNAUTHORIZED',
+                Context: {
+                    CompanyID: input?.CompanyID ?? '',
+                    Operation: 'batch_sync',
+                },
+                DiagnosticMessage:
+                    'Only an Owner, Developer, or System user may execute BizAppsCommon.SyncCompaniesToOrganizations.',
+            });
+        }
+
         const extraFilter = buildCompanyExtraFilter(input?.CompanyID);
         const rv = RunView.FromMetadataProvider(provider);
         const companiesRes = await rv.RunView<CompanyMirrorSource>(
