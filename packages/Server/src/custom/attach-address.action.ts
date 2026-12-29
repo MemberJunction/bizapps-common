@@ -14,7 +14,7 @@ import {
     type DatabaseProviderBase,
     type UserInfo,
 } from '@memberjunction/core';
-import { RegisterClass, UUIDsEqual } from '@memberjunction/global';
+import { EscapeSQLString, RegisterClass, UUIDsEqual } from '@memberjunction/global';
 import { IsDatabaseProvider } from '@mj-biz-apps/common-activity-sync';
 import type {
     mjBizAppsCommonAddressEntity,
@@ -154,12 +154,8 @@ export function ParseAttachAddressParams(
     };
 }
 
-function escapeSqlLiteral(value: string): string {
-    return value.replace(/'/g, "''");
-}
-
 function sqlNullableEquals(column: string, value: string | null): string {
-    return value === null ? `${column} IS NULL` : `${column} = '${escapeSqlLiteral(value)}'`;
+    return value === null ? `${column} IS NULL` : `${column} = '${EscapeSQLString(value)}'`;
 }
 
 async function resolveAddressTypeID(
@@ -172,7 +168,7 @@ async function resolveAddressTypeID(
     }
     const rv = RunView.FromMetadataProvider(provider);
     const filter = input.AddressType
-        ? `Name = '${escapeSqlLiteral(input.AddressType)}'`
+        ? `Name = '${EscapeSQLString(input.AddressType)}'`
         : 'IsActive = 1';
     const result = await rv.RunView<AddressTypeRow>(
         {
@@ -207,7 +203,7 @@ async function findOrCreateAddress(
         sqlNullableEquals('City', input.City),
         sqlNullableEquals('StateProvince', input.StateProvince),
         sqlNullableEquals('PostalCode', input.PostalCode),
-        `Country = '${escapeSqlLiteral(input.Country)}'`,
+        `Country = '${EscapeSQLString(input.Country)}'`,
     ].join(' AND ');
 
     const existing = await rv.RunView<AddressIDRow>(
@@ -257,7 +253,7 @@ async function demoteOtherPrimaryLinks(
     const existing = await rv.RunView<ExistingLinkRow>(
         {
             EntityName: 'MJ_BizApps_Common: Address Links',
-            ExtraFilter: `EntityID = '${escapeSqlLiteral(entityID)}' AND RecordID = '${escapeSqlLiteral(recordID)}' AND IsPrimary = 1`,
+            ExtraFilter: `EntityID = '${EscapeSQLString(entityID)}' AND RecordID = '${EscapeSQLString(recordID)}' AND IsPrimary = 1`,
             ResultType: 'simple',
             Fields: ['ID', 'AddressID', 'AddressTypeID', 'IsPrimary'],
         },
@@ -313,9 +309,7 @@ export class AttachAddressAction extends BaseAction {
         }
 
         const shared = Metadata.Provider;
-        const entityInfo = shared.Entities.find(
-            (e) => e.Name.toLowerCase() === parsed.Input!.EntityName.toLowerCase(),
-        );
+        const entityInfo = shared.EntityByName(parsed.Input.EntityName);
         if (!entityInfo) {
             return {
                 Success: false,

@@ -1491,6 +1491,15 @@ export class ActivitySyncEngine {
             return;
         }
 
+        if (candidates.length === 0) {
+            issues.push(
+                `Item ${item.ExternalID}: its rule asks for attachments and a sink is registered, ` +
+                    'but the provider returned no attachment candidates (provider ListAttachments is not ' +
+                    'implemented yet or attachments were unavailable), so none were stored.',
+            );
+            return;
+        }
+
         const selection = SelectAttachments(candidates, policy);
         const skipReport = AttachmentSkipReport(item.ExternalID, selection);
         if (skipReport) {

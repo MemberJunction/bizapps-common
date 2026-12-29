@@ -274,4 +274,27 @@ describe('attachment storage (#310) and policy inheritance (#313)', () => {
 
         expect(result.Issues.filter((i) => /attachment/i.test(i))).toEqual([]);
     });
+
+    it('reports an issue when a sink is registered and HasAttachments=true but provider returns no candidates (#310)', async () => {
+        MOCK_STATE.connectionOverrides = {};
+        MOCK_STATE.providerTypeOverrides = {};
+        MOCK_STATE.ruleOverrides = {};
+
+        const store = vi.fn();
+        const { resolver, writer, provider } = harness();
+        const engine = new ActivitySyncEngine(resolver, writer, undefined, { Store: store });
+        const itemWithoutCandidates = { ...ITEM_WITH_ATTACHMENTS, Attachments: undefined };
+        const result = await engine.Run(
+            CONN,
+            { DryRun: false, TriggerType: 'Manual', Limit: 10 },
+            provider,
+            { ID: 'user-1' } as UserInfo,
+            new FixtureActivitySyncProvider([itemWithoutCandidates], 'Message'),
+        );
+
+        expect(store).not.toHaveBeenCalled();
+        expect(result.Issues).toEqual(
+            expect.arrayContaining([expect.stringMatching(/returned no attachment candidates/i)]),
+        );
+    });
 });

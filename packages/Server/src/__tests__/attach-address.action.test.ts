@@ -18,6 +18,7 @@ vi.mock('@memberjunction/core', async (importOriginal) => {
     const actual = await importOriginal<object>();
     const ownProvider = {
         Entities: H.entities,
+        EntityByName: (name: string) => H.entities.find((e) => e.Name.toLowerCase() === name.toLowerCase()),
         BeginEntityTransaction: vi.fn(),
         BeginTransaction: H.beginTransaction,
         CommitTransaction: H.commitTransaction,

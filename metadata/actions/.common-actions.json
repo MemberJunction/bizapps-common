@@ -730,7 +730,7 @@
   },
   {
     "fields": {
-      "Name": "Attach Address",
+      "Name": "Common.AttachAddress",
       "CategoryID": "@lookup:MJ: Action Categories.Name=Common",
       "Description": "Create or reuse a physical Address record and link it to any entity record via AddressLink in a single transaction. Handles AddressType resolution, deduplication, and IsPrimary demotion on the target record.",
       "Type": "Custom",
@@ -955,6 +955,48 @@
           },
           "primaryKey": {
             "ID": "097F76E8-5043-4A80-9877-5FA43614F9B3"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Latitude",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Optional geographic latitude for the newly created Address record."
+          },
+          "primaryKey": {
+            "ID": "70E74A1A-2AEC-44A5-BE78-ACDE6962C8AA"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Longitude",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Optional geographic longitude for the newly created Address record."
+          },
+          "primaryKey": {
+            "ID": "A6BA9FE5-31CC-4DF7-8A07-58791909E99E"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Rank",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Optional integer display rank for the created AddressLink record."
+          },
+          "primaryKey": {
+            "ID": "AC2F7FFD-545A-4FFD-8293-0C08D16083D8"
           }
         }
       ],
