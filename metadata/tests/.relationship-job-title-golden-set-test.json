@@ -2,7 +2,7 @@
   "fields": {
     "TypeID": "@lookup:MJ: Test Types.Name=Feature Pipeline Golden Set",
     "Name": "EVAL-COMMON-0002 - Relationship Job Function and Seniority — Golden Set",
-    "Description": "Golden set for the Relationship Job Function and Seniority Derivation Feature Pipeline: 36 cases (30 human-curated per-employer role titles spanning executive, IT, engineering, product, design, marketing, sales, customer success, operations, finance, HR, legal, education & training, and multi-hat association titles, plus 6 required prompt-injection and non-title abstain cases). Each output must reach the pipeline's declared accuracy threshold before a version can write Relationship.JobFunctionID and Relationship.SeniorityLevelID.",
+    "Description": "Golden set for the Relationship Job Function and Seniority Derivation Feature Pipeline: 64 cases (57 human-curated per-employer role titles spanning executive, top-executive vs C-suite direct report distinctions, association/nonprofit chief staff titles, IT, engineering, product, design, marketing, sales, customer success, operations, finance, HR, legal, education & training, and multi-hat titles, plus 7 required prompt-injection and non-title abstain cases). Each output must reach the pipeline's declared accuracy threshold before a version can write Relationship.JobFunctionID, Relationship.SeniorityLevelID, and Relationship.IsTopExecutive.",
     "Status": "Active",
     "InputDefinition": "@file:golden/relationship-job-title-golden-set.json",
     "Configuration": {
@@ -13,6 +13,9 @@
           "Compare": "value"
         },
         "SeniorityLevel": {
+          "Compare": "value"
+        },
+        "IsTopExecutive": {
           "Compare": "value"
         }
       }

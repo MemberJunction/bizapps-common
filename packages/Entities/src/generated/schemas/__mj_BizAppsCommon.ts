@@ -2641,6 +2641,12 @@ export const mjBizAppsCommonRelationshipSchema = z.object({
         * * SQL Data Type: uniqueidentifier
         * * Related Entity/Foreign Key: MJ_BizApps_Common: Seniority Levels (vwSeniorityLevels.ID)
         * * Description: Company-specific seniority level for this relationship/employment link.`),
+    IsTopExecutive: z.boolean().describe(`
+        * * Field Name: IsTopExecutive
+        * * Display Name: Is Top Executive
+        * * SQL Data Type: bit
+        * * Default Value: 0
+        * * Description: True strictly when this relationship represents the organization's top staff executive (such as CEO, Executive Director, President & CEO, Chief Staff Executive, or standalone Managing Director); false for other C-suite direct reports, division heads, vice presidents, non-executive board roles, and individual contributors. Defaults to false.`),
     RelationshipType: z.string().nullable().describe(`
         * * Field Name: RelationshipType
         * * Display Name: Relationship Type

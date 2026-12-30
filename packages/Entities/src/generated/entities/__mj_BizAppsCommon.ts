@@ -7333,6 +7333,20 @@ export class mjBizAppsCommonRelationshipEntity extends BaseEntity<mjBizAppsCommo
     }
 
     /**
+    * * Field Name: IsTopExecutive
+    * * Display Name: Is Top Executive
+    * * SQL Data Type: bit
+    * * Default Value: 0
+    * * Description: True strictly when this relationship represents the organization's top staff executive (such as CEO, Executive Director, President & CEO, Chief Staff Executive, or standalone Managing Director); false for other C-suite direct reports, division heads, vice presidents, non-executive board roles, and individual contributors. Defaults to false.
+    */
+    get IsTopExecutive(): boolean {
+        return this.Get('IsTopExecutive');
+    }
+    set IsTopExecutive(value: boolean) {
+        this.Set('IsTopExecutive', value);
+    }
+
+    /**
     * * Field Name: RelationshipType
     * * Display Name: Relationship Type
     * * SQL Data Type: nvarchar(100)

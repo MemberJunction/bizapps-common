@@ -2,7 +2,7 @@
   {
     "fields": {
       "Name": "Relationship Job Function and Seniority Derivation",
-      "Description": "Derives per-employer primary job function and seniority level FK fields from a person-to-organization relationship's Title using LLM inference with title-keyed deduplicating feature value caching and checksum change detection.",
+      "Description": "Derives per-employer primary job function, seniority level FK fields, and top staff executive classification (IsTopExecutive) from a person-to-organization relationship's Title and RelationshipType using LLM inference with title-and-relationship-type-keyed deduplicating feature value caching and checksum change detection.",
       "CategoryID": "@lookup:MJ: Record Process Categories.Name=Feature Pipeline",
       "PromptID": "9EE7F9D9-939A-4CFD-8C38-5784D3D14622",
       "WorkType": "Infer",
@@ -15,7 +15,8 @@
       "OutputMapping": {
         "fields": {
           "JobFunctionID": "$.JobFunction",
-          "SeniorityLevelID": "$.SeniorityLevel"
+          "SeniorityLevelID": "$.SeniorityLevel",
+          "IsTopExecutive": "$.IsTopExecutive"
         },
         "fieldLookups": {
           "JobFunctionID": {
@@ -30,12 +31,13 @@
       },
       "Configuration": {
         "Name": "Relationship Job Function and Seniority Derivation",
-        "Description": "Derives per-employer primary job function and seniority level FK fields from a person-to-organization relationship's Title using LLM inference with title-keyed deduplicating feature value caching and checksum change detection.",
+        "Description": "Derives per-employer primary job function, seniority level FK fields, and top staff executive classification (IsTopExecutive) from a person-to-organization relationship's Title and RelationshipType using LLM inference with title-and-relationship-type-keyed deduplicating feature value caching and checksum change detection.",
         "PromptID": "9EE7F9D9-939A-4CFD-8C38-5784D3D14622",
         "ProcessorExtensionKey": "JobFunctionSeniorityInferProcessor",
         "Context": {
           "Fields": [
-            "Title"
+            "Title",
+            "RelationshipType"
           ],
           "RecordAsUserMessage": true
         },
@@ -87,12 +89,25 @@
               "LookupMatchField": "Name",
               "OnLookupMiss": "fail"
             }
+          },
+          {
+            "Ref": "$.IsTopExecutive",
+            "Name": "IsTopExecutive",
+            "FeatureKind": "categorical",
+            "ConfidenceRef": "$.IsTopExecutiveConfidence",
+            "MinConfidence": 0.5,
+            "OnLowConfidence": "null",
+            "Target": {
+              "Mode": "field",
+              "EntityFieldName": "IsTopExecutive"
+            }
           }
         ],
         "Caching": {
           "Cacheable": true,
           "KeyFields": [
-            "Title"
+            "Title",
+            "RelationshipType"
           ],
           "TTLSeconds": 2592000,
           "Scope": "pipeline"

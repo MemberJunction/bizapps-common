@@ -209,8 +209,8 @@ test('Relationship Feature Pipeline classifies per-employer Title into JobFuncti
 
     assert.equal(spec.PromptID.toUpperCase(), prompt.primaryKey.ID.toUpperCase());
     assert.equal(spec.ProcessorExtensionKey, 'JobFunctionSeniorityInferProcessor');
-    assert.deepEqual(spec.Context, { Fields: ['Title'], RecordAsUserMessage: true });
-    assert.deepEqual(spec.Caching, { Cacheable: true, KeyFields: ['Title'], TTLSeconds: 2592000, Scope: 'pipeline' });
+    assert.deepEqual(spec.Context, { Fields: ['Title', 'RelationshipType'], RecordAsUserMessage: true });
+    assert.deepEqual(spec.Caching, { Cacheable: true, KeyFields: ['Title', 'RelationshipType'], TTLSeconds: 2592000, Scope: 'pipeline' });
     assert.deepEqual(spec.Watermark, { Enabled: true, Strategy: 'Checksum' });
     assert.equal(spec.CaptureReasoning, true);
     assert.deepEqual(spec.Activation, {
@@ -240,12 +240,25 @@ test('Relationship Feature Pipeline classifies per-employer Title into JobFuncti
     assert.equal(slOut.Target.EntityFieldName, 'SeniorityLevelID');
     assert.equal(slOut.Target.OnLookupMiss, 'fail');
 
+    const topExecOut = spec.Outputs.find((o) => o.Name === 'IsTopExecutive');
+    assert.ok(topExecOut, 'IsTopExecutive output missing');
+    assert.equal(topExecOut.Ref, '$.IsTopExecutive');
+    assert.equal(topExecOut.FeatureKind, 'categorical');
+    assert.equal(topExecOut.ConfidenceRef, '$.IsTopExecutiveConfidence');
+    assert.equal(topExecOut.MinConfidence, 0.5);
+    assert.equal(topExecOut.OnLowConfidence, 'null');
+    assert.equal(topExecOut.Target.Mode, 'field');
+    assert.equal(topExecOut.Target.EntityFieldName, 'IsTopExecutive');
+
     assert.deepEqual(outputMapping.fields, {
         JobFunctionID: '$.JobFunction',
         SeniorityLevelID: '$.SeniorityLevel',
+        IsTopExecutive: '$.IsTopExecutive',
     });
     assert.equal(outputMapping.fieldLookups.JobFunctionID.onLookupMiss, 'fail');
     assert.equal(outputMapping.fieldLookups.SeniorityLevelID.onLookupMiss, 'fail');
+    assert.match(template, /"IsTopExecutive":\s*true/);
+    assert.match(template, /"IsTopExecutive":\s*false/);
 });
 
 test('golden-set fixtures reference valid Active taxonomy values, valid LabelQuality hashes, and Required specification cases', () => {
@@ -295,17 +308,30 @@ test('golden-set fixtures reference valid Active taxonomy values, valid LabelQua
 
     // 2. Relationship golden set (EVAL-COMMON-0002)
     const relGolden = readJson('metadata/tests/golden/relationship-job-title-golden-set.json');
-    assert.equal(relGolden.Cases.length, 36);
+    assert.equal(relGolden.Cases.length, 68);
     const relHuman = relGolden.Cases.filter((c) => c.LabelSource === 'human');
     const relSpec = relGolden.Cases.filter((c) => c.LabelSource === 'specification');
-    assert.equal(relHuman.length, 30);
-    assert.equal(relSpec.length, 6);
+    assert.equal(relHuman.length, 61);
+    assert.equal(relSpec.length, 7);
     for (const c of relSpec) {
         assert.equal(c.Required, true, `Relationship spec case ${c.ID} must be Required`);
     }
     const coveredFunctions = new Set();
+    let topExecPositives = 0;
+    let topExecNegatives = 0;
     for (const c of relGolden.Cases) {
         assert.equal(typeof c.Input.Title, 'string', `Relationship case ${c.ID} missing Input.Title`);
+        assert.ok(
+            Array.isArray(c.Expected.IsTopExecutive) &&
+                c.Expected.IsTopExecutive.length === 1 &&
+                (c.Expected.IsTopExecutive[0] === 'true' || c.Expected.IsTopExecutive[0] === 'false'),
+            `Relationship case ${c.ID} must specify Expected.IsTopExecutive as ['true'] or ['false'] (GoldenSetScorer expects string labels)`
+        );
+        if (c.Expected.IsTopExecutive[0] === 'true') {
+            topExecPositives++;
+        } else {
+            topExecNegatives++;
+        }
         for (const fn of c.Expected.JobFunction || []) {
             assert.ok(activeJobFunctions.has(fn), `Unknown JobFunction '${fn}' in relationship case ${c.ID}`);
             coveredFunctions.add(fn);
@@ -314,6 +340,18 @@ test('golden-set fixtures reference valid Active taxonomy values, valid LabelQua
             assert.ok(activeSeniorityLevels.has(sl), `Unknown SeniorityLevel '${sl}' in relationship case ${c.ID}`);
         }
     }
+    assert.ok(topExecPositives >= 16, `Expected >=16 IsTopExecutive positive cases, got ${topExecPositives}`);
+    assert.ok(topExecNegatives >= 45, `Expected >=45 IsTopExecutive negative cases, got ${topExecNegatives}`);
+    const presidentEmployee = relGolden.Cases.find(
+        (c) => c.Input.Title === 'President' && c.Input.RelationshipType === 'Employee'
+    );
+    const presidentBoard = relGolden.Cases.find(
+        (c) => c.Input.Title === 'President' && c.Input.RelationshipType === 'Board Member'
+    );
+    assert.ok(presidentEmployee, 'Expected paired President + Employee case');
+    assert.ok(presidentBoard, 'Expected paired President + Board Member case');
+    assert.deepEqual(presidentEmployee.Expected.IsTopExecutive, ['true']);
+    assert.deepEqual(presidentBoard.Expected.IsTopExecutive, ['false']);
     for (const requiredDomain of ['Executive', 'Information Technology', 'Marketing', 'Finance', 'Operations', 'Education & Training']) {
         assert.ok(coveredFunctions.has(requiredDomain), `Relationship golden set should cover '${requiredDomain}'`);
     }
