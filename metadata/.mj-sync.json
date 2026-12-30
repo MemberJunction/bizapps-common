@@ -38,7 +38,9 @@
     "prompts",
     "record-processes",
     "tests",
-    "chief-of-staff-skills"
+    "chief-of-staff-skills",
+    "record-digest-types",
+    "record-digest-type-sources"
   ],
   "sqlLogging": {
     "enabled": true,
