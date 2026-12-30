@@ -34,6 +34,18 @@ export const MIN_CLASSIFICATION_CONFIDENCE = 0.5;
 /** Canonical seniority label reserved exclusively for abstentions. */
 const UNKNOWN_SENIORITY_NORMALIZED = 'unknown';
 
+/** Canonical job function required for a confident `IsTopExecutive: true` staff leadership classification. */
+const TOP_EXECUTIVE_JOB_FUNCTION_NORMALIZED = 'executive';
+
+/** Seniority levels incompatible with a confident `IsTopExecutive: true` staff leadership classification. */
+const NON_TOP_EXECUTIVE_SENIORITY_LEVELS = new Set([
+    'unknown',
+    'board member',
+    'individual contributor',
+    'team lead',
+    'manager',
+]);
+
 /** One validated child entry in a People pipeline `Functions` output array. */
 export interface ValidatedJobFunctionItem {
     JobFunctionID: string;
@@ -139,6 +151,7 @@ export function ValidateJobFunctionSeniorityPayload(
     const hasPeopleFunctions = outputNames.has('JobFunctions');
     const hasRelationshipFunction = outputNames.has('JobFunction');
     const hasSeniority = outputNames.has('SeniorityLevel');
+    const hasIsTopExecutive = outputNames.has('IsTopExecutive');
 
     const normalized: Record<string, unknown> = { ...payload };
 
@@ -203,6 +216,69 @@ export function ValidateJobFunctionSeniorityPayload(
                 valid: false,
                 errorMessage: "Abstention with SeniorityLevel 'Unknown' must return JobFunction as null.",
             };
+        }
+    }
+
+    if (hasIsTopExecutive) {
+        const isTopExecutive = normalized['IsTopExecutive'];
+        if (typeof isTopExecutive !== 'boolean') {
+            return {
+                valid: false,
+                errorMessage: 'IsTopExecutive must be a strict boolean (true or false).',
+            };
+        }
+        const isTopExecutiveConfidence = normalized['IsTopExecutiveConfidence'];
+        if (!isValidConfidence(isTopExecutiveConfidence)) {
+            return {
+                valid: false,
+                errorMessage: 'IsTopExecutiveConfidence must be a finite number between 0 and 1.',
+            };
+        }
+        if (hasSeniority && isUnknownSeniority(normalized['SeniorityLevel'])) {
+            if (isTopExecutive) {
+                return {
+                    valid: false,
+                    errorMessage: "Abstention with SeniorityLevel 'Unknown' must return IsTopExecutive as false.",
+                };
+            }
+            if (isTopExecutiveConfidence >= MIN_CLASSIFICATION_CONFIDENCE) {
+                return {
+                    valid: false,
+                    errorMessage: `Abstention with SeniorityLevel 'Unknown' requires IsTopExecutiveConfidence < ${MIN_CLASSIFICATION_CONFIDENCE}.`,
+                };
+            }
+        }
+        if (isTopExecutive && isTopExecutiveConfidence >= MIN_CLASSIFICATION_CONFIDENCE) {
+            if (hasSeniority) {
+                const seniorityStr =
+                    typeof normalized['SeniorityLevel'] === 'string' ? normalized['SeniorityLevel'] : '';
+                const seniorityConf = normalized['SeniorityConfidence'];
+                if (
+                    NON_TOP_EXECUTIVE_SENIORITY_LEVELS.has(seniorityStr.trim().toLowerCase()) ||
+                    typeof seniorityConf !== 'number' ||
+                    seniorityConf < MIN_CLASSIFICATION_CONFIDENCE
+                ) {
+                    return {
+                        valid: false,
+                        errorMessage: `Confident IsTopExecutive=true requires a compatible SeniorityLevel with SeniorityConfidence >= ${MIN_CLASSIFICATION_CONFIDENCE} (got '${seniorityStr}', confidence ${String(seniorityConf)}).`,
+                    };
+                }
+            }
+            if (hasRelationshipFunction) {
+                const jobFn = normalized['JobFunction'];
+                const jobFnConf = normalized['JobFunctionConfidence'];
+                if (
+                    typeof jobFn !== 'string' ||
+                    jobFn.trim().toLowerCase() !== TOP_EXECUTIVE_JOB_FUNCTION_NORMALIZED ||
+                    typeof jobFnConf !== 'number' ||
+                    jobFnConf < MIN_CLASSIFICATION_CONFIDENCE
+                ) {
+                    return {
+                        valid: false,
+                        errorMessage: `Confident IsTopExecutive=true requires JobFunction 'Executive' with JobFunctionConfidence >= ${MIN_CLASSIFICATION_CONFIDENCE} (got '${String(jobFn)}', confidence ${String(jobFnConf)}).`,
+                    };
+                }
+            }
         }
     }
 

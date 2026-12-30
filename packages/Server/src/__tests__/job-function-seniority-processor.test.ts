@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Metadata, UserInfo } from '@memberjunction/core';
 import { MJGlobal } from '@memberjunction/global';
 import { ConfidenceFloor, type DataFeatureOutput, type DataFeatureSpec, type ResolvedConstraint } from '@memberjunction/feature-pipelines';
-import { InferProcessor } from '@memberjunction/feature-pipelines-engine';
+import { GoldenSetScorer, InferProcessor, type GoldenAnswer, type GoldenCase } from '@memberjunction/feature-pipelines-engine';
 import type { RecordProcessorContext, RecordRef } from '@memberjunction/record-set-processor-base';
 import {
     JobFunctionSeniorityInferProcessor,
@@ -394,5 +397,209 @@ describe('JobFunctionSeniorityInferProcessor', () => {
         );
         expect(outcome.valid).toBe(false);
         expect(outcome.errorMessage).toContain("Lookup constraint for 'JobFunctions' resolved no active allowed values");
+    });
+
+    it('validates IsTopExecutive strict boolean, confidence bounds, abstention invariant, and seniority compatibility', () => {
+        const relationshipWithTopExec: DataFeatureOutput[] = [
+            ...RELATIONSHIP_OUTPUTS,
+            {
+                Ref: '$.IsTopExecutive',
+                Name: 'IsTopExecutive',
+                FeatureKind: 'categorical',
+                ConfidenceRef: '$.IsTopExecutiveConfidence',
+                MinConfidence: 0.5,
+                OnLowConfidence: 'null',
+                Target: {
+                    Mode: 'field',
+                    EntityFieldName: 'IsTopExecutive',
+                },
+            },
+        ];
+
+        // Valid top executive (CEO / Executive Director)
+        const validCeo = ValidateJobFunctionSeniorityPayload(relationshipWithTopExec, {
+            JobFunction: 'Executive',
+            JobFunctionConfidence: 0.98,
+            SeniorityLevel: 'C-Level',
+            SeniorityConfidence: 0.98,
+            IsTopExecutive: true,
+            IsTopExecutiveConfidence: 0.97,
+            Reasoning: 'Organization chief executive.',
+        });
+        expect(validCeo.valid).toBe(true);
+        expect(validCeo.payload?.['IsTopExecutive']).toBe(true);
+
+        // Valid non-top-executive C-suite direct report (CFO)
+        const validCfo = ValidateJobFunctionSeniorityPayload(relationshipWithTopExec, {
+            JobFunction: 'Finance',
+            JobFunctionConfidence: 0.95,
+            SeniorityLevel: 'C-Level',
+            SeniorityConfidence: 0.96,
+            IsTopExecutive: false,
+            IsTopExecutiveConfidence: 0.95,
+            Reasoning: 'C-suite direct report, not top staff executive.',
+        });
+        expect(validCfo.valid).toBe(true);
+        expect(validCfo.payload?.['IsTopExecutive']).toBe(false);
+
+        // Rejects stringified boolean "true"
+        const stringBool = ValidateJobFunctionSeniorityPayload(relationshipWithTopExec, {
+            JobFunction: 'Executive',
+            JobFunctionConfidence: 0.95,
+            SeniorityLevel: 'C-Level',
+            SeniorityConfidence: 0.95,
+            IsTopExecutive: 'true',
+            IsTopExecutiveConfidence: 0.95,
+        });
+        expect(stringBool.valid).toBe(false);
+        expect(stringBool.errorMessage).toContain('strict boolean');
+
+        // Rejects missing / out-of-range IsTopExecutiveConfidence
+        const badConf = ValidateJobFunctionSeniorityPayload(relationshipWithTopExec, {
+            JobFunction: 'Executive',
+            JobFunctionConfidence: 0.95,
+            SeniorityLevel: 'C-Level',
+            SeniorityConfidence: 0.95,
+            IsTopExecutive: true,
+            IsTopExecutiveConfidence: 1.5,
+        });
+        expect(badConf.valid).toBe(false);
+        expect(badConf.errorMessage).toContain('IsTopExecutiveConfidence');
+
+        // Rejects IsTopExecutive=true on Unknown abstention
+        const badAbstainTrue = ValidateJobFunctionSeniorityPayload(relationshipWithTopExec, {
+            JobFunction: null,
+            JobFunctionConfidence: 0,
+            SeniorityLevel: 'Unknown',
+            SeniorityConfidence: 0,
+            IsTopExecutive: true,
+            IsTopExecutiveConfidence: 0,
+        });
+        expect(badAbstainTrue.valid).toBe(false);
+        expect(badAbstainTrue.errorMessage).toContain('IsTopExecutive as false');
+
+        // Rejects high-confidence IsTopExecutive on Unknown abstention
+        const badAbstainConf = ValidateJobFunctionSeniorityPayload(relationshipWithTopExec, {
+            JobFunction: null,
+            JobFunctionConfidence: 0,
+            SeniorityLevel: 'Unknown',
+            SeniorityConfidence: 0,
+            IsTopExecutive: false,
+            IsTopExecutiveConfidence: 0.9,
+        });
+        expect(badAbstainConf.valid).toBe(false);
+        expect(badAbstainConf.errorMessage).toContain(`IsTopExecutiveConfidence < ${MIN_CLASSIFICATION_CONFIDENCE}`);
+
+        // Accepts valid abstention with IsTopExecutive: false, confidence: 0
+        const validAbstain = ValidateJobFunctionSeniorityPayload(relationshipWithTopExec, {
+            JobFunction: null,
+            JobFunctionConfidence: 0,
+            SeniorityLevel: 'Unknown',
+            SeniorityConfidence: 0,
+            IsTopExecutive: false,
+            IsTopExecutiveConfidence: 0,
+        });
+        expect(validAbstain.valid).toBe(true);
+
+        // Rejects IsTopExecutive=true for Board Member or Individual Contributor
+        const boardTopExec = ValidateJobFunctionSeniorityPayload(relationshipWithTopExec, {
+            JobFunction: 'Executive',
+            JobFunctionConfidence: 0.9,
+            SeniorityLevel: 'Board Member',
+            SeniorityConfidence: 0.95,
+            IsTopExecutive: true,
+            IsTopExecutiveConfidence: 0.85,
+        });
+        expect(boardTopExec.valid).toBe(false);
+        expect(boardTopExec.errorMessage).toContain('compatible SeniorityLevel');
+
+        // Rejects IsTopExecutive=true when JobFunction is null or low-confidence SeniorityLevel (M12)
+        const nullFnTopExec = ValidateJobFunctionSeniorityPayload(relationshipWithTopExec, {
+            JobFunction: null,
+            JobFunctionConfidence: 0,
+            SeniorityLevel: 'C-Level',
+            SeniorityConfidence: 0.2,
+            IsTopExecutive: true,
+            IsTopExecutiveConfidence: 0.9,
+        });
+        expect(nullFnTopExec.valid).toBe(false);
+        expect(nullFnTopExec.errorMessage).toContain('compatible SeniorityLevel');
+
+        const nullFnHighSeniority = ValidateJobFunctionSeniorityPayload(relationshipWithTopExec, {
+            JobFunction: null,
+            JobFunctionConfidence: 0,
+            SeniorityLevel: 'C-Level',
+            SeniorityConfidence: 0.9,
+            IsTopExecutive: true,
+            IsTopExecutiveConfidence: 0.9,
+        });
+        expect(nullFnHighSeniority.valid).toBe(false);
+        expect(nullFnHighSeniority.errorMessage).toContain("JobFunction 'Executive'");
+
+        // Rejects functional non-Executive VP with IsTopExecutive=true (M12)
+        const financeVpTopExec = ValidateJobFunctionSeniorityPayload(relationshipWithTopExec, {
+            JobFunction: 'Finance',
+            JobFunctionConfidence: 0.92,
+            SeniorityLevel: 'Vice President',
+            SeniorityConfidence: 0.92,
+            IsTopExecutive: true,
+            IsTopExecutiveConfidence: 0.9,
+        });
+        expect(financeVpTopExec.valid).toBe(false);
+        expect(financeVpTopExec.errorMessage).toContain("JobFunction 'Executive'");
+
+        // Accepts Executive Director (Director seniority) and designated Chief Staff EVP (Vice President seniority)
+        const execDirValid = ValidateJobFunctionSeniorityPayload(relationshipWithTopExec, {
+            JobFunction: 'Executive',
+            JobFunctionConfidence: 0.95,
+            SeniorityLevel: 'Director',
+            SeniorityConfidence: 0.85,
+            IsTopExecutive: true,
+            IsTopExecutiveConfidence: 0.96,
+        });
+        expect(execDirValid.valid).toBe(true);
+
+        const chiefStaffEvpValid = ValidateJobFunctionSeniorityPayload(relationshipWithTopExec, {
+            JobFunction: 'Executive',
+            JobFunctionConfidence: 0.95,
+            SeniorityLevel: 'Vice President',
+            SeniorityConfidence: 0.88,
+            IsTopExecutive: true,
+            IsTopExecutiveConfidence: 0.94,
+        });
+        expect(chiefStaffEvpValid.valid).toBe(true);
+    });
+
+    it('scores the real Relationship golden-set fixture with MJ GoldenSetScorer without runtime errors (H1)', () => {
+        const fixturePath = path.resolve(
+            path.dirname(fileURLToPath(import.meta.url)),
+            '../../../../metadata/tests/golden/relationship-job-title-golden-set.json',
+        );
+        const parsed = JSON.parse(readFileSync(fixturePath, 'utf8')) as { Cases: GoldenCase[] };
+        expect(parsed.Cases.length).toBe(68);
+
+        const idealAnswers: GoldenAnswer[] = parsed.Cases.map((c) => {
+            const abstains = new Set(c.ExpectAbstain ?? []);
+            const values: Record<string, string | null> = {};
+            const withheld: string[] = [];
+            for (const [outName, expectedLabels] of Object.entries(c.Expected)) {
+                if (abstains.has(outName)) {
+                    values[outName] = null;
+                    withheld.push(outName);
+                } else {
+                    values[outName] = expectedLabels[0] ?? null;
+                }
+            }
+            return withheld.length > 0
+                ? { CaseID: c.ID, Values: values, Withheld: withheld }
+                : { CaseID: c.ID, Values: values };
+        });
+
+        const score = GoldenSetScorer.Score(parsed.Cases, idealAnswers, 'accuracy');
+        expect(score.Value).toBe(1);
+        expect(score.MeasuredValue).toBe(1);
+        expect(score.RequiredFailures).toEqual([]);
+        expect(score.PerOutput['IsTopExecutive']?.Value).toBe(1);
+        expect(score.PerOutput['IsTopExecutive']?.N).toBe(68);
     });
 });
