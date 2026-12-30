@@ -14,7 +14,10 @@
 --      writeBack.createdChildID) of a Succeeded, non-DryRun ProcessRunDetail
 --      for Record Process 7E030001-A101-4B01-8C01-000000000001 and same PersonID.
 --   4. Matching (JobFunctionID, Sequence, Confidence) item inside that same
---      ProcessRunDetail's output.Functions array.
+--      ProcessRunDetail's output.Functions array, with every JSON and numeric
+--      conversion guarded inside CASE expressions and arbitrary-precision
+--      numeric comparisons so malformed/overflowing historical payloads or
+--      planner predicate reordering can never abort deployment.
 -- Any manually corrected, dry-run, challenger, manual, or ambiguous row retains
 -- Source = 'Manual'.
 --
@@ -47,26 +50,48 @@ UPDATE ${flyway:defaultSchema}."PersonJobFunction" pjf
               LOWER(prd."RecordID") = LOWER(pjf."PersonID"::text)
               OR LOWER(prd."RecordID") = 'id|' || LOWER(pjf."PersonID"::text)
           )
-          AND prd."ResultPayload" IS JSON OBJECT
           AND (
-              (
-                  jsonb_typeof((prd."ResultPayload"::jsonb) -> 'writeBack' -> 'createdChildIDs') = 'array'
-                  AND EXISTS (
-                      SELECT 1
-                        FROM jsonb_array_elements_text((prd."ResultPayload"::jsonb) -> 'writeBack' -> 'createdChildIDs') AS child_id(val)
-                       WHERE LOWER(child_id.val) = LOWER(pjf."ID"::text)
-                  )
+              EXISTS (
+                  SELECT 1
+                    FROM jsonb_array_elements_text(
+                        CASE
+                            WHEN prd."ResultPayload" IS JSON OBJECT
+                             AND jsonb_typeof((prd."ResultPayload"::jsonb) -> 'writeBack' -> 'createdChildIDs') = 'array'
+                            THEN (prd."ResultPayload"::jsonb) -> 'writeBack' -> 'createdChildIDs'
+                            ELSE '[]'::jsonb
+                        END
+                    ) AS child_id(val)
+                   WHERE LOWER(child_id.val) = LOWER(pjf."ID"::text)
               )
-              OR LOWER(COALESCE((prd."ResultPayload"::jsonb) -> 'writeBack' ->> 'createdChildID', '')) = LOWER(pjf."ID"::text)
+              OR (
+                  CASE
+                      WHEN prd."ResultPayload" IS JSON OBJECT
+                      THEN LOWER(COALESCE((prd."ResultPayload"::jsonb) -> 'writeBack' ->> 'createdChildID', ''))
+                      ELSE ''
+                  END = LOWER(pjf."ID"::text)
+              )
           )
-          AND jsonb_typeof((prd."ResultPayload"::jsonb) -> 'output' -> 'Functions') = 'array'
           AND EXISTS (
               SELECT 1
-                FROM jsonb_array_elements((prd."ResultPayload"::jsonb) -> 'output' -> 'Functions') AS fn(elem)
-               WHERE LOWER(COALESCE(fn.elem ->> 'JobFunctionID', '')) = LOWER(pjf."JobFunctionID"::text)
-                 AND (fn.elem ->> 'Sequence') ~ '^[0-9]+$'
-                 AND (fn.elem ->> 'Sequence')::int = pjf."Sequence"
-                 AND (fn.elem ->> 'Confidence') ~ '^[0-9]+(\.[0-9]+)?$'
-                 AND ROUND((fn.elem ->> 'Confidence')::numeric, 4) = pjf."Confidence"
+                FROM jsonb_array_elements(
+                    CASE
+                        WHEN prd."ResultPayload" IS JSON OBJECT
+                         AND jsonb_typeof((prd."ResultPayload"::jsonb) -> 'output' -> 'Functions') = 'array'
+                        THEN (prd."ResultPayload"::jsonb) -> 'output' -> 'Functions'
+                        ELSE '[]'::jsonb
+                    END
+                ) AS fn(elem)
+               WHERE jsonb_typeof(fn.elem) = 'object'
+                 AND LOWER(COALESCE(fn.elem ->> 'JobFunctionID', '')) = LOWER(pjf."JobFunctionID"::text)
+                 AND CASE
+                         WHEN (fn.elem ->> 'Sequence') ~ '^[0-9]+$'
+                         THEN (fn.elem ->> 'Sequence')::numeric = pjf."Sequence"::numeric
+                         ELSE FALSE
+                     END
+                 AND CASE
+                         WHEN (fn.elem ->> 'Confidence') ~ '^[0-9]+(\.[0-9]+)?$'
+                         THEN ROUND((fn.elem ->> 'Confidence')::numeric, 4) = pjf."Confidence"
+                         ELSE FALSE
+                     END
           )
    );

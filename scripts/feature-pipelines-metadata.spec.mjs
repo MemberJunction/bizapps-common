@@ -340,28 +340,33 @@ test('Restamp_Pipeline_Job_Functions migration has paired SQL Server and Postgre
     const tsql = readText(tsqlPath);
     const pg = readText(pgPath);
 
-    // T-SQL: exact pjf.ID in writeBack.createdChildIDs/createdChildID + unmodified timestamps/RecordChange + matching output.Functions
+    // T-SQL: exact pjf.ID in guarded OPENJSON(CASE ... createdChildIDs) + NOT EXISTS RecordChange + TRY_CONVERT tuple match (no OPENJSON...WITH truncation)
     assert.match(tsql, /FROM\s+\[\$\{flyway:defaultSchema\}\]\.\[PersonJobFunction\]/i);
     assert.match(tsql, /pjf\.\[__mj_UpdatedAt\]\s*=\s*pjf\.\[__mj_CreatedAt\]/i);
-    assert.match(tsql, /FROM\s+\[\$\{mjSchema\}\]\.\[RecordChange\]/i);
+    assert.match(tsql, /AND\s+NOT\s+EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+\[\$\{mjSchema\}\]\.\[RecordChange\]/i);
     assert.match(tsql, /FROM\s+\[\$\{mjSchema\}\]\.\[ProcessRunDetail\]/i);
     assert.match(tsql, /pr\.\[DryRun\]\s*=\s*0/i);
-    assert.match(tsql, /OPENJSON\(prd\.\[ResultPayload\],\s*N'\$\.writeBack\.createdChildIDs'\)/i);
-    assert.match(tsql, /OPENJSON\(prd\.\[ResultPayload\],\s*N'\$\.output\.Functions'\)/i);
-    assert.match(tsql, /LOWER\(CAST\(pjf\.\[ID\]\s+AS\s+NVARCHAR\(36\)\)\)/i);
+    assert.match(tsql, /OPENJSON\(\s*CASE\s+WHEN\s+ISJSON\(prd\.\[ResultPayload\]\)\s*=\s*1[\s\S]*?\$\.writeBack\.createdChildIDs/i);
+    assert.match(tsql, /OPENJSON\(\s*CASE\s+WHEN\s+ISJSON\(prd\.\[ResultPayload\]\)\s*=\s*1[\s\S]*?\$\.output\.Functions/i);
+    assert.match(tsql, /JSON_VALUE\(fn\.\[value\],\s*N'\$\.JobFunctionID'\)[\s\S]*?LOWER\(CAST\(pjf\.\[JobFunctionID\]\s+AS\s+NVARCHAR\(36\)\)\)/i);
+    assert.match(tsql, /TRY_CONVERT\(INT,\s*JSON_VALUE\(fn\.\[value\],\s*N'\$\.Sequence'\)\)\s*=\s*pjf\.\[Sequence\]/i);
+    assert.match(tsql, /TRY_CONVERT\(DECIMAL\(5,\s*4\),\s*JSON_VALUE\(fn\.\[value\],\s*N'\$\.Confidence'\)\)\s*=\s*pjf\.\[Confidence\]/i);
+    assert.doesNotMatch(tsql, /OPENJSON[\s\S]*?\bWITH\s*\(/i, 'must not use typed OPENJSON WITH (avoids NVARCHAR(36) truncation and cast errors)');
     assert.match(tsql, /7E030001-A101-4B01-8C01-000000000001/i);
     assert.doesNotMatch(tsql, /FeatureValue/i);
 
-    // PostgreSQL: matching exact pjf.ID + unmodified timestamps/RecordChange + matching output.Functions
+    // PostgreSQL: guarded CASE jsonb_array_elements* + NOT EXISTS RecordChange + range-safe ::numeric tuple match (no ::int overflow)
     assert.match(pg, /UPDATE\s+\$\{flyway:defaultSchema\}\."PersonJobFunction"/i);
     assert.match(pg, /pjf\."__mj_UpdatedAt"\s*=\s*pjf\."__mj_CreatedAt"/i);
-    assert.match(pg, /FROM\s+\$\{mjSchema\}\."RecordChange"/i);
+    assert.match(pg, /AND\s+NOT\s+EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+\$\{mjSchema\}\."RecordChange"/i);
     assert.match(pg, /FROM\s+\$\{mjSchema\}\."ProcessRunDetail"/i);
     assert.match(pg, /pr\."DryRun"\s*=\s*FALSE/i);
-    assert.match(pg, /IS JSON OBJECT/i);
-    assert.match(pg, /jsonb_array_elements_text\(/i);
-    assert.match(pg, /jsonb_array_elements\(/i);
-    assert.match(pg, /LOWER\(pjf\."ID"::text\)/i);
+    assert.match(pg, /jsonb_array_elements_text\(\s*CASE\s+WHEN\s+prd\."ResultPayload"\s+IS\s+JSON\s+OBJECT[\s\S]*?'createdChildIDs'/i);
+    assert.match(pg, /jsonb_array_elements\(\s*CASE\s+WHEN\s+prd\."ResultPayload"\s+IS\s+JSON\s+OBJECT[\s\S]*?'Functions'/i);
+    assert.match(pg, /LOWER\(COALESCE\(fn\.elem\s*->>\s*'JobFunctionID',\s*''\)\)\s*=\s*LOWER\(pjf\."JobFunctionID"::text\)/i);
+    assert.match(pg, /\(fn\.elem\s*->>\s*'Sequence'\)::numeric\s*=\s*pjf\."Sequence"::numeric/i);
+    assert.match(pg, /ROUND\(\(fn\.elem\s*->>\s*'Confidence'\)::numeric,\s*4\)\s*=\s*pjf\."Confidence"/i);
+    assert.doesNotMatch(pg, /::int\b/i, 'must not cast untrusted JSON Sequence to 32-bit ::int (use ::numeric)');
     assert.match(pg, /7E030001-A101-4B01-8C01-000000000001/i);
     assert.doesNotMatch(pg, /FeatureValue/i);
 });
