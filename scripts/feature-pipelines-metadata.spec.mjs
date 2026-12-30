@@ -353,25 +353,32 @@ test('Restamp_Pipeline_Job_Functions migration has paired SQL Server and Postgre
     assert.match(tsql, /LOWER\(ISNULL\(JSON_VALUE\(fe\.\[SafeElem\],\s*N'\$\.JobFunctionID'\),\s*N''\)\)\s*=\s*LOWER\(CAST\(pjf\.\[JobFunctionID\]\s+AS\s+NVARCHAR\(36\)\)\)/i);
     assert.match(tsql, /TRY_CONVERT\(INT,\s*JSON_VALUE\(fe\.\[SafeElem\],\s*N'\$\.Sequence'\)\)\s*=\s*pjf\.\[Sequence\]/i);
     assert.match(tsql, /TRY_CONVERT\(DECIMAL\(5,\s*4\),\s*JSON_VALUE\(fe\.\[SafeElem\],\s*N'\$\.Confidence'\)\)\s*=\s*pjf\.\[Confidence\]/i);
+    assert.match(tsql, /JSON_QUERY\(sp\.\[SafePayload\],\s*N'\$\.writeBack\.createdChildIDs'\)/i);
+    assert.match(tsql, /JSON_VALUE\(sp\.\[SafePayload\],\s*N'\$\.writeBack\.createdChildID'\)/i);
+    assert.match(tsql, /JSON_QUERY\(sp\.\[SafePayload\],\s*N'\$\.output\.Functions'\)/i);
+    assert.doesNotMatch(tsql, /JSON_(?:QUERY|VALUE)\(\s*(?:prd\.\[ResultPayload\]|fn\.\[value\])/i, 'must never pass unsanitized payload/element to JSON_QUERY/JSON_VALUE');
     assert.doesNotMatch(tsql, /OPENJSON[\s\S]*?\bWITH\s*\(/i, 'must not use typed OPENJSON WITH (avoids NVARCHAR(36) truncation and cast errors)');
     assert.doesNotMatch(tsql, /ISJSON\([^)]+\)\s*=\s*1\s+AND\s+JSON_(QUERY|VALUE)/i, 'must sanitize via CASE before JSON_QUERY/JSON_VALUE');
     assert.match(tsql, /7E030001-A101-4B01-8C01-000000000001/i);
     assert.doesNotMatch(tsql, /FeatureValue/i);
 
-    // PostgreSQL: imperative DO $$ block with EXCEPTION WHEN data_exception around ::jsonb and ::numeric, explicit jsonb_typeof checks, zero ::int
+    // PostgreSQL: imperative DO $$ block with EXCEPTION WHEN data_exception THEN CONTINUE around ::jsonb and ::numeric, explicit jsonb_typeof checks, zero ::int
     assert.match(pg, /FROM\s+\$\{flyway:defaultSchema\}\."PersonJobFunction"\s+pjf/i);
     assert.match(pg, /pjf\."__mj_UpdatedAt"\s*=\s*pjf\."__mj_CreatedAt"/i);
     assert.match(pg, /AND\s+NOT\s+EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+\$\{mjSchema\}\."RecordChange"/i);
     assert.match(pg, /FROM\s+\$\{mjSchema\}\."ProcessRunDetail"/i);
     assert.match(pg, /pr\."DryRun"\s*=\s*FALSE/i);
-    assert.match(pg, /v_payload\s*:=\s*v_prd\."ResultPayload"::jsonb;\s*EXCEPTION\s+WHEN\s+data_exception/i);
+    assert.match(pg, /v_payload\s*:=\s*v_prd\."ResultPayload"::jsonb;\s*EXCEPTION\s+WHEN\s+data_exception\s+THEN\s+CONTINUE;/i);
+    assert.match(pg, /IF\s+jsonb_typeof\(v_payload\)\s*<>\s*'object'\s+THEN\s+CONTINUE;\s*END\s+IF;/i);
+    assert.match(pg, /IF\s+jsonb_typeof\(v_writeback\)\s*<>\s*'object'\s+THEN\s+CONTINUE;\s*END\s+IF;/i);
     assert.match(pg, /IF\s+jsonb_typeof\(v_child_ids\)\s*=\s*'array'\s+THEN/i);
-    assert.match(pg, /IF\s+jsonb_typeof\(v_functions\)\s*<>\s*'array'\s+THEN/i);
-    assert.match(pg, /IF\s+jsonb_typeof\(v_elem\)\s*<>\s*'object'\s+THEN/i);
+    assert.match(pg, /IF\s+jsonb_typeof\(v_functions\)\s*<>\s*'array'\s+THEN\s+CONTINUE;\s*END\s+IF;/i);
+    assert.match(pg, /IF\s+jsonb_typeof\(v_elem\)\s*<>\s*'object'\s+THEN\s+CONTINUE;\s*END\s+IF;/i);
     assert.match(pg, /LOWER\(COALESCE\(v_elem\s*->>\s*'JobFunctionID',\s*''\)\)\s*<>\s*LOWER\(v_pjf\."JobFunctionID"::text\)/i);
     assert.match(pg, /v_seq_text::numeric\s*=\s*v_pjf\."Sequence"::numeric/i);
     assert.match(pg, /ROUND\(v_conf_text::numeric,\s*4\)\s*=\s*v_pjf\."Confidence"/i);
-    assert.match(pg, /v_seq_text::numeric[\s\S]*?EXCEPTION\s+WHEN\s+data_exception/i);
+    assert.match(pg, /v_seq_text::numeric[\s\S]*?EXCEPTION\s+WHEN\s+data_exception\s+THEN\s+CONTINUE;/i);
+    assert.equal((pg.match(/EXCEPTION\s+WHEN\s+data_exception\s+THEN\s+CONTINUE;/gi) || []).length, 2);
     assert.doesNotMatch(pg, /::int\b/i, 'must not cast untrusted JSON Sequence to 32-bit ::int (use ::numeric)');
     assert.match(pg, /7E030001-A101-4B01-8C01-000000000001/i);
     assert.doesNotMatch(pg, /FeatureValue/i);
