@@ -46,6 +46,11 @@ export const SCAN_DIRS = [
   'metadata/tests',
 ];
 export const SKIPPED_DIRS = new Set(['node_modules', '.git', 'test-suites']);
+const FIXTURE_PAYLOAD_PREFIX = 'metadata/tests/golden/';
+
+function isFixturePayloadPath(relPosixPath) {
+  return relPosixPath.startsWith(FIXTURE_PAYLOAD_PREFIX);
+}
 
 export const TEST_ID_RE = /^(?:IT|REG|EVAL)-[A-Z0-9]+-\d{4,}$/;
 export const LEGACY_TEST_ID_RE = /^(?:T|IT)\d+$/;
@@ -226,7 +231,7 @@ export function extractTestRecords(parsed, filePath) {
   return { records, errors };
 }
 
-function walkJsonFiles(dirPath) {
+function walkJsonFiles(dirPath, rootDir) {
   const results = [];
   if (!existsSync(dirPath)) return results;
 
@@ -236,9 +241,12 @@ function walkJsonFiles(dirPath) {
   for (const entry of entries) {
     if (SKIPPED_DIRS.has(entry.name)) continue;
     const fullPath = join(dirPath, entry.name);
+    const relPosix = toPosix(relative(rootDir, fullPath));
     if (entry.isDirectory()) {
-      results.push(...walkJsonFiles(fullPath));
+      if (isFixturePayloadPath(`${relPosix}/`)) continue;
+      results.push(...walkJsonFiles(fullPath, rootDir));
     } else if (entry.isFile() && entry.name.endsWith('.json') && entry.name !== '.mj-sync.json') {
+      if (isFixturePayloadPath(relPosix)) continue;
       results.push(fullPath);
     }
   }
@@ -258,7 +266,7 @@ function readWorkingTreeRecords(rootDir, scanDirs = SCAN_DIRS) {
     const absDir = join(rootDir, dir);
     if (!existsSync(absDir)) continue;
 
-    for (const absFile of walkJsonFiles(absDir)) {
+    for (const absFile of walkJsonFiles(absDir, rootDir)) {
       const relFile = toPosix(relative(rootDir, absFile));
       scannedFiles.push(relFile);
       let parsed;
@@ -321,7 +329,8 @@ function readBaseRefRecords(rootDir, baseRef, scanDirs = SCAN_DIRS) {
           line.length > 0 &&
           line.endsWith('.json') &&
           basename(line) !== '.mj-sync.json' &&
-          !toPosix(line).split('/').includes('test-suites'),
+          !toPosix(line).split('/').some((seg) => SKIPPED_DIRS.has(seg)) &&
+          !isFixturePayloadPath(toPosix(line)),
       )
       .sort();
   } catch (err) {

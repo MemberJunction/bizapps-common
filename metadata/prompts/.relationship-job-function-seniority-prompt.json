@@ -1,0 +1,41 @@
+[
+  {
+    "fields": {
+      "Name": "Relationship Job Function and Seniority Derivation",
+      "Description": "Derives the per-employer primary job function and seniority level from a relationship's Title using LLM inference with deduplicating feature value caching.",
+      "TypeID": "@lookup:MJ: AI Prompt Types.Name=Chat",
+      "TemplateText": "@file:templates/relationship-job-function-seniority.template.md",
+      "Status": "Active",
+      "ResponseFormat": "JSON",
+      "SelectionStrategy": "Specific",
+      "PowerPreference": "Lowest",
+      "ParallelizationMode": "None",
+      "Temperature": 0,
+      "Seed": 42,
+      "MaxRetries": 3,
+      "RetryDelayMS": 3000,
+      "RetryStrategy": "Exponential",
+      "PromptRole": "System",
+      "PromptPosition": "First",
+      "CategoryID": "@lookup:MJ: AI Prompt Categories.Name=MJ: System"
+    },
+    "relatedEntities": {
+      "MJ: AI Prompt Models": [
+        {
+          "fields": {
+            "PromptID": "@parent:ID",
+            "ModelID": "@lookup:MJ: AI Models.Name=Gemini 3.1 Flash-Lite",
+            "VendorID": "@lookup:MJ: AI Vendors.Name=Google",
+            "Priority": 1
+          },
+          "primaryKey": {
+            "ID": "AF6D24D1-5053-4C39-8975-17B25D77720A"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "9EE7F9D9-939A-4CFD-8C38-5784D3D14622"
+    }
+  }
+]

@@ -22,6 +22,7 @@ import { LoadLiveMailboxPolicyFromEnv } from './custom/live-mailbox-policy.js';
 import { LoadActivitySyncSandboxFromEnv } from './custom/activity-sync-sandbox.js';
 import { LoadActivityContentCipher } from './custom/activity-content-cipher.js';
 import { LoadBizAppsCommonInboxMessageActions } from './custom/inbox-message-actions.js';
+import { LoadJobFunctionSeniorityInferProcessor } from './custom/job-function-seniority.processor.js';
 import { LoadCommonRecordDigestProviders } from './custom/record-digest-providers.js';
 
 // Import generated GraphQL resolvers
@@ -75,6 +76,8 @@ export function LoadBizAppsCommonServer(): void {
     // Registers BizApps Common's Axis 5 Inbox contextual message actions (link Person, link Organization,
     // log manual communication with explicit consent) with MJGlobal ClassFactory.
     LoadBizAppsCommonInboxMessageActions();
+    // Registers the pre-cache structural validator for the Job Function & Seniority Feature Pipelines.
+    LoadJobFunctionSeniorityInferProcessor();
     // Registers BizApps Common's Record Digest source providers (`common.person.relationships`,
     // `common.party.activities`, `common.org.people`, `common.org.relationships`).
     LoadCommonRecordDigestProviders();
@@ -121,6 +124,15 @@ export {
     LogPersonCommunicationAction,
     LoadBizAppsCommonInboxMessageActions,
 } from './custom/inbox-message-actions.js';
+export {
+    JobFunctionSeniorityInferProcessor,
+    LoadJobFunctionSeniorityInferProcessor,
+    ValidateJobFunctionSeniorityPayload,
+    JOB_FUNCTION_SENIORITY_PROCESSOR_KEY,
+    MIN_CLASSIFICATION_CONFIDENCE,
+    type ValidatedJobFunctionItem,
+    type JobFunctionSeniorityValidationOutcome,
+} from './custom/job-function-seniority.processor.js';
 export {
     COMMON_DIGEST_OWNER_APP,
     COMMON_DIGEST_TYPE_KEYS,

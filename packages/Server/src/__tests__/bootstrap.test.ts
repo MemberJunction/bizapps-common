@@ -32,6 +32,7 @@ const H = vi.hoisted(() => ({
     loadCipher: vi.fn(),
     loadSandbox: vi.fn(() => null),
     loadInboxActions: vi.fn(),
+    loadJobFunctionProcessor: vi.fn(),
     loadRecordDigests: vi.fn(),
 }));
 
@@ -76,6 +77,13 @@ vi.mock('../custom/inbox-message-actions.js', () => ({
     LogPersonCommunicationAction: class {},
     LoadBizAppsCommonInboxMessageActions: H.loadInboxActions,
 }));
+vi.mock('../custom/job-function-seniority.processor.js', () => ({
+    JobFunctionSeniorityInferProcessor: class {},
+    LoadJobFunctionSeniorityInferProcessor: H.loadJobFunctionProcessor,
+    ValidateJobFunctionSeniorityPayload: () => ({ Valid: true, NormalizedPayload: {} }),
+    JOB_FUNCTION_SENIORITY_PROCESSOR_KEY: 'JobFunctionSeniorityInferProcessor',
+    MIN_CLASSIFICATION_CONFIDENCE: 0.5,
+}));
 vi.mock('../custom/record-digest-providers.js', () => ({
     COMMON_DIGEST_OWNER_APP: 'BizApps Common',
     COMMON_DIGEST_TYPE_KEYS: {},
@@ -102,6 +110,7 @@ describe('MJAPI startup wires the seams this package adds', () => {
         H.loadCipher.mockClear();
         H.loadSandbox.mockClear();
         H.loadInboxActions.mockClear();
+        H.loadJobFunctionProcessor.mockClear();
         H.loadRecordDigests.mockClear();
     });
 
@@ -145,6 +154,7 @@ describe('MJAPI startup wires the seams this package adds', () => {
         expect(H.loadSync).toHaveBeenCalled();
         expect(H.loadLog).toHaveBeenCalled();
         expect(H.loadInboxActions).toHaveBeenCalled();
+        expect(H.loadJobFunctionProcessor).toHaveBeenCalled();
         expect(H.loadRecordDigests).toHaveBeenCalled();
     });
 
