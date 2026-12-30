@@ -32,6 +32,7 @@ const H = vi.hoisted(() => ({
     loadCipher: vi.fn(),
     loadSandbox: vi.fn(() => null),
     loadInboxActions: vi.fn(),
+    loadRecordDigests: vi.fn(),
 }));
 
 vi.mock('@mj-biz-apps/common-entities', () => ({}));
@@ -75,6 +76,19 @@ vi.mock('../custom/inbox-message-actions.js', () => ({
     LogPersonCommunicationAction: class {},
     LoadBizAppsCommonInboxMessageActions: H.loadInboxActions,
 }));
+vi.mock('../custom/record-digest-providers.js', () => ({
+    COMMON_DIGEST_OWNER_APP: 'BizApps Common',
+    COMMON_DIGEST_TYPE_KEYS: {},
+    COMMON_DIGEST_PROVIDER_KEYS: {},
+    SanitizeDigestEvidenceText: (s: string) => s,
+    CommonPersonRelationshipsDigestProvider: class {},
+    CommonPartyActivitiesDigestProvider: class {},
+    CommonOrgPeopleDigestProvider: class {},
+    CommonOrgRelationshipsDigestProvider: class {},
+    CreateCommonRecordDigestProviders: () => [],
+    RegisterCommonRecordDigestProviders: () => [],
+    LoadCommonRecordDigestProviders: H.loadRecordDigests,
+}));
 vi.mock('../generated/generated.js', () => ({}));
 vi.mock('../generated/class-registrations-manifest.js', () => ({ CLASS_REGISTRATIONS: [] }));
 
@@ -88,6 +102,7 @@ describe('MJAPI startup wires the seams this package adds', () => {
         H.loadCipher.mockClear();
         H.loadSandbox.mockClear();
         H.loadInboxActions.mockClear();
+        H.loadRecordDigests.mockClear();
     });
 
     it('wraps the factory for sandbox refs, after the factory and the live policy are loaded', () => {
@@ -130,6 +145,7 @@ describe('MJAPI startup wires the seams this package adds', () => {
         expect(H.loadSync).toHaveBeenCalled();
         expect(H.loadLog).toHaveBeenCalled();
         expect(H.loadInboxActions).toHaveBeenCalled();
+        expect(H.loadRecordDigests).toHaveBeenCalled();
     });
 
     it('is idempotent enough to call twice', () => {

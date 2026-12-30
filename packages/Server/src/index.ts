@@ -22,6 +22,7 @@ import { LoadLiveMailboxPolicyFromEnv } from './custom/live-mailbox-policy.js';
 import { LoadActivitySyncSandboxFromEnv } from './custom/activity-sync-sandbox.js';
 import { LoadActivityContentCipher } from './custom/activity-content-cipher.js';
 import { LoadBizAppsCommonInboxMessageActions } from './custom/inbox-message-actions.js';
+import { LoadCommonRecordDigestProviders } from './custom/record-digest-providers.js';
 
 // Import generated GraphQL resolvers
 import './generated/generated.js';
@@ -74,6 +75,9 @@ export function LoadBizAppsCommonServer(): void {
     // Registers BizApps Common's Axis 5 Inbox contextual message actions (link Person, link Organization,
     // log manual communication with explicit consent) with MJGlobal ClassFactory.
     LoadBizAppsCommonInboxMessageActions();
+    // Registers BizApps Common's Record Digest source providers (`common.person.relationships`,
+    // `common.party.activities`, `common.org.people`, `common.org.relationships`).
+    LoadCommonRecordDigestProviders();
 }
 
 export { SyncActivitiesAction, LoadSyncActivitiesAction } from './custom/sync-activities.action.js';
@@ -117,3 +121,34 @@ export {
     LogPersonCommunicationAction,
     LoadBizAppsCommonInboxMessageActions,
 } from './custom/inbox-message-actions.js';
+export {
+    COMMON_DIGEST_OWNER_APP,
+    COMMON_DIGEST_TYPE_KEYS,
+    COMMON_DIGEST_PROVIDER_KEYS,
+    SanitizeDigestEvidenceText,
+    CommonPersonRelationshipsDigestProvider,
+    CommonPartyActivitiesDigestProvider,
+    CommonOrgPeopleDigestProvider,
+    CommonOrgRelationshipsDigestProvider,
+    CreateCommonRecordDigestProviders,
+    RegisterCommonRecordDigestProviders,
+    LoadCommonRecordDigestProviders,
+    type RecordDigestSourceKindLike,
+    type RecordDigestTrustTierLike,
+    type RecordDigestIdentityStatusLike,
+    type RecordDigestLimitReasonLike,
+    type RecordDigestEpochScopeKindLike,
+    type RecordDigestBuildLimitsLike,
+    type RecordDigestProfileInputLike,
+    type RecordDigestTypeSourceLike,
+    type RecordDigestTypeLike,
+    type RecordDigestEvidenceItemLike,
+    type RecordDigestDisambiguationCandidateLike,
+    type RecordDigestRevocationDependencyLike,
+    type RecordDigestSourceEstimateLike,
+    type RecordDigestSourceValidationResultLike,
+    type RecordDigestCollectionContextLike,
+    type RecordDigestCollectionResultLike,
+    type RecordDigestSourceProviderContract,
+    type RecordDigestSourceProviderRegistryLike,
+} from './custom/record-digest-providers.js';
