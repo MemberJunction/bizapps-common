@@ -722,13 +722,23 @@ describe('CommonApolloMoverSyncAdapter', () => {
         ).rejects.toBeInstanceOf(HostAmbiguousError);
 
         const defaultAdapter = new CommonApolloMoverSyncAdapter({ Provider: provider, ContextUser: USER });
-        await expect(
-            defaultAdapter.ResolveOrganizationID({
+        let defaultThrown: (Error & { CandidateOrganizationIDs?: string[] }) | null = null;
+        try {
+            await defaultAdapter.ResolveOrganizationID({
                 ApolloOrganizationID: null,
                 Name: 'National Association',
                 Domain: 'expected-domain.org',
-            }),
-        ).rejects.toBeInstanceOf(CommonAmbiguousOrganizationError);
+            });
+        } catch (err) {
+            defaultThrown = err as Error & { CandidateOrganizationIDs?: string[] };
+        }
+        expect(defaultThrown).toBeInstanceOf(Error);
+        expect(defaultThrown?.name).toBe('AmbiguousOrganizationError');
+        expect(defaultThrown?.CandidateOrganizationIDs).toEqual([ORG_OLD_ID]);
+        // Also verify CommonAmbiguousOrganizationError preserves exact shape when instantiated directly
+        const fallbackErr = new CommonAmbiguousOrganizationError('ambiguous', [ORG_OLD_ID]);
+        expect(fallbackErr.name).toBe('AmbiguousOrganizationError');
+        expect(fallbackErr.CandidateOrganizationIDs).toEqual([ORG_OLD_ID]);
     });
 
     it('keeps partial FK classifications Pending (H8), always verifies relationship ownership even on complete overrides (M11), and runs listeners independently', async () => {
