@@ -1,0 +1,109 @@
+[
+  {
+    "fields": {
+      "Name": "Relationship Job Function and Seniority Derivation",
+      "Description": "Derives per-employer primary job function and seniority level FK fields from a relationship's Title using LLM inference with title-keyed deduplicating feature value caching.",
+      "CategoryID": "@lookup:MJ: Record Process Categories.Name=Feature Pipeline",
+      "PromptID": "9EE7F9D9-939A-4CFD-8C38-5784D3D14622",
+      "WorkType": "Infer",
+      "Status": "Active",
+      "ScopeType": "Filter",
+      "ScopeFilter": "Title IS NOT NULL AND (JobFunctionID IS NULL OR SeniorityLevelID IS NULL)",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Relationships",
+      "OutputMapping": {
+        "fields": {
+          "JobFunctionID": "$.JobFunction",
+          "SeniorityLevelID": "$.SeniorityLevel"
+        },
+        "fieldLookups": {
+          "JobFunctionID": {
+            "matchField": "Name",
+            "onLookupMiss": "fail"
+          },
+          "SeniorityLevelID": {
+            "matchField": "Name",
+            "onLookupMiss": "fail"
+          }
+        }
+      },
+      "Configuration": {
+        "Name": "Relationship Job Function and Seniority Derivation",
+        "Description": "Derives per-employer primary job function and seniority level FK fields from a relationship's Title using LLM inference with title-keyed deduplicating feature value caching.",
+        "PromptID": "9EE7F9D9-939A-4CFD-8C38-5784D3D14622",
+        "Context": {
+          "Fields": [
+            "Title"
+          ],
+          "RecordAsUserMessage": true
+        },
+        "Outputs": [
+          {
+            "Ref": "$.JobFunction",
+            "Name": "JobFunction",
+            "FeatureKind": "categorical",
+            "ConfidenceRef": "$.JobFunctionConfidence",
+            "MinConfidence": 0.5,
+            "OnLowConfidence": "null",
+            "Constraint": {
+              "Type": "lookup",
+              "Entity": "MJ_BizApps_Common: Job Functions",
+              "MatchField": "Name",
+              "DisplayFields": [
+                "Description"
+              ],
+              "Filter": "Status='Active'",
+              "OnViolation": "fail"
+            },
+            "Target": {
+              "Mode": "field",
+              "EntityFieldName": "JobFunctionID",
+              "LookupMatchField": "Name",
+              "OnLookupMiss": "fail"
+            }
+          },
+          {
+            "Ref": "$.SeniorityLevel",
+            "Name": "SeniorityLevel",
+            "FeatureKind": "categorical",
+            "ConfidenceRef": "$.SeniorityConfidence",
+            "MinConfidence": 0.5,
+            "OnLowConfidence": "null",
+            "Constraint": {
+              "Type": "lookup",
+              "Entity": "MJ_BizApps_Common: Seniority Levels",
+              "MatchField": "Name",
+              "DisplayFields": [
+                "Description"
+              ],
+              "Filter": "Status='Active'",
+              "OnViolation": "fail"
+            },
+            "Target": {
+              "Mode": "field",
+              "EntityFieldName": "SeniorityLevelID",
+              "LookupMatchField": "Name",
+              "OnLookupMiss": "fail"
+            }
+          }
+        ],
+        "Caching": {
+          "Cacheable": true,
+          "KeyFields": [
+            "Title"
+          ],
+          "TTLSeconds": 2592000,
+          "Scope": "pipeline"
+        },
+        "CaptureReasoning": true,
+        "Activation": {
+          "GoldenSetTestID": "680642CD-0F99-4AB9-A6A8-81CC0FEF6C2E",
+          "Metric": "accuracy",
+          "Threshold": 0.9
+        }
+      }
+    },
+    "primaryKey": {
+      "ID": "818BCBB4-36DB-4CB8-A959-E7A68748C537"
+    }
+  }
+]

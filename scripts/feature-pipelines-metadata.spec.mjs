@@ -1,0 +1,326 @@
+/**
+ * Validates the Job Function & Seniority Feature Pipelines metadata contract:
+ *  - Both People (`7E030001-...-0001`) and Relationships (`818BCBB4-...-C537`) pipelines
+ *    conform to MJ DataFeatureSpec conventions (`WorkType: 'Infer'`, `RecordAsUserMessage`,
+ *    dynamic lookup constraints, confidence floors, title-keyed dedup caching, golden-set
+ *    activation gates, and `Source: 'static:Derived'` child-row reconciliation).
+ *  - Both prompt templates render `{{ ConstraintBlock }}` and keep deterministic settings
+ *    (`Temperature: 0`, `Seed: 42`).
+ *  - Existing JobFunction and SeniorityLevel UUIDs are preserved unchanged for backwards
+ *    compatibility alongside `Education & Training` and `Unknown`.
+ *  - Every expected label in both golden-set test fixtures matches an Active taxonomy row,
+ *    every `specification` case is `Required: true`, and `job-title-golden-set.json` matches
+ *    its stored `LabelQuality` SHA-256 and Wilson lower-bound thresholds.
+ *  - `metadata/.mj-sync.json` orders `tests` after `record-processes` and taxonomies before
+ *    `prompts` / `record-processes`.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function readJson(relPath) {
+    return JSON.parse(readFileSync(path.join(REPO_ROOT, relPath), 'utf8'));
+}
+
+function readText(relPath) {
+    return readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+}
+
+function parseJsonOrObject(val) {
+    return typeof val === 'string' ? JSON.parse(val) : val;
+}
+
+/** Canonicalizes a JSON value with sorted object keys (matches @memberjunction/global Canonicalize). */
+function canonicalize(value) {
+    if (value === null || typeof value !== 'object') {
+        return JSON.stringify(value);
+    }
+    if (Array.isArray(value)) {
+        return `[${value.map((v) => canonicalize(v)).join(',')}]`;
+    }
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalize(value[k])}`).join(',')}}`;
+}
+
+function wilsonLower95(k, n) {
+    if (n === 0) return 0;
+    const z = 1.959963984540054;
+    const p = k / n;
+    const denom = 1 + (z * z) / n;
+    const centre = (p + (z * z) / (2 * n)) / denom;
+    const half = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / denom;
+    return centre - half;
+}
+
+const LEGACY_JOB_FUNCTION_IDS = [
+    ['Engineering', '7E010001-A101-4B01-8C01-000000000001'],
+    ['Product', '7E010001-A101-4B01-8C01-000000000002'],
+    ['Design', '7E010001-A101-4B01-8C01-000000000003'],
+    ['Marketing', '7E010001-A101-4B01-8C01-000000000004'],
+    ['Sales', '7E010001-A101-4B01-8C01-000000000005'],
+    ['Customer Success', '7E010001-A101-4B01-8C01-000000000006'],
+    ['Operations', '7E010001-A101-4B01-8C01-000000000007'],
+    ['Finance', '7E010001-A101-4B01-8C01-000000000008'],
+    ['Human Resources', '7E010001-A101-4B01-8C01-000000000009'],
+    ['Legal', '7E010001-A101-4B01-8C01-000000000010'],
+    ['Information Technology', '7E010001-A101-4B01-8C01-000000000011'],
+    ['Executive', '7E010001-A101-4B01-8C01-000000000012'],
+];
+
+const LEGACY_SENIORITY_LEVEL_IDS = [
+    ['Individual Contributor', '7E020001-A101-4B01-8C01-000000000001'],
+    ['Team Lead', '7E020001-A101-4B01-8C01-000000000002'],
+    ['Manager', '7E020001-A101-4B01-8C01-000000000003'],
+    ['Director', '7E020001-A101-4B01-8C01-000000000004'],
+    ['Vice President', '7E020001-A101-4B01-8C01-000000000005'],
+    ['Senior Vice President', '7E020001-A101-4B01-8C01-000000000006'],
+    ['C-Level', '7E020001-A101-4B01-8C01-000000000007'],
+    ['Board Member', '7E020001-A101-4B01-8C01-000000000008'],
+];
+
+test('taxonomies preserve all legacy UUIDs and include Education & Training and Unknown', () => {
+    const jobFunctions = readJson('metadata/job-functions/.job-functions.json');
+    const jfByName = new Map(jobFunctions.map((r) => [r.fields.Name, r]));
+
+    for (const [name, expectedId] of LEGACY_JOB_FUNCTION_IDS) {
+        const row = jfByName.get(name);
+        assert.ok(row, `Missing legacy JobFunction '${name}'`);
+        assert.equal(row.primaryKey.ID.toUpperCase(), expectedId);
+        assert.equal(row.fields.Status, 'Active');
+    }
+
+    const edu = jfByName.get('Education & Training');
+    assert.ok(edu, 'Missing Education & Training JobFunction');
+    assert.equal(edu.primaryKey.ID.toUpperCase(), 'E8942FE3-8A0E-458C-83CF-36B6F3862F16');
+    assert.equal(edu.fields.Status, 'Active');
+
+    const seniorityLevels = readJson('metadata/seniority-levels/.seniority-levels.json');
+    const slByName = new Map(seniorityLevels.map((r) => [r.fields.Name, r]));
+
+    for (const [name, expectedId] of LEGACY_SENIORITY_LEVEL_IDS) {
+        const row = slByName.get(name);
+        assert.ok(row, `Missing legacy SeniorityLevel '${name}'`);
+        assert.equal(row.primaryKey.ID.toUpperCase(), expectedId);
+        assert.equal(row.fields.Status, 'Active');
+    }
+
+    const unknown = slByName.get('Unknown');
+    assert.ok(unknown, 'Missing Unknown SeniorityLevel');
+    assert.equal(unknown.primaryKey.ID.toUpperCase(), '778A8B47-C76B-4D71-9EB3-8EB045CBB739');
+    assert.equal(unknown.fields.Sequence, 0);
+    assert.equal(unknown.fields.Status, 'Active');
+});
+
+test('People Feature Pipeline is configured with dynamic lookup constraints, reconciliation, confidence floor, and golden-set activation', () => {
+    const [rp] = readJson('metadata/record-processes/.job-function-seniority-pipeline.json');
+    const [prompt] = readJson('metadata/prompts/.job-function-seniority-prompt.json');
+    const template = readText('metadata/prompts/templates/job-function-seniority.template.md');
+    const goldenTest = readJson('metadata/tests/.job-title-golden-set-test.json');
+
+    assert.equal(rp.primaryKey.ID.toUpperCase(), '7E030001-A101-4B01-8C01-000000000001');
+    assert.equal(rp.fields.WorkType, 'Infer');
+    assert.equal(rp.fields.Status, 'Active');
+    assert.equal(rp.fields.PromptID.toUpperCase(), prompt.primaryKey.ID.toUpperCase());
+    assert.equal(prompt.primaryKey.ID.toUpperCase(), '19736B1D-923B-4BB7-AAE8-9A98D9B25C1E');
+    assert.equal(prompt.fields.Temperature, 0);
+    assert.equal(prompt.fields.Seed, 42);
+    assert.match(template, /\{\{\s*ConstraintBlock\s*\}\}/);
+
+    const spec = parseJsonOrObject(rp.fields.Configuration);
+    const outputMapping = parseJsonOrObject(rp.fields.OutputMapping);
+
+    assert.equal(spec.PromptID.toUpperCase(), prompt.primaryKey.ID.toUpperCase());
+    assert.deepEqual(spec.Context, { Fields: ['CurrentJobTitle'], RecordAsUserMessage: true });
+    assert.deepEqual(spec.Caching, { Cacheable: true, KeyFields: ['CurrentJobTitle'], TTLSeconds: 2592000, Scope: 'pipeline' });
+    assert.equal(spec.CaptureReasoning, true);
+    assert.deepEqual(spec.Activation, {
+        GoldenSetTestID: goldenTest.primaryKey.ID,
+        Metric: 'accuracy',
+        Threshold: 0.9,
+    });
+
+    const jfOut = spec.Outputs.find((o) => o.Name === 'JobFunctions');
+    assert.ok(jfOut, 'JobFunctions output missing');
+    assert.equal(jfOut.Ref, '$.Functions');
+    assert.equal(jfOut.Constraint.Type, 'lookup');
+    assert.equal(jfOut.Constraint.Entity, 'MJ_BizApps_Common: Job Functions');
+    assert.equal(jfOut.Constraint.ItemRef, '$.JobFunctionID');
+    assert.equal(jfOut.Constraint.OnViolation, 'fail');
+    assert.equal(jfOut.Target.Mode, 'child');
+    assert.equal(jfOut.Target.EntityName, 'MJ_BizApps_Common: Person Job Functions');
+
+    const slOut = spec.Outputs.find((o) => o.Name === 'SeniorityLevel');
+    assert.ok(slOut, 'SeniorityLevel output missing');
+    assert.equal(slOut.MinConfidence, 0.5);
+    assert.equal(slOut.OnLowConfidence, 'null');
+    assert.equal(slOut.ConfidenceRef, '$.SeniorityConfidence');
+    assert.equal(slOut.Constraint.Type, 'lookup');
+    assert.equal(slOut.Constraint.Entity, 'MJ_BizApps_Common: Seniority Levels');
+    assert.equal(slOut.Constraint.OnViolation, 'fail');
+    assert.equal(slOut.Target.OnLookupMiss, 'fail');
+
+    assert.equal(outputMapping.fieldLookups.SeniorityLevelID.onLookupMiss, 'fail');
+    const childMapping = outputMapping.childRecords[0];
+    assert.equal(childMapping.entity, 'MJ_BizApps_Common: Person Job Functions');
+    assert.equal(childMapping.map.Source, 'static:Derived');
+    assert.deepEqual(childMapping.reconcile, {
+        keyFields: ['JobFunctionID'],
+        sourceField: 'Source',
+        derivedSourceValue: 'Derived',
+        deleteStale: true,
+    });
+});
+
+test('Relationship Feature Pipeline classifies per-employer Title into JobFunctionID and SeniorityLevelID with caching and golden-set gate', () => {
+    const [rp] = readJson('metadata/record-processes/.relationship-job-function-seniority-pipeline.json');
+    const [prompt] = readJson('metadata/prompts/.relationship-job-function-seniority-prompt.json');
+    const template = readText('metadata/prompts/templates/relationship-job-function-seniority.template.md');
+    const goldenTest = readJson('metadata/tests/.relationship-job-title-golden-set-test.json');
+
+    assert.equal(rp.fields.WorkType, 'Infer');
+    assert.equal(rp.fields.Status, 'Active');
+    assert.equal(rp.fields.EntityID, '@lookup:MJ: Entities.Name=MJ_BizApps_Common: Relationships');
+    assert.equal(rp.fields.PromptID.toUpperCase(), prompt.primaryKey.ID.toUpperCase());
+    assert.equal(prompt.fields.Temperature, 0);
+    assert.equal(prompt.fields.Seed, 42);
+    assert.match(template, /\{\{\s*ConstraintBlock\s*\}\}/);
+
+    const spec = parseJsonOrObject(rp.fields.Configuration);
+    const outputMapping = parseJsonOrObject(rp.fields.OutputMapping);
+
+    assert.equal(spec.PromptID.toUpperCase(), prompt.primaryKey.ID.toUpperCase());
+    assert.deepEqual(spec.Context, { Fields: ['Title'], RecordAsUserMessage: true });
+    assert.deepEqual(spec.Caching, { Cacheable: true, KeyFields: ['Title'], TTLSeconds: 2592000, Scope: 'pipeline' });
+    assert.equal(spec.CaptureReasoning, true);
+    assert.deepEqual(spec.Activation, {
+        GoldenSetTestID: goldenTest.primaryKey.ID,
+        Metric: 'accuracy',
+        Threshold: 0.9,
+    });
+
+    const jfOut = spec.Outputs.find((o) => o.Name === 'JobFunction');
+    assert.ok(jfOut, 'JobFunction output missing');
+    assert.equal(jfOut.MinConfidence, 0.5);
+    assert.equal(jfOut.OnLowConfidence, 'null');
+    assert.equal(jfOut.Constraint.Type, 'lookup');
+    assert.equal(jfOut.Constraint.Entity, 'MJ_BizApps_Common: Job Functions');
+    assert.equal(jfOut.Constraint.MatchField, 'Name');
+    assert.equal(jfOut.Target.Mode, 'field');
+    assert.equal(jfOut.Target.EntityFieldName, 'JobFunctionID');
+    assert.equal(jfOut.Target.OnLookupMiss, 'fail');
+
+    const slOut = spec.Outputs.find((o) => o.Name === 'SeniorityLevel');
+    assert.ok(slOut, 'SeniorityLevel output missing');
+    assert.equal(slOut.MinConfidence, 0.5);
+    assert.equal(slOut.OnLowConfidence, 'null');
+    assert.equal(slOut.Constraint.Type, 'lookup');
+    assert.equal(slOut.Constraint.Entity, 'MJ_BizApps_Common: Seniority Levels');
+    assert.equal(slOut.Target.Mode, 'field');
+    assert.equal(slOut.Target.EntityFieldName, 'SeniorityLevelID');
+    assert.equal(slOut.Target.OnLookupMiss, 'fail');
+
+    assert.deepEqual(outputMapping.fields, {
+        JobFunctionID: '$.JobFunction',
+        SeniorityLevelID: '$.SeniorityLevel',
+    });
+    assert.equal(outputMapping.fieldLookups.JobFunctionID.onLookupMiss, 'fail');
+    assert.equal(outputMapping.fieldLookups.SeniorityLevelID.onLookupMiss, 'fail');
+});
+
+test('golden-set fixtures reference valid Active taxonomy values, valid LabelQuality hashes, and Required specification cases', () => {
+    const activeJobFunctions = new Set(
+        readJson('metadata/job-functions/.job-functions.json')
+            .filter((r) => r.fields.Status === 'Active')
+            .map((r) => r.fields.Name)
+    );
+    const activeSeniorityLevels = new Set(
+        readJson('metadata/seniority-levels/.seniority-levels.json')
+            .filter((r) => r.fields.Status === 'Active')
+            .map((r) => r.fields.Name)
+    );
+
+    // 1. People golden set (EVAL-COMMON-0001)
+    const peopleGolden = readJson('metadata/tests/golden/job-title-golden-set.json');
+    assert.equal(peopleGolden.Cases.length, 58);
+    const peopleLabelled = peopleGolden.Cases.filter((c) => c.LabelSource !== 'specification');
+    const peopleSpec = peopleGolden.Cases.filter((c) => c.LabelSource === 'specification');
+    assert.equal(peopleLabelled.length, 52);
+    assert.equal(peopleSpec.length, 6);
+    for (const c of peopleSpec) {
+        assert.equal(c.Required, true, `People spec case ${c.ID} must be Required`);
+    }
+    for (const c of peopleGolden.Cases) {
+        for (const fn of c.Expected.JobFunctions || []) {
+            assert.ok(activeJobFunctions.has(fn), `Unknown JobFunction '${fn}' in people case ${c.ID}`);
+        }
+        for (const sl of c.Expected.SeniorityLevel || []) {
+            assert.ok(activeSeniorityLevels.has(sl), `Unknown SeniorityLevel '${sl}' in people case ${c.ID}`);
+        }
+    }
+    const computedSha = createHash('sha256')
+        .update(canonicalize({ Cases: peopleLabelled.map((c) => [c.ID, c.Input, c.Expected, c.LabelSource]) }))
+        .digest('hex');
+    assert.equal(peopleGolden.LabelQuality.CasesSha256, computedSha, 'People golden set CasesSha256 mismatch');
+    for (const [output, pair] of Object.entries(peopleGolden.LabelQuality.PerOutput)) {
+        assert.ok(
+            wilsonLower95(pair.AB.Agree, pair.AB.N) >= peopleGolden.LabelQuality.Policy.MinAgreementLower,
+            `${output} AB Wilson lower bound below policy`
+        );
+        assert.ok(
+            wilsonLower95(pair.AC.Agree, pair.AC.N) >= peopleGolden.LabelQuality.Policy.MinAgreementLower,
+            `${output} AC Wilson lower bound below policy`
+        );
+    }
+
+    // 2. Relationship golden set (EVAL-COMMON-0002)
+    const relGolden = readJson('metadata/tests/golden/relationship-job-title-golden-set.json');
+    assert.equal(relGolden.Cases.length, 36);
+    const relHuman = relGolden.Cases.filter((c) => c.LabelSource === 'human');
+    const relSpec = relGolden.Cases.filter((c) => c.LabelSource === 'specification');
+    assert.equal(relHuman.length, 30);
+    assert.equal(relSpec.length, 6);
+    for (const c of relSpec) {
+        assert.equal(c.Required, true, `Relationship spec case ${c.ID} must be Required`);
+    }
+    const coveredFunctions = new Set();
+    for (const c of relGolden.Cases) {
+        assert.equal(typeof c.Input.Title, 'string', `Relationship case ${c.ID} missing Input.Title`);
+        for (const fn of c.Expected.JobFunction || []) {
+            assert.ok(activeJobFunctions.has(fn), `Unknown JobFunction '${fn}' in relationship case ${c.ID}`);
+            coveredFunctions.add(fn);
+        }
+        for (const sl of c.Expected.SeniorityLevel || []) {
+            assert.ok(activeSeniorityLevels.has(sl), `Unknown SeniorityLevel '${sl}' in relationship case ${c.ID}`);
+        }
+    }
+    for (const requiredDomain of ['Executive', 'Information Technology', 'Marketing', 'Finance', 'Operations', 'Education & Training']) {
+        assert.ok(coveredFunctions.has(requiredDomain), `Relationship golden set should cover '${requiredDomain}'`);
+    }
+});
+
+test('metadata/.mj-sync.json orders taxonomies before prompts/record-processes and includes tests after record-processes', () => {
+    const syncConfig = readJson('metadata/.mj-sync.json');
+    const order = syncConfig.directoryOrder;
+    const idx = (name) => order.indexOf(name);
+
+    assert.ok(idx('job-functions') >= 0, 'job-functions missing from directoryOrder');
+    assert.ok(idx('seniority-levels') >= 0, 'seniority-levels missing from directoryOrder');
+    assert.ok(idx('prompts') > idx('job-functions'), 'prompts must follow job-functions');
+    assert.ok(idx('prompts') > idx('seniority-levels'), 'prompts must follow seniority-levels');
+    assert.ok(idx('record-processes') > idx('prompts'), 'record-processes must follow prompts');
+    assert.ok(idx('tests') > idx('record-processes'), 'tests must follow record-processes');
+});
+
+test('Restamp_Pipeline_Job_Functions migration has paired SQL Server and PostgreSQL counterparts', () => {
+    const tsqlPath = 'migrations/V202612300940__v7.2.x__Restamp_Pipeline_Job_Functions.sql';
+    const pgPath = 'migrations-pg/V202612300940__v7.2.x__Restamp_Pipeline_Job_Functions.pg.sql';
+    assert.ok(existsSync(path.join(REPO_ROOT, tsqlPath)), `Missing ${tsqlPath}`);
+    assert.ok(existsSync(path.join(REPO_ROOT, pgPath)), `Missing ${pgPath}`);
+    assert.match(readText(tsqlPath), /UPDATE\s+\[\$\{flyway:defaultSchema\}\]\.\[PersonJobFunction\]/i);
+    assert.match(readText(pgPath), /UPDATE\s+\$\{flyway:defaultSchema\}\."PersonJobFunction"/i);
+});

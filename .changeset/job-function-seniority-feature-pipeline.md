@@ -1,0 +1,5 @@
+---
+'@mj-biz-apps/common-entities': minor
+---
+
+Migrate Job Function and Seniority classification to first-class MemberJunction Feature Pipelines (`Job Function and Seniority Derivation` on `MJ_BizApps_Common: People` and `Relationship Job Function and Seniority Derivation` on `MJ_BizApps_Common: Relationships`). Both pipelines use dynamic database-backed `lookup` constraints rendered via `{{ ConstraintBlock }}`, prompt-injection-resistant system/user message separation (`Context.RecordAsUserMessage`), per-output confidence floors (`MinConfidence: 0.5`), deterministic inference (`Temperature: 0`, `Seed: 42`), title-keyed deduplicating feature value caching, and golden-set activation gates (`EVAL-COMMON-0001` and `EVAL-COMMON-0002`). Adds `Education & Training` to `JobFunction`, `Unknown` (`Sequence: 0`) to `SeniorityLevel`, child-row reconciliation stamping `Source='Derived'` on `PersonJobFunction`, and a dual-engine (SQL Server + PostgreSQL) idempotent data migration restamping previously derived `PersonJobFunction` rows.

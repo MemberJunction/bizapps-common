@@ -45,7 +45,7 @@ export const SCAN_DIRS = [
   'metadata-optional/regression-test',
   'metadata/tests',
 ];
-export const SKIPPED_DIRS = new Set(['node_modules', '.git', 'test-suites']);
+export const SKIPPED_DIRS = new Set(['node_modules', '.git', 'test-suites', 'golden']);
 
 export const TEST_ID_RE = /^(?:IT|REG|EVAL)-[A-Z0-9]+-\d{4,}$/;
 export const LEGACY_TEST_ID_RE = /^(?:T|IT)\d+$/;
@@ -321,7 +321,7 @@ function readBaseRefRecords(rootDir, baseRef, scanDirs = SCAN_DIRS) {
           line.length > 0 &&
           line.endsWith('.json') &&
           basename(line) !== '.mj-sync.json' &&
-          !toPosix(line).split('/').includes('test-suites'),
+          !toPosix(line).split('/').some((seg) => SKIPPED_DIRS.has(seg)),
       )
       .sort();
   } catch (err) {
