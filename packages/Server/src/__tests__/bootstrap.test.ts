@@ -32,6 +32,7 @@ const H = vi.hoisted(() => ({
     loadCipher: vi.fn(),
     loadSandbox: vi.fn(() => null),
     loadInboxActions: vi.fn(),
+    loadPersonPrincipal: vi.fn(),
 }));
 
 vi.mock('@mj-biz-apps/common-entities', () => ({}));
@@ -75,6 +76,13 @@ vi.mock('../custom/inbox-message-actions.js', () => ({
     LogPersonCommunicationAction: class {},
     LoadBizAppsCommonInboxMessageActions: H.loadInboxActions,
 }));
+vi.mock('../custom/person-communication-principal.js', () => ({
+    COMMON_PERSON_PRINCIPAL_DRIVER_CLASS: 'CommonPersonCommunicationPrincipal',
+    CommonPersonCommunicationPrincipal: class {},
+    LoadCommonPersonCommunicationPrincipal: H.loadPersonPrincipal,
+    computePersonEndpointHash: vi.fn(),
+    normalizePersonEndpointAddress: vi.fn(),
+}));
 vi.mock('../generated/generated.js', () => ({}));
 vi.mock('../generated/class-registrations-manifest.js', () => ({ CLASS_REGISTRATIONS: [] }));
 
@@ -88,6 +96,7 @@ describe('MJAPI startup wires the seams this package adds', () => {
         H.loadCipher.mockClear();
         H.loadSandbox.mockClear();
         H.loadInboxActions.mockClear();
+        H.loadPersonPrincipal.mockClear();
     });
 
     it('wraps the factory for sandbox refs, after the factory and the live policy are loaded', () => {
@@ -130,6 +139,7 @@ describe('MJAPI startup wires the seams this package adds', () => {
         expect(H.loadSync).toHaveBeenCalled();
         expect(H.loadLog).toHaveBeenCalled();
         expect(H.loadInboxActions).toHaveBeenCalled();
+        expect(H.loadPersonPrincipal).toHaveBeenCalled();
     });
 
     it('is idempotent enough to call twice', () => {

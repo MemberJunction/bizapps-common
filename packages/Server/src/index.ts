@@ -22,6 +22,7 @@ import { LoadLiveMailboxPolicyFromEnv } from './custom/live-mailbox-policy.js';
 import { LoadActivitySyncSandboxFromEnv } from './custom/activity-sync-sandbox.js';
 import { LoadActivityContentCipher } from './custom/activity-content-cipher.js';
 import { LoadBizAppsCommonInboxMessageActions } from './custom/inbox-message-actions.js';
+import { LoadCommonPersonCommunicationPrincipal } from './custom/person-communication-principal.js';
 
 // Import generated GraphQL resolvers
 import './generated/generated.js';
@@ -74,6 +75,9 @@ export function LoadBizAppsCommonServer(): void {
     // Registers BizApps Common's Axis 5 Inbox contextual message actions (link Person, link Organization,
     // log manual communication with explicit consent) with MJGlobal ClassFactory.
     LoadBizAppsCommonInboxMessageActions();
+    // Registers MJ_BizApps_Common: People's communication principal driver so MJ Communications
+    // resolves Person.Email + active ContactMethod endpoints without changing non-principal callers.
+    LoadCommonPersonCommunicationPrincipal();
 }
 
 export { SyncActivitiesAction, LoadSyncActivitiesAction } from './custom/sync-activities.action.js';
@@ -117,3 +121,11 @@ export {
     LogPersonCommunicationAction,
     LoadBizAppsCommonInboxMessageActions,
 } from './custom/inbox-message-actions.js';
+export {
+    COMMON_PERSON_PRINCIPAL_DRIVER_CLASS,
+    CommonPersonCommunicationPrincipal,
+    LoadCommonPersonCommunicationPrincipal,
+    computePersonEndpointHash,
+    normalizePersonEndpointAddress,
+    type NormalizedPersonEndpointAddress,
+} from './custom/person-communication-principal.js';

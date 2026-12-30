@@ -18,6 +18,8 @@
     "scheduled-jobs",
     "row-level-security-filters",
     "entities",
+    "communication-principals",
+    "entity-communication-message-types",
     "entity-access-policies",
     "entity-fields",
     "entity-settings",

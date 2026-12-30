@@ -1,0 +1,20 @@
+[
+  {
+    "fields": {
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: People",
+      "Name": "People",
+      "Description": "BizApps Common people. Resolves Person.Email at priority 1 followed by active Email ContactMethod rows, and DisplayName (falling back to FirstName + LastName) for FullName.",
+      "DriverClass": "CommonPersonCommunicationPrincipal",
+      "Configuration": {
+        "Slots": {
+          "FullName": "DisplayName"
+        }
+      },
+      "DisplayOrder": 10,
+      "Status": "Active"
+    },
+    "primaryKey": {
+      "ID": "02C5BD54-AEE4-4DB8-A1A3-956A06956969"
+    }
+  }
+]
