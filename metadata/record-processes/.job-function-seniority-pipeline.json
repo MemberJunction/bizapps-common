@@ -2,13 +2,15 @@
   {
     "fields": {
       "Name": "Job Function and Seniority Derivation",
-      "Description": "Derives job functions (plural child rows) and seniority level (FK field) from a person's current job title using LLM inference with deduplicating feature value caching.",
+      "Description": "Derives job functions (plural child rows) and seniority level (FK field) from a person's current job title using LLM inference with deduplicating feature value caching and checksum change detection.",
       "CategoryID": "@lookup:MJ: Record Process Categories.Name=Feature Pipeline",
       "PromptID": "19736B1D-923B-4BB7-AAE8-9A98D9B25C1E",
       "WorkType": "Infer",
       "Status": "Active",
       "ScopeType": "Filter",
-      "ScopeFilter": "CurrentJobTitle IS NOT NULL AND (SeniorityLevelID IS NULL OR ID NOT IN (SELECT PersonID FROM __mj_bizappscommon.vwPersonJobFunctions))",
+      "ScopeFilter": "CurrentJobTitle IS NOT NULL AND LTRIM(RTRIM(CurrentJobTitle)) <> ''",
+      "SkipUnchanged": true,
+      "WatermarkStrategy": "Checksum",
       "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: People",
       "OutputMapping": {
         "fields": {
@@ -44,8 +46,9 @@
       },
       "Configuration": {
         "Name": "Job Function and Seniority Derivation",
-        "Description": "Derives job functions (plural child rows) and seniority level (FK field) from a person's current job title using LLM inference with deduplicating feature value caching.",
+        "Description": "Derives job functions (plural child rows) and seniority level (FK field) from a person's current job title using LLM inference with deduplicating feature value caching and checksum change detection.",
         "PromptID": "19736B1D-923B-4BB7-AAE8-9A98D9B25C1E",
+        "ProcessorExtensionKey": "JobFunctionSeniorityInferProcessor",
         "Context": {
           "Fields": [
             "CurrentJobTitle"
@@ -58,6 +61,8 @@
             "Name": "JobFunctions",
             "FeatureKind": "categorical",
             "ConfidenceRef": "$.Functions[0].Confidence",
+            "MinConfidence": 0.5,
+            "OnLowConfidence": "null",
             "Constraint": {
               "Type": "lookup",
               "Entity": "MJ_BizApps_Common: Job Functions",
@@ -114,6 +119,10 @@
           ],
           "TTLSeconds": 2592000,
           "Scope": "pipeline"
+        },
+        "Watermark": {
+          "Enabled": true,
+          "Strategy": "Checksum"
         },
         "CaptureReasoning": true,
         "Activation": {

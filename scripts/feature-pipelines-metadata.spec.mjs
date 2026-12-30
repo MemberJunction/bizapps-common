@@ -129,14 +129,20 @@ test('People Feature Pipeline is configured with dynamic lookup constraints, rec
     assert.equal(prompt.primaryKey.ID.toUpperCase(), '19736B1D-923B-4BB7-AAE8-9A98D9B25C1E');
     assert.equal(prompt.fields.Temperature, 0);
     assert.equal(prompt.fields.Seed, 42);
+    assert.equal(rp.fields.SkipUnchanged, true);
+    assert.equal(rp.fields.WatermarkStrategy, 'Checksum');
+    assert.equal(rp.fields.ScopeFilter, "CurrentJobTitle IS NOT NULL AND LTRIM(RTRIM(CurrentJobTitle)) <> ''");
     assert.match(template, /\{\{\s*ConstraintBlock\s*\}\}/);
+    assert.match(template, /"SeniorityLevel":\s*"Unknown"/);
 
     const spec = parseJsonOrObject(rp.fields.Configuration);
     const outputMapping = parseJsonOrObject(rp.fields.OutputMapping);
 
     assert.equal(spec.PromptID.toUpperCase(), prompt.primaryKey.ID.toUpperCase());
+    assert.equal(spec.ProcessorExtensionKey, 'JobFunctionSeniorityInferProcessor');
     assert.deepEqual(spec.Context, { Fields: ['CurrentJobTitle'], RecordAsUserMessage: true });
     assert.deepEqual(spec.Caching, { Cacheable: true, KeyFields: ['CurrentJobTitle'], TTLSeconds: 2592000, Scope: 'pipeline' });
+    assert.deepEqual(spec.Watermark, { Enabled: true, Strategy: 'Checksum' });
     assert.equal(spec.CaptureReasoning, true);
     assert.deepEqual(spec.Activation, {
         GoldenSetTestID: goldenTest.primaryKey.ID,
@@ -147,6 +153,8 @@ test('People Feature Pipeline is configured with dynamic lookup constraints, rec
     const jfOut = spec.Outputs.find((o) => o.Name === 'JobFunctions');
     assert.ok(jfOut, 'JobFunctions output missing');
     assert.equal(jfOut.Ref, '$.Functions');
+    assert.equal(jfOut.MinConfidence, 0.5);
+    assert.equal(jfOut.OnLowConfidence, 'null');
     assert.equal(jfOut.Constraint.Type, 'lookup');
     assert.equal(jfOut.Constraint.Entity, 'MJ_BizApps_Common: Job Functions');
     assert.equal(jfOut.Constraint.ItemRef, '$.JobFunctionID');
@@ -188,14 +196,22 @@ test('Relationship Feature Pipeline classifies per-employer Title into JobFuncti
     assert.equal(rp.fields.PromptID.toUpperCase(), prompt.primaryKey.ID.toUpperCase());
     assert.equal(prompt.fields.Temperature, 0);
     assert.equal(prompt.fields.Seed, 42);
+    assert.equal(rp.fields.SkipUnchanged, true);
+    assert.equal(rp.fields.WatermarkStrategy, 'Checksum');
+    assert.match(rp.fields.ScopeFilter, /FromPersonID IS NOT NULL AND ToOrganizationID IS NOT NULL/);
+    assert.match(rp.fields.ScopeFilter, /LTRIM\(RTRIM\(Title\)\)\s*<>\s*''/);
+    assert.match(rp.fields.ScopeFilter, /RelationshipTypeID IN \(/);
     assert.match(template, /\{\{\s*ConstraintBlock\s*\}\}/);
+    assert.match(template, /"JobFunction":\s*null/);
 
     const spec = parseJsonOrObject(rp.fields.Configuration);
     const outputMapping = parseJsonOrObject(rp.fields.OutputMapping);
 
     assert.equal(spec.PromptID.toUpperCase(), prompt.primaryKey.ID.toUpperCase());
+    assert.equal(spec.ProcessorExtensionKey, 'JobFunctionSeniorityInferProcessor');
     assert.deepEqual(spec.Context, { Fields: ['Title'], RecordAsUserMessage: true });
     assert.deepEqual(spec.Caching, { Cacheable: true, KeyFields: ['Title'], TTLSeconds: 2592000, Scope: 'pipeline' });
+    assert.deepEqual(spec.Watermark, { Enabled: true, Strategy: 'Checksum' });
     assert.equal(spec.CaptureReasoning, true);
     assert.deepEqual(spec.Activation, {
         GoldenSetTestID: goldenTest.primaryKey.ID,
@@ -316,11 +332,19 @@ test('metadata/.mj-sync.json orders taxonomies before prompts/record-processes a
     assert.ok(idx('tests') > idx('record-processes'), 'tests must follow record-processes');
 });
 
-test('Restamp_Pipeline_Job_Functions migration has paired SQL Server and PostgreSQL counterparts', () => {
+test('Restamp_Pipeline_Job_Functions migration has paired SQL Server and PostgreSQL counterparts gated on positive pipeline provenance', () => {
     const tsqlPath = 'migrations/V202612300940__v7.2.x__Restamp_Pipeline_Job_Functions.sql';
     const pgPath = 'migrations-pg/V202612300940__v7.2.x__Restamp_Pipeline_Job_Functions.pg.sql';
     assert.ok(existsSync(path.join(REPO_ROOT, tsqlPath)), `Missing ${tsqlPath}`);
     assert.ok(existsSync(path.join(REPO_ROOT, pgPath)), `Missing ${pgPath}`);
-    assert.match(readText(tsqlPath), /UPDATE\s+\[\$\{flyway:defaultSchema\}\]\.\[PersonJobFunction\]/i);
-    assert.match(readText(pgPath), /UPDATE\s+\$\{flyway:defaultSchema\}\."PersonJobFunction"/i);
+    const tsql = readText(tsqlPath);
+    const pg = readText(pgPath);
+    assert.match(tsql, /FROM\s+\[\$\{flyway:defaultSchema\}\]\.\[PersonJobFunction\]/i);
+    assert.match(tsql, /FROM\s+\[\$\{mjSchema\}\]\.\[FeatureValue\]/i);
+    assert.match(tsql, /FROM\s+\[\$\{mjSchema\}\]\.\[ProcessRunDetail\]/i);
+    assert.match(tsql, /7E030001-A101-4B01-8C01-000000000001/i);
+    assert.match(pg, /UPDATE\s+\$\{flyway:defaultSchema\}\."PersonJobFunction"/i);
+    assert.match(pg, /FROM\s+\$\{mjSchema\}\."FeatureValue"/i);
+    assert.match(pg, /FROM\s+\$\{mjSchema\}\."ProcessRunDetail"/i);
+    assert.match(pg, /7E030001-A101-4B01-8C01-000000000001/i);
 });

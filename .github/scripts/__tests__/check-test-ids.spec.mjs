@@ -274,4 +274,12 @@ test('skips golden fixture payload directories under metadata/tests while valida
   assert.equal(res.uniqueCount, 1);
   assert.equal(res.baseCount, 1);
   assert.deepEqual(res.scannedFiles, ['metadata/tests/.job-title-golden-set-test.json']);
+
+  // Unrelated golden/ subdirectories under integration-test or regression-test must still be validated.
+  writeJson(dir, 'metadata-optional/integration-test/tests/golden/bad.json', [
+    testRecord({ id: 'invalid-golden-id', pk: '99999999-9999-4999-8999-999999999999' }),
+  ]);
+  const resOtherGolden = checkTestIds({ rootDir: dir, baseRef: 'HEAD' });
+  assert.equal(resOtherGolden.passed, false);
+  assert.ok(resOtherGolden.errors.some((e) => e.code === 'INVALID_TEST_ID_FORMAT' && e.file === 'metadata-optional/integration-test/tests/golden/bad.json'));
 });
