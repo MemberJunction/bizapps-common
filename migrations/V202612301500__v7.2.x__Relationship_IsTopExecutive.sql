@@ -372,11 +372,25 @@ BEGIN
         [EndDate] = CASE WHEN @EndDate_Clear = 1 THEN NULL ELSE ISNULL(@EndDate, [EndDate]) END,
         [Status] = ISNULL(@Status, [Status]),
         [Notes] = CASE WHEN @Notes_Clear = 1 THEN NULL ELSE ISNULL(@Notes, [Notes]) END,
-        [JobFunctionID] = CASE WHEN @JobFunctionID_Clear = 1 THEN NULL ELSE ISNULL(@JobFunctionID, [JobFunctionID]) END,
-        [SeniorityLevelID] = CASE WHEN @SeniorityLevelID_Clear = 1 THEN NULL ELSE ISNULL(@SeniorityLevelID, [SeniorityLevelID]) END,
+        [JobFunctionID] = CASE
+            WHEN @JobFunctionID_Clear = 1 THEN NULL
+            WHEN @JobFunctionID IS NOT NULL THEN @JobFunctionID
+            WHEN @Title_Clear = 1
+                 OR (@Title IS NOT NULL AND LOWER(LTRIM(RTRIM(@Title))) <> LOWER(LTRIM(RTRIM(ISNULL([Title], N''))))) THEN NULL
+            ELSE [JobFunctionID]
+        END,
+        [SeniorityLevelID] = CASE
+            WHEN @SeniorityLevelID_Clear = 1 THEN NULL
+            WHEN @SeniorityLevelID IS NOT NULL THEN @SeniorityLevelID
+            WHEN @Title_Clear = 1
+                 OR (@Title IS NOT NULL AND LOWER(LTRIM(RTRIM(@Title))) <> LOWER(LTRIM(RTRIM(ISNULL([Title], N''))))) THEN NULL
+            ELSE [SeniorityLevelID]
+        END,
         [IsTopExecutive] = CASE
+            WHEN (@Title_Clear = 1 OR (@Title IS NOT NULL AND LTRIM(RTRIM(@Title)) = N''))
+                 AND NULLIF(LTRIM(RTRIM(ISNULL([Title], N''))), N'') IS NOT NULL THEN 0
             WHEN @IsTopExecutive IS NOT NULL THEN @IsTopExecutive
-            WHEN @Title_Clear = 1 OR (@Title IS NOT NULL AND LTRIM(RTRIM(@Title)) = N'') THEN 0
+            WHEN @Title IS NOT NULL AND LOWER(LTRIM(RTRIM(@Title))) <> LOWER(LTRIM(RTRIM(ISNULL([Title], N'')))) THEN 0
             ELSE [IsTopExecutive]
         END,
         [__mj_UpdatedAt] = GETUTCDATE()

@@ -1263,10 +1263,10 @@ export class CommonApolloMoverSyncAdapter {
         let isTopExecutive: boolean | null = null;
         let classificationStatus: EmployerMoveClassificationStatus = 'Pending';
 
-        // M11: Always verify relationship ownership & destination when CreatedRelationshipID is provided.
-        let relationshipVerified = true;
+        // M11: Fail closed — require a valid PersonID and valid CreatedRelationshipID verified against DB ownership/destination.
+        let relationshipVerified = false;
         let relRow: RelationshipRow | null = null;
-        if (newRelationshipId && IsValidUUID(newRelationshipId)) {
+        if (IsValidUUID(personId) && newRelationshipId && IsValidUUID(newRelationshipId)) {
             relRow = await this.loadVerifiedRelationshipSummary(
                 newRelationshipId,
                 personId,
@@ -2306,6 +2306,7 @@ export class CommonApolloMoverSyncAdapter {
             readonly seenKeys: Set<string>;
             lastRawId: string | null;
             expectedTotal: number;
+            expectedTotalIsLowerBound: boolean;
             done: boolean;
         }
 
@@ -2316,6 +2317,7 @@ export class CommonApolloMoverSyncAdapter {
             seenKeys: new Set<string>(),
             lastRawId: null,
             expectedTotal: -1,
+            expectedTotalIsLowerBound: false,
             done: false,
         }));
 
@@ -2356,8 +2358,14 @@ export class CommonApolloMoverSyncAdapter {
 
                 const pageRows = (res.Results ?? []) as IdentifiableRow[];
                 const pageTotal = typeof res.TotalRowCount === 'number' ? res.TotalRowCount : -1;
+                const isLowerBound = Boolean(
+                    (res as Partial<{ TotalRowCountIsLowerBound?: boolean }>).TotalRowCountIsLowerBound,
+                );
                 if (round === 0 && pageTotal >= 0) {
                     s.expectedTotal = pageTotal;
+                    s.expectedTotalIsLowerBound = isLowerBound;
+                } else if (isLowerBound) {
+                    s.expectedTotalIsLowerBound = true;
                 }
 
                 let addedCount = 0;
@@ -2393,7 +2401,11 @@ export class CommonApolloMoverSyncAdapter {
                         );
                     }
                     s.done = true;
-                } else if (s.expectedTotal >= 0 && s.distinctRows.length >= s.expectedTotal) {
+                } else if (
+                    !s.expectedTotalIsLowerBound &&
+                    s.expectedTotal >= 0 &&
+                    s.distinctRows.length >= s.expectedTotal
+                ) {
                     s.done = true;
                 } else {
                     if (!pageLastRawId) {
@@ -2722,7 +2734,11 @@ export class CommonApolloMoverSyncAdapter {
         if (!row) {
             return null;
         }
-        if (expectedPersonId && (!row.FromPersonID || !UUIDsEqual(row.FromPersonID, expectedPersonId))) {
+        if (!expectedPersonId || !IsValidUUID(expectedPersonId)) {
+            LogError(`CommonApolloMoverSyncAdapter: refusing Relationship ${relationshipId} verification without valid expected PersonID.`);
+            return null;
+        }
+        if (!row.FromPersonID || !UUIDsEqual(row.FromPersonID, expectedPersonId)) {
             LogError(
                 `CommonApolloMoverSyncAdapter: hydrated Relationship ${relationshipId} does not match expected PersonID ${expectedPersonId}.`,
             );

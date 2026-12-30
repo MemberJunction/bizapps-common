@@ -194,7 +194,8 @@ FROM
 
 CREATE TEMP TABLE IF NOT EXISTS _tmp_rel_fn_exec_grants (
     fn_name TEXT NOT NULL,
-    grantee TEXT NOT NULL
+    grantee TEXT NOT NULL,
+    is_grantable BOOLEAN NOT NULL DEFAULT FALSE
 ) ON COMMIT DROP;
 TRUNCATE TABLE _tmp_rel_fn_exec_grants;
 
@@ -202,14 +203,15 @@ DO $$
 DECLARE
     r RECORD;
 BEGIN
-    INSERT INTO _tmp_rel_fn_exec_grants (fn_name, grantee)
-    SELECT DISTINCT p.proname, pg_get_userbyid(a.grantee)
+    INSERT INTO _tmp_rel_fn_exec_grants (fn_name, grantee, is_grantable)
+    SELECT p.proname, pg_get_userbyid(a.grantee), BOOL_OR(a.is_grantable)
     FROM pg_proc p
     CROSS JOIN LATERAL aclexplode(p.proacl) AS a
     WHERE p.pronamespace = '__mj_bizappscommon'::regnamespace
       AND p.proname IN ('spCreateRelationship', 'spUpdateRelationship')
       AND a.privilege_type = 'EXECUTE'
-      AND a.grantee <> 0;
+      AND a.grantee <> 0
+    GROUP BY p.proname, pg_get_userbyid(a.grantee);
 
     FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
              WHERE proname = 'spCreateRelationship'
@@ -376,11 +378,25 @@ BEGIN
         "EndDate" = CASE WHEN p_EndDate_Clear = TRUE THEN NULL ELSE COALESCE(p_EndDate, "EndDate") END,
         "Status" = COALESCE(p_Status, "Status"),
         "Notes" = CASE WHEN p_Notes_Clear = TRUE THEN NULL ELSE COALESCE(p_Notes, "Notes") END,
-        "JobFunctionID" = CASE WHEN p_JobFunctionID_Clear = TRUE THEN NULL ELSE COALESCE(p_JobFunctionID, "JobFunctionID") END,
-        "SeniorityLevelID" = CASE WHEN p_SeniorityLevelID_Clear = TRUE THEN NULL ELSE COALESCE(p_SeniorityLevelID, "SeniorityLevelID") END,
+        "JobFunctionID" = CASE
+            WHEN p_JobFunctionID_Clear = TRUE THEN NULL
+            WHEN p_JobFunctionID IS NOT NULL THEN p_JobFunctionID
+            WHEN p_Title_Clear = TRUE
+                 OR (p_Title IS NOT NULL AND LOWER(TRIM(p_Title)) <> LOWER(TRIM(COALESCE("Title", '')))) THEN NULL
+            ELSE "JobFunctionID"
+        END,
+        "SeniorityLevelID" = CASE
+            WHEN p_SeniorityLevelID_Clear = TRUE THEN NULL
+            WHEN p_SeniorityLevelID IS NOT NULL THEN p_SeniorityLevelID
+            WHEN p_Title_Clear = TRUE
+                 OR (p_Title IS NOT NULL AND LOWER(TRIM(p_Title)) <> LOWER(TRIM(COALESCE("Title", '')))) THEN NULL
+            ELSE "SeniorityLevelID"
+        END,
         "IsTopExecutive" = CASE
+            WHEN (p_Title_Clear = TRUE OR (p_Title IS NOT NULL AND TRIM(p_Title) = ''))
+                 AND NULLIF(TRIM(COALESCE("Title", '')), '') IS NOT NULL THEN FALSE
             WHEN p_IsTopExecutive IS NOT NULL THEN p_IsTopExecutive
-            WHEN p_Title_Clear = TRUE OR (p_Title IS NOT NULL AND TRIM(p_Title) = '') THEN FALSE
+            WHEN p_Title IS NOT NULL AND LOWER(TRIM(p_Title)) <> LOWER(TRIM(COALESCE("Title", ''))) THEN FALSE
             ELSE "IsTopExecutive"
         END,
         "__mj_UpdatedAt" = NOW()
@@ -445,13 +461,14 @@ BEGIN
         ) TO "cdp_Integration";
     END IF;
 
-    -- Restore any custom non-PUBLIC EXECUTE grants captured prior to recreating the functions.
-    FOR g IN SELECT fn_name, grantee FROM _tmp_rel_fn_exec_grants LOOP
+    -- Restore any custom non-PUBLIC EXECUTE grants (including WITH GRANT OPTION) captured prior to recreating the functions.
+    FOR g IN SELECT fn_name, grantee, is_grantable FROM _tmp_rel_fn_exec_grants LOOP
         IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = g.grantee) THEN
             EXECUTE format(
-                'GRANT EXECUTE ON FUNCTION __mj_bizappscommon.%I(UUID, UUID, BOOLEAN, UUID, BOOLEAN, UUID, BOOLEAN, UUID, BOOLEAN, UUID, BOOLEAN, VARCHAR, BOOLEAN, DATE, BOOLEAN, DATE, VARCHAR, BOOLEAN, TEXT, BOOLEAN, UUID, BOOLEAN, UUID, BOOLEAN) TO %I',
+                'GRANT EXECUTE ON FUNCTION __mj_bizappscommon.%I(UUID, UUID, BOOLEAN, UUID, BOOLEAN, UUID, BOOLEAN, UUID, BOOLEAN, UUID, BOOLEAN, VARCHAR, BOOLEAN, DATE, BOOLEAN, DATE, VARCHAR, BOOLEAN, TEXT, BOOLEAN, UUID, BOOLEAN, UUID, BOOLEAN) TO %I%s',
                 g.fn_name,
-                g.grantee
+                g.grantee,
+                CASE WHEN g.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END
             );
         END IF;
     END LOOP;
