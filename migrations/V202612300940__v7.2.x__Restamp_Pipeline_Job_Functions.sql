@@ -9,14 +9,21 @@
 -- reconciles its child rows on (PersonID, JobFunctionID) and treats any row
 -- whose Source is not 'Derived' as human-owned (never updated or deleted).
 --
--- Ownership safety: a person may also enter Source = 'Manual' with a populated
--- Confidence via the PersonJobFunction form, or manually recreate a function
--- after an earlier prediction or dry run. Therefore this migration ONLY
--- restamps rows whose exact PersonJobFunction.ID appears in
--- writeBack.createdChildIDs (or legacy writeBack.createdChildID) of a Succeeded,
--- non-DryRun ProcessRunDetail belonging to Record Process
--- 7E030001-A101-4B01-8C01-000000000001. Dry runs, shadow challengers, and any
--- manual or ambiguous rows without exact row-creation provenance keep 'Manual'.
+-- Ownership safety: a person may enter Source = 'Manual' with a populated
+-- Confidence, recreate a function after an earlier prediction or dry run, OR
+-- edit a pipeline-created row in place (e.g. changing JobFunctionID, Sequence,
+-- or Confidence on the generated form). Therefore this migration ONLY restamps
+-- a row when ALL FOUR hold:
+--   1. Source = 'Manual' AND Confidence IS NOT NULL.
+--   2. The row was never updated after insertion (__mj_UpdatedAt = __mj_CreatedAt
+--      AND no RecordChange with Type = 'Update' exists for its ID).
+--   3. Its exact PersonJobFunction.ID appears in writeBack.createdChildIDs (or
+--      legacy writeBack.createdChildID) of a Succeeded, non-DryRun
+--      ProcessRunDetail belonging to Record Process
+--      7E030001-A101-4B01-8C01-000000000001 for the same PersonID.
+--   4. That same ProcessRunDetail's output.Functions array contains an item
+--      matching the row's current (JobFunctionID, Sequence, Confidence).
+-- Any edited, dry-run, challenger, manual, or ambiguous row retains 'Manual'.
 --
 -- Data only: no DDL changes, no CodeGen output follows.
 -- Idempotent: a second run matches zero rows.
@@ -27,6 +34,16 @@ UPDATE pjf
   FROM [${flyway:defaultSchema}].[PersonJobFunction] pjf
  WHERE pjf.[Source] = N'Manual'
    AND pjf.[Confidence] IS NOT NULL
+   AND pjf.[__mj_UpdatedAt] = pjf.[__mj_CreatedAt]
+   AND NOT EXISTS (
+       SELECT 1
+         FROM [${mjSchema}].[RecordChange] rc
+        WHERE rc.[Type] = N'Update'
+          AND (
+              LOWER(rc.[RecordID]) = LOWER(CAST(pjf.[ID] AS NVARCHAR(36)))
+              OR LOWER(rc.[RecordID]) = N'id|' + LOWER(CAST(pjf.[ID] AS NVARCHAR(36)))
+          )
+   )
    AND EXISTS (
        SELECT 1
          FROM [${mjSchema}].[ProcessRunDetail] prd
@@ -50,6 +67,19 @@ UPDATE pjf
                   )
               )
               OR LOWER(ISNULL(JSON_VALUE(prd.[ResultPayload], N'$.writeBack.createdChildID'), N'')) = LOWER(CAST(pjf.[ID] AS NVARCHAR(36)))
+          )
+          AND JSON_QUERY(prd.[ResultPayload], N'$.output.Functions') LIKE N'[[]%'
+          AND EXISTS (
+              SELECT 1
+                FROM OPENJSON(prd.[ResultPayload], N'$.output.Functions')
+                WITH (
+                    [JobFunctionID] NVARCHAR(36) N'$.JobFunctionID',
+                    [Sequence]      INT          N'$.Sequence',
+                    [Confidence]    DECIMAL(5,4) N'$.Confidence'
+                ) fn
+               WHERE LOWER(fn.[JobFunctionID]) = LOWER(CAST(pjf.[JobFunctionID] AS NVARCHAR(36)))
+                 AND fn.[Sequence] = pjf.[Sequence]
+                 AND fn.[Confidence] = pjf.[Confidence]
           )
    );
 GO

@@ -340,37 +340,52 @@ test('Restamp_Pipeline_Job_Functions migration has paired SQL Server and Postgre
     const tsql = readText(tsqlPath);
     const pg = readText(pgPath);
 
-    // T-SQL: exact pjf.ID in writeBack.createdChildIDs/createdChildID on Succeeded non-DryRun ProcessRunDetail
+    // T-SQL: exact pjf.ID in writeBack.createdChildIDs/createdChildID + unmodified timestamps/RecordChange + matching output.Functions
     assert.match(tsql, /FROM\s+\[\$\{flyway:defaultSchema\}\]\.\[PersonJobFunction\]/i);
+    assert.match(tsql, /pjf\.\[__mj_UpdatedAt\]\s*=\s*pjf\.\[__mj_CreatedAt\]/i);
+    assert.match(tsql, /FROM\s+\[\$\{mjSchema\}\]\.\[RecordChange\]/i);
     assert.match(tsql, /FROM\s+\[\$\{mjSchema\}\]\.\[ProcessRunDetail\]/i);
     assert.match(tsql, /pr\.\[DryRun\]\s*=\s*0/i);
     assert.match(tsql, /OPENJSON\(prd\.\[ResultPayload\],\s*N'\$\.writeBack\.createdChildIDs'\)/i);
+    assert.match(tsql, /OPENJSON\(prd\.\[ResultPayload\],\s*N'\$\.output\.Functions'\)/i);
     assert.match(tsql, /LOWER\(CAST\(pjf\.\[ID\]\s+AS\s+NVARCHAR\(36\)\)\)/i);
     assert.match(tsql, /7E030001-A101-4B01-8C01-000000000001/i);
     assert.doesNotMatch(tsql, /FeatureValue/i);
 
-    // PostgreSQL: matching exact pjf.ID in writeBack.createdChildIDs/createdChildID on Succeeded non-DryRun ProcessRunDetail
+    // PostgreSQL: matching exact pjf.ID + unmodified timestamps/RecordChange + matching output.Functions
     assert.match(pg, /UPDATE\s+\$\{flyway:defaultSchema\}\."PersonJobFunction"/i);
+    assert.match(pg, /pjf\."__mj_UpdatedAt"\s*=\s*pjf\."__mj_CreatedAt"/i);
+    assert.match(pg, /FROM\s+\$\{mjSchema\}\."RecordChange"/i);
     assert.match(pg, /FROM\s+\$\{mjSchema\}\."ProcessRunDetail"/i);
     assert.match(pg, /pr\."DryRun"\s*=\s*FALSE/i);
     assert.match(pg, /IS JSON OBJECT/i);
     assert.match(pg, /jsonb_array_elements_text\(/i);
+    assert.match(pg, /jsonb_array_elements\(/i);
     assert.match(pg, /LOWER\(pjf\."ID"::text\)/i);
     assert.match(pg, /7E030001-A101-4B01-8C01-000000000001/i);
     assert.doesNotMatch(pg, /FeatureValue/i);
 });
 
-test('Restamp_Pipeline_Job_Functions ownership rule preserves manual rows, dry runs, and challengers while restamping exact pipeline-created rows', () => {
+test('Restamp_Pipeline_Job_Functions ownership rule preserves manual rows, in-place manual corrections, dry runs, and challengers while restamping unmodified pipeline-created rows', () => {
     const TARGET_RP = '7E030001-A101-4B01-8C01-000000000001';
     const PERSON_A = '11111111-1111-4111-8111-111111111111';
     const JF_SALES = '7E010001-A101-4B01-8C01-000000000005';
+    const JF_OPS = '7E010001-A101-4B01-8C01-000000000007';
     const CREATED_ROW_ID = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA';
+    const IN_PLACE_EDITED_FN_ID = 'DDDDDDDD-DDDD-4DDD-8DDD-DDDDDDDDDDDD';
+    const IN_PLACE_RC_EDITED_ID = 'EEEEEEEE-EEEE-4EEE-8EEE-EEEEEEEEEEEE';
     const MANUAL_SAME_FN_ID = 'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB';
     const DRY_RUN_ROW_ID = 'CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCCC';
+
+    const T0 = '2026-10-01T00:00:00.000Z';
+    const T1 = '2026-10-02T00:00:00.000Z';
 
     const runs = [
         { ID: 'run-real', RecordProcessID: TARGET_RP, DryRun: false },
         { ID: 'run-dry', RecordProcessID: TARGET_RP, DryRun: true },
+    ];
+    const recordChanges = [
+        { RecordID: `ID|${IN_PLACE_RC_EDITED_ID.toLowerCase()}`, Type: 'Update' },
     ];
     const details = [
         {
@@ -379,7 +394,13 @@ test('Restamp_Pipeline_Job_Functions ownership rule preserves manual rows, dry r
             Status: 'Succeeded',
             ResultPayload: JSON.stringify({
                 output: { Functions: [{ JobFunctionID: JF_SALES, Confidence: 0.9, Sequence: 1 }] },
-                writeBack: { createdChildIDs: [CREATED_ROW_ID.toLowerCase()] },
+                writeBack: {
+                    createdChildIDs: [
+                        CREATED_ROW_ID.toLowerCase(),
+                        IN_PLACE_EDITED_FN_ID.toLowerCase(),
+                        IN_PLACE_RC_EDITED_ID.toLowerCase(),
+                    ],
+                },
             }),
         },
         {
@@ -393,9 +414,11 @@ test('Restamp_Pipeline_Job_Functions ownership rule preserves manual rows, dry r
         },
     ];
     const rows = [
-        { ID: CREATED_ROW_ID, PersonID: PERSON_A, JobFunctionID: JF_SALES, Source: 'Manual', Confidence: 0.9 },
-        { ID: MANUAL_SAME_FN_ID, PersonID: PERSON_A, JobFunctionID: JF_SALES, Source: 'Manual', Confidence: 0.8 },
-        { ID: DRY_RUN_ROW_ID, PersonID: PERSON_A, JobFunctionID: JF_SALES, Source: 'Manual', Confidence: 0.9 },
+        { ID: CREATED_ROW_ID, PersonID: PERSON_A, JobFunctionID: JF_SALES, Sequence: 1, Source: 'Manual', Confidence: 0.9, CreatedAt: T0, UpdatedAt: T0 },
+        { ID: IN_PLACE_EDITED_FN_ID, PersonID: PERSON_A, JobFunctionID: JF_OPS, Sequence: 1, Source: 'Manual', Confidence: 0.9, CreatedAt: T0, UpdatedAt: T1 },
+        { ID: IN_PLACE_RC_EDITED_ID, PersonID: PERSON_A, JobFunctionID: JF_SALES, Sequence: 1, Source: 'Manual', Confidence: 0.9, CreatedAt: T0, UpdatedAt: T0 },
+        { ID: MANUAL_SAME_FN_ID, PersonID: PERSON_A, JobFunctionID: JF_SALES, Sequence: 1, Source: 'Manual', Confidence: 0.8, CreatedAt: T0, UpdatedAt: T0 },
+        { ID: DRY_RUN_ROW_ID, PersonID: PERSON_A, JobFunctionID: JF_SALES, Sequence: 1, Source: 'Manual', Confidence: 0.9, CreatedAt: T0, UpdatedAt: T0 },
     ];
 
     const runMap = new Map(runs.map((r) => [r.ID, r]));
@@ -403,6 +426,14 @@ test('Restamp_Pipeline_Job_Functions ownership rule preserves manual rows, dry r
         let updated = 0;
         for (const pjf of list) {
             if (pjf.Source !== 'Manual' || pjf.Confidence == null) continue;
+            if (pjf.UpdatedAt !== pjf.CreatedAt) continue;
+            const hasUpdateRc = recordChanges.some((rc) => {
+                if (rc.Type !== 'Update') return false;
+                const rec = rc.RecordID.toLowerCase();
+                const id = pjf.ID.toLowerCase();
+                return rec === id || rec === `id|${id}`;
+            });
+            if (hasUpdateRc) continue;
             const matched = details.some((prd) => {
                 const pr = runMap.get(prd.ProcessRunID);
                 if (!pr || pr.RecordProcessID.toLowerCase() !== TARGET_RP.toLowerCase() || pr.DryRun) return false;
@@ -413,7 +444,15 @@ test('Restamp_Pipeline_Job_Functions ownership rule preserves manual rows, dry r
                 const payload = JSON.parse(prd.ResultPayload);
                 const ids = Array.isArray(payload?.writeBack?.createdChildIDs) ? payload.writeBack.createdChildIDs : [];
                 const single = typeof payload?.writeBack?.createdChildID === 'string' ? [payload.writeBack.createdChildID] : [];
-                return [...ids, ...single].some((id) => String(id).toLowerCase() === pjf.ID.toLowerCase());
+                const idMatch = [...ids, ...single].some((id) => String(id).toLowerCase() === pjf.ID.toLowerCase());
+                if (!idMatch) return false;
+                const fns = Array.isArray(payload?.output?.Functions) ? payload.output.Functions : [];
+                return fns.some(
+                    (fn) =>
+                        String(fn.JobFunctionID || '').toLowerCase() === pjf.JobFunctionID.toLowerCase() &&
+                        fn.Sequence === pjf.Sequence &&
+                        Number(fn.Confidence.toFixed(4)) === Number(pjf.Confidence.toFixed(4))
+                );
             });
             if (matched) {
                 pjf.Source = 'Derived';
@@ -424,8 +463,10 @@ test('Restamp_Pipeline_Job_Functions ownership rule preserves manual rows, dry r
     };
 
     assert.equal(applyRestamp(rows), 1);
-    assert.equal(rows[0].Source, 'Derived', 'exact pipeline-created row restamped');
-    assert.equal(rows[1].Source, 'Manual', 'manual row for same person/function with Confidence preserved');
-    assert.equal(rows[2].Source, 'Manual', 'dry-run row preserved');
+    assert.equal(rows[0].Source, 'Derived', 'unmodified pipeline-created row restamped');
+    assert.equal(rows[1].Source, 'Manual', 'in-place human correction (JobFunctionID changed + UpdatedAt bumped) preserved');
+    assert.equal(rows[2].Source, 'Manual', 'same-tick human update recorded in RecordChange preserved');
+    assert.equal(rows[3].Source, 'Manual', 'manual row for same person/function with Confidence preserved');
+    assert.equal(rows[4].Source, 'Manual', 'dry-run row preserved');
     assert.equal(applyRestamp(rows), 0, 'second run is idempotent');
 });
