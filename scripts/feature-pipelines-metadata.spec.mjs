@@ -332,19 +332,100 @@ test('metadata/.mj-sync.json orders taxonomies before prompts/record-processes a
     assert.ok(idx('tests') > idx('record-processes'), 'tests must follow record-processes');
 });
 
-test('Restamp_Pipeline_Job_Functions migration has paired SQL Server and PostgreSQL counterparts gated on positive pipeline provenance', () => {
+test('Restamp_Pipeline_Job_Functions migration has paired SQL Server and PostgreSQL counterparts gated on exact non-dry-run child-row creation provenance', () => {
     const tsqlPath = 'migrations/V202612300940__v7.2.x__Restamp_Pipeline_Job_Functions.sql';
     const pgPath = 'migrations-pg/V202612300940__v7.2.x__Restamp_Pipeline_Job_Functions.pg.sql';
     assert.ok(existsSync(path.join(REPO_ROOT, tsqlPath)), `Missing ${tsqlPath}`);
     assert.ok(existsSync(path.join(REPO_ROOT, pgPath)), `Missing ${pgPath}`);
     const tsql = readText(tsqlPath);
     const pg = readText(pgPath);
+
+    // T-SQL: exact pjf.ID in writeBack.createdChildIDs/createdChildID on Succeeded non-DryRun ProcessRunDetail
     assert.match(tsql, /FROM\s+\[\$\{flyway:defaultSchema\}\]\.\[PersonJobFunction\]/i);
-    assert.match(tsql, /FROM\s+\[\$\{mjSchema\}\]\.\[FeatureValue\]/i);
     assert.match(tsql, /FROM\s+\[\$\{mjSchema\}\]\.\[ProcessRunDetail\]/i);
+    assert.match(tsql, /pr\.\[DryRun\]\s*=\s*0/i);
+    assert.match(tsql, /OPENJSON\(prd\.\[ResultPayload\],\s*N'\$\.writeBack\.createdChildIDs'\)/i);
+    assert.match(tsql, /LOWER\(CAST\(pjf\.\[ID\]\s+AS\s+NVARCHAR\(36\)\)\)/i);
     assert.match(tsql, /7E030001-A101-4B01-8C01-000000000001/i);
+    assert.doesNotMatch(tsql, /FeatureValue/i);
+
+    // PostgreSQL: matching exact pjf.ID in writeBack.createdChildIDs/createdChildID on Succeeded non-DryRun ProcessRunDetail
     assert.match(pg, /UPDATE\s+\$\{flyway:defaultSchema\}\."PersonJobFunction"/i);
-    assert.match(pg, /FROM\s+\$\{mjSchema\}\."FeatureValue"/i);
     assert.match(pg, /FROM\s+\$\{mjSchema\}\."ProcessRunDetail"/i);
+    assert.match(pg, /pr\."DryRun"\s*=\s*FALSE/i);
+    assert.match(pg, /IS JSON OBJECT/i);
+    assert.match(pg, /jsonb_array_elements_text\(/i);
+    assert.match(pg, /LOWER\(pjf\."ID"::text\)/i);
     assert.match(pg, /7E030001-A101-4B01-8C01-000000000001/i);
+    assert.doesNotMatch(pg, /FeatureValue/i);
+});
+
+test('Restamp_Pipeline_Job_Functions ownership rule preserves manual rows, dry runs, and challengers while restamping exact pipeline-created rows', () => {
+    const TARGET_RP = '7E030001-A101-4B01-8C01-000000000001';
+    const PERSON_A = '11111111-1111-4111-8111-111111111111';
+    const JF_SALES = '7E010001-A101-4B01-8C01-000000000005';
+    const CREATED_ROW_ID = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA';
+    const MANUAL_SAME_FN_ID = 'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB';
+    const DRY_RUN_ROW_ID = 'CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCCC';
+
+    const runs = [
+        { ID: 'run-real', RecordProcessID: TARGET_RP, DryRun: false },
+        { ID: 'run-dry', RecordProcessID: TARGET_RP, DryRun: true },
+    ];
+    const details = [
+        {
+            ProcessRunID: 'run-real',
+            RecordID: `ID|${PERSON_A.toLowerCase()}`,
+            Status: 'Succeeded',
+            ResultPayload: JSON.stringify({
+                output: { Functions: [{ JobFunctionID: JF_SALES, Confidence: 0.9, Sequence: 1 }] },
+                writeBack: { createdChildIDs: [CREATED_ROW_ID.toLowerCase()] },
+            }),
+        },
+        {
+            ProcessRunID: 'run-dry',
+            RecordID: PERSON_A,
+            Status: 'Succeeded',
+            ResultPayload: JSON.stringify({
+                output: { Functions: [{ JobFunctionID: JF_SALES, Confidence: 0.9, Sequence: 1 }] },
+                writeBack: { createdChildIDs: [DRY_RUN_ROW_ID] },
+            }),
+        },
+    ];
+    const rows = [
+        { ID: CREATED_ROW_ID, PersonID: PERSON_A, JobFunctionID: JF_SALES, Source: 'Manual', Confidence: 0.9 },
+        { ID: MANUAL_SAME_FN_ID, PersonID: PERSON_A, JobFunctionID: JF_SALES, Source: 'Manual', Confidence: 0.8 },
+        { ID: DRY_RUN_ROW_ID, PersonID: PERSON_A, JobFunctionID: JF_SALES, Source: 'Manual', Confidence: 0.9 },
+    ];
+
+    const runMap = new Map(runs.map((r) => [r.ID, r]));
+    const applyRestamp = (list) => {
+        let updated = 0;
+        for (const pjf of list) {
+            if (pjf.Source !== 'Manual' || pjf.Confidence == null) continue;
+            const matched = details.some((prd) => {
+                const pr = runMap.get(prd.ProcessRunID);
+                if (!pr || pr.RecordProcessID.toLowerCase() !== TARGET_RP.toLowerCase() || pr.DryRun) return false;
+                if (prd.Status !== 'Succeeded') return false;
+                const rec = prd.RecordID.toLowerCase();
+                const pid = pjf.PersonID.toLowerCase();
+                if (rec !== pid && rec !== `id|${pid}`) return false;
+                const payload = JSON.parse(prd.ResultPayload);
+                const ids = Array.isArray(payload?.writeBack?.createdChildIDs) ? payload.writeBack.createdChildIDs : [];
+                const single = typeof payload?.writeBack?.createdChildID === 'string' ? [payload.writeBack.createdChildID] : [];
+                return [...ids, ...single].some((id) => String(id).toLowerCase() === pjf.ID.toLowerCase());
+            });
+            if (matched) {
+                pjf.Source = 'Derived';
+                updated++;
+            }
+        }
+        return updated;
+    };
+
+    assert.equal(applyRestamp(rows), 1);
+    assert.equal(rows[0].Source, 'Derived', 'exact pipeline-created row restamped');
+    assert.equal(rows[1].Source, 'Manual', 'manual row for same person/function with Confidence preserved');
+    assert.equal(rows[2].Source, 'Manual', 'dry-run row preserved');
+    assert.equal(applyRestamp(rows), 0, 'second run is idempotent');
 });

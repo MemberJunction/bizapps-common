@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Metadata, UserInfo } from '@memberjunction/core';
 import { MJGlobal } from '@memberjunction/global';
-import { ConfidenceFloor, type DataFeatureOutput, type DataFeatureSpec } from '@memberjunction/feature-pipelines';
+import { ConfidenceFloor, type DataFeatureOutput, type DataFeatureSpec, type ResolvedConstraint } from '@memberjunction/feature-pipelines';
 import { InferProcessor } from '@memberjunction/feature-pipelines-engine';
 import type { RecordProcessorContext, RecordRef } from '@memberjunction/record-set-processor-base';
 import {
@@ -80,6 +80,17 @@ const RELATIONSHIP_OUTPUTS: DataFeatureOutput[] = [
 ];
 
 class ExposedProcessor extends JobFunctionSeniorityInferProcessor {
+    public StubbedConstraints?: Map<string, ResolvedConstraint | null>;
+
+    protected override async ResolveConstraints(
+        ctx: RecordProcessorContext
+    ): Promise<Map<string, ResolvedConstraint | null>> {
+        if (this.StubbedConstraints) {
+            return this.StubbedConstraints;
+        }
+        return super.ResolveConstraints(ctx);
+    }
+
     public runValidateOutputs(
         outputs: DataFeatureOutput[],
         rawResult: unknown,
@@ -300,5 +311,88 @@ describe('JobFunctionSeniorityInferProcessor', () => {
         );
         expect(duplicateOutcome.valid).toBe(false);
         expect(duplicateOutcome.errorMessage).toContain('Duplicate JobFunctionID');
+    });
+
+    it('rejects null, undefined, or empty SeniorityLevel on both People and Relationships (M1)', () => {
+        for (const badSeniority of [null, undefined, '', '   ']) {
+            const peopleRes = ValidateJobFunctionSeniorityPayload(PEOPLE_OUTPUTS, {
+                SeniorityLevel: badSeniority,
+                SeniorityConfidence: 0.99,
+                Functions: [],
+                Reasoning: 'missing seniority',
+            });
+            expect(peopleRes.valid).toBe(false);
+            expect(peopleRes.errorMessage).toContain('SeniorityLevel must be a non-empty string');
+
+            const relRes = ValidateJobFunctionSeniorityPayload(RELATIONSHIP_OUTPUTS, {
+                JobFunction: null,
+                JobFunctionConfidence: 0,
+                SeniorityLevel: badSeniority,
+                SeniorityConfidence: 0.99,
+                Reasoning: 'missing seniority',
+            });
+            expect(relRes.valid).toBe(false);
+            expect(relRes.errorMessage).toContain('SeniorityLevel must be a non-empty string');
+        }
+    });
+
+    it('fails closed when a lookup constraint resolves zero active allowed values (M2)', async () => {
+        const constrainedOutputs: DataFeatureOutput[] = [
+            {
+                ...PEOPLE_OUTPUTS[0],
+                Constraint: {
+                    Type: 'lookup',
+                    Entity: 'MJ_BizApps_Common: Job Functions',
+                    MatchField: 'ID',
+                    Filter: "Status='Active'",
+                    ItemRef: '$.JobFunctionID',
+                    OnViolation: 'fail',
+                },
+            },
+            {
+                ...PEOPLE_OUTPUTS[1],
+                Constraint: {
+                    Type: 'lookup',
+                    Entity: 'MJ_BizApps_Common: Seniority Levels',
+                    MatchField: 'Name',
+                    Filter: "Status='Active'",
+                    OnViolation: 'fail',
+                },
+            },
+        ];
+        const spec: DataFeatureSpec = {
+            Name: 'People',
+            Description: 'test',
+            PromptID: '19736B1D-923B-4BB7-AAE8-9A98D9B25C1E',
+            ProcessorExtensionKey: JOB_FUNCTION_SENIORITY_PROCESSOR_KEY,
+            Context: { Fields: ['CurrentJobTitle'], RecordAsUserMessage: true },
+            Outputs: constrainedOutputs,
+            Caching: { Cacheable: true, KeyFields: ['CurrentJobTitle'], Scope: 'pipeline' },
+        };
+        const proc = new ExposedProcessor(spec.PromptID, undefined, spec, null);
+        proc.StubbedConstraints = new Map<string, ResolvedConstraint | null>([
+            ['JobFunctions', { Type: 'lookup', OnViolation: 'fail', AllowedValues: [] }],
+            ['SeniorityLevel', { Type: 'lookup', OnViolation: 'fail', AllowedValues: ['Director'] }],
+        ]);
+        const rec: RecordRef = { EntityID: 'E-1', RecordID: 'P-1', Record: { CurrentJobTitle: 'Director of Ops' } };
+        const ctx: RecordProcessorContext = {
+            ContextUser: new UserInfo(undefined, { ID: 'U-1', Name: 'Test', Email: 'test@example.com' }),
+            Provider: Metadata.Provider,
+            RecordProcessID: 'RP-1',
+            EntityID: 'E-1',
+        };
+
+        const outcome = await proc.runValidateOutputs(
+            constrainedOutputs,
+            {
+                SeniorityLevel: 'Director',
+                SeniorityConfidence: 0.9,
+                Functions: [{ JobFunctionID: 'not-an-id', Confidence: 0.9, Sequence: 1 }],
+            },
+            rec,
+            ctx
+        );
+        expect(outcome.valid).toBe(false);
+        expect(outcome.errorMessage).toContain("Lookup constraint for 'JobFunctions' resolved no active allowed values");
     });
 });

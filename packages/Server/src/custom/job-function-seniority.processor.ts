@@ -143,7 +143,16 @@ export function ValidateJobFunctionSeniorityPayload(
     const normalized: Record<string, unknown> = { ...payload };
 
     if (hasSeniority) {
-        const seniority = normalized['SeniorityLevel'];
+        const rawSeniority = normalized['SeniorityLevel'];
+        if (typeof rawSeniority !== 'string' || rawSeniority.trim().length === 0) {
+            return {
+                valid: false,
+                errorMessage: 'SeniorityLevel must be a non-empty string.',
+            };
+        }
+        const seniority = rawSeniority.trim();
+        normalized['SeniorityLevel'] = seniority;
+
         const seniorityConfidence = normalized['SeniorityConfidence'];
         if (!isValidConfidence(seniorityConfidence)) {
             return {
@@ -212,6 +221,22 @@ export class JobFunctionSeniorityInferProcessor extends InferProcessor {
         record: RecordRef,
         ctx: RecordProcessorContext
     ): Promise<{ valid: boolean; payload?: unknown; errorMessage?: string; replacedOutputs?: string[] }> {
+        // Fail closed when any required lookup constraint resolved zero active taxonomy rows:
+        // MJ's ValidateOutputValue only checks membership when AllowedValues is non-empty.
+        const lookupOutputs = outputs.filter((o) => o.Constraint?.Type === 'lookup');
+        if (lookupOutputs.length > 0) {
+            const resolved = await this.ResolveConstraints(ctx);
+            for (const output of lookupOutputs) {
+                const allowed = resolved.get(output.Name)?.AllowedValues;
+                if (!allowed || allowed.length === 0) {
+                    return {
+                        valid: false,
+                        errorMessage: `Lookup constraint for '${output.Name}' resolved no active allowed values; refusing unvalidated output.`,
+                    };
+                }
+            }
+        }
+
         const base = await super.validateOutputs(outputs, rawResult, record, ctx);
         if (!base.valid) {
             return base;

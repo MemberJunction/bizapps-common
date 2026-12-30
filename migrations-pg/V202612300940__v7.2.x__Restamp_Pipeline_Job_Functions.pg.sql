@@ -6,10 +6,11 @@
 -- "Job Function and Seniority Derivation" pipeline before its Feature Pipeline
 -- output mapping stamped rows Source = 'Derived'.
 --
--- Ownership safety: requires positive historical pipeline evidence from Record
--- Process 7E030001-A101-4B01-8C01-000000000001 (FeatureValue or Succeeded
--- ProcessRunDetail matching BOTH PersonID and JobFunctionID). Legitimate Manual
--- assignments with populated Confidence and no pipeline provenance keep 'Manual'.
+-- Ownership safety: requires exact row-creation provenance matching pjf."ID"
+-- inside writeBack.createdChildIDs (or legacy writeBack.createdChildID) of a
+-- Succeeded, non-DryRun ProcessRunDetail for Record Process
+-- 7E030001-A101-4B01-8C01-000000000001. Dry runs, shadow challengers, and any
+-- manual or ambiguous rows keep 'Manual'.
 --
 -- Data only: no DDL changes, idempotent.
 -- =============================================================================
@@ -18,30 +19,28 @@ UPDATE ${flyway:defaultSchema}."PersonJobFunction" pjf
    SET "Source" = 'Derived'
  WHERE pjf."Source" = 'Manual'
    AND pjf."Confidence" IS NOT NULL
-   AND (
-       EXISTS (
-           SELECT 1
-             FROM ${mjSchema}."FeatureValue" fv
-            WHERE fv."RecordProcessID" = '7E030001-A101-4B01-8C01-000000000001'
-              AND fv."FeatureName" = 'JobFunctions'
-              AND fv."Source" = 'Pipeline'
-              AND (
-                  LOWER(fv."RecordID") = LOWER(pjf."PersonID"::text)
-                  OR LOWER(fv."RecordID") = 'id|' || LOWER(pjf."PersonID"::text)
+   AND EXISTS (
+       SELECT 1
+         FROM ${mjSchema}."ProcessRunDetail" prd
+         INNER JOIN ${mjSchema}."ProcessRun" pr
+            ON pr."ID" = prd."ProcessRunID"
+        WHERE pr."RecordProcessID" = '7E030001-A101-4B01-8C01-000000000001'
+          AND pr."DryRun" = FALSE
+          AND prd."Status" = 'Succeeded'
+          AND (
+              LOWER(prd."RecordID") = LOWER(pjf."PersonID"::text)
+              OR LOWER(prd."RecordID") = 'id|' || LOWER(pjf."PersonID"::text)
+          )
+          AND prd."ResultPayload" IS JSON OBJECT
+          AND (
+              (
+                  jsonb_typeof((prd."ResultPayload"::jsonb) -> 'writeBack' -> 'createdChildIDs') = 'array'
+                  AND EXISTS (
+                      SELECT 1
+                        FROM jsonb_array_elements_text((prd."ResultPayload"::jsonb) -> 'writeBack' -> 'createdChildIDs') AS child_id(val)
+                       WHERE LOWER(child_id.val) = LOWER(pjf."ID"::text)
+                  )
               )
-              AND POSITION(LOWER(pjf."JobFunctionID"::text) IN LOWER(COALESCE(fv."ValueJSON", ''))) > 0
-       )
-       OR EXISTS (
-           SELECT 1
-             FROM ${mjSchema}."ProcessRunDetail" prd
-             INNER JOIN ${mjSchema}."ProcessRun" pr
-                ON pr."ID" = prd."ProcessRunID"
-            WHERE pr."RecordProcessID" = '7E030001-A101-4B01-8C01-000000000001'
-              AND prd."Status" = 'Succeeded'
-              AND (
-                  LOWER(prd."RecordID") = LOWER(pjf."PersonID"::text)
-                  OR LOWER(prd."RecordID") = 'id|' || LOWER(pjf."PersonID"::text)
-              )
-              AND POSITION(LOWER(pjf."JobFunctionID"::text) IN LOWER(COALESCE(prd."ResultPayload", ''))) > 0
-       )
+              OR LOWER(COALESCE((prd."ResultPayload"::jsonb) -> 'writeBack' ->> 'createdChildID', '')) = LOWER(pjf."ID"::text)
+          )
    );
