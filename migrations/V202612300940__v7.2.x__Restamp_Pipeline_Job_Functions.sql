@@ -22,10 +22,11 @@
 --      ProcessRunDetail belonging to Record Process
 --      7E030001-A101-4B01-8C01-000000000001 for the same PersonID.
 --   4. That same ProcessRunDetail's output.Functions array contains an item
---      matching the row's current (JobFunctionID, Sequence, Confidence), using
---      untruncated JSON_VALUE and TRY_CONVERT so malformed or overflowing
---      historical payloads can never abort deployment or match via truncation.
--- Any edited, dry-run, challenger, manual, or ambiguous row retains 'Manual'.
+--      matching the row's current (JobFunctionID, Sequence, Confidence).
+-- Every JSON input is sanitized via a single CASE WHEN ISJSON(...) = 1 before
+-- JSON_QUERY / JSON_VALUE / OPENJSON is invoked (no AND-ordering assumptions,
+-- no OPENJSON...WITH truncation or cast errors; TRY_CONVERT handles numeric
+-- mismatches/overflow without throwing).
 --
 -- Data only: no DDL changes, no CodeGen output follows.
 -- Idempotent: a second run matches zero rows.
@@ -51,6 +52,18 @@ UPDATE pjf
          FROM [${mjSchema}].[ProcessRunDetail] prd
          INNER JOIN [${mjSchema}].[ProcessRun] pr
             ON pr.[ID] = prd.[ProcessRunID]
+         CROSS APPLY (
+             SELECT CASE
+                        WHEN ISJSON(prd.[ResultPayload]) = 1
+                        THEN prd.[ResultPayload]
+                        ELSE N'{}'
+                    END AS [SafePayload]
+         ) sp
+         CROSS APPLY (
+             SELECT JSON_QUERY(sp.[SafePayload], N'$.writeBack.createdChildIDs') AS [CreatedChildIDs],
+                    JSON_VALUE(sp.[SafePayload], N'$.writeBack.createdChildID')  AS [CreatedChildID],
+                    JSON_QUERY(sp.[SafePayload], N'$.output.Functions')          AS [FunctionsJson]
+         ) jq
         WHERE pr.[RecordProcessID] = '7E030001-A101-4B01-8C01-000000000001'
           AND pr.[DryRun] = 0
           AND prd.[Status] = N'Succeeded'
@@ -63,36 +76,34 @@ UPDATE pjf
                   SELECT 1
                     FROM OPENJSON(
                         CASE
-                            WHEN ISJSON(prd.[ResultPayload]) = 1
-                             AND JSON_QUERY(prd.[ResultPayload], N'$.writeBack.createdChildIDs') LIKE N'[[]%'
-                            THEN JSON_QUERY(prd.[ResultPayload], N'$.writeBack.createdChildIDs')
+                            WHEN jq.[CreatedChildIDs] LIKE N'[[]%'
+                            THEN jq.[CreatedChildIDs]
                             ELSE N'[]'
                         END
                     ) child_id
-                   WHERE LOWER(child_id.[value]) = LOWER(CAST(pjf.[ID] AS NVARCHAR(36)))
+                   WHERE LOWER(ISNULL(child_id.[value], N'')) = LOWER(CAST(pjf.[ID] AS NVARCHAR(36)))
               )
-              OR (
-                  CASE
-                      WHEN ISJSON(prd.[ResultPayload]) = 1
-                      THEN LOWER(ISNULL(JSON_VALUE(prd.[ResultPayload], N'$.writeBack.createdChildID'), N''))
-                      ELSE N''
-                  END = LOWER(CAST(pjf.[ID] AS NVARCHAR(36)))
-              )
+              OR LOWER(ISNULL(jq.[CreatedChildID], N'')) = LOWER(CAST(pjf.[ID] AS NVARCHAR(36)))
           )
           AND EXISTS (
               SELECT 1
                 FROM OPENJSON(
                     CASE
-                        WHEN ISJSON(prd.[ResultPayload]) = 1
-                         AND JSON_QUERY(prd.[ResultPayload], N'$.output.Functions') LIKE N'[[]%'
-                        THEN JSON_QUERY(prd.[ResultPayload], N'$.output.Functions')
+                        WHEN jq.[FunctionsJson] LIKE N'[[]%'
+                        THEN jq.[FunctionsJson]
                         ELSE N'[]'
                     END
                 ) fn
-               WHERE ISJSON(fn.[value]) = 1
-                 AND LOWER(ISNULL(JSON_VALUE(fn.[value], N'$.JobFunctionID'), N'')) = LOWER(CAST(pjf.[JobFunctionID] AS NVARCHAR(36)))
-                 AND TRY_CONVERT(INT, JSON_VALUE(fn.[value], N'$.Sequence')) = pjf.[Sequence]
-                 AND TRY_CONVERT(DECIMAL(5, 4), JSON_VALUE(fn.[value], N'$.Confidence')) = pjf.[Confidence]
+                CROSS APPLY (
+                    SELECT CASE
+                               WHEN ISJSON(fn.[value]) = 1
+                               THEN fn.[value]
+                               ELSE N'{}'
+                           END AS [SafeElem]
+                ) fe
+               WHERE LOWER(ISNULL(JSON_VALUE(fe.[SafeElem], N'$.JobFunctionID'), N'')) = LOWER(CAST(pjf.[JobFunctionID] AS NVARCHAR(36)))
+                 AND TRY_CONVERT(INT, JSON_VALUE(fe.[SafeElem], N'$.Sequence')) = pjf.[Sequence]
+                 AND TRY_CONVERT(DECIMAL(5, 4), JSON_VALUE(fe.[SafeElem], N'$.Confidence')) = pjf.[Confidence]
           )
    );
 GO
