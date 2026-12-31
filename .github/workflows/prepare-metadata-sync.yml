@@ -92,7 +92,7 @@ jobs:
             else
               MJ_CORE_TAG="v${MJ_VERSION}"
             fi
-            APP_MAJOR=$(node -p "require('./package.json').version.split('.')[0]")
+            APP_MAJOR=$(node .github/scripts/release-lines.mjs main-line --file release-lines.json | jq -er '.appMajor')
           else
             if ! [[ "$INPUT_LINE" =~ ^[0-9]+\.[0-9]+$ ]]; then
               echo "::error::line must be empty, 'next', or look like 6.2 (got '$INPUT_LINE')."
@@ -131,7 +131,7 @@ jobs:
           if [ -n "$INCLUDE_FOLDERS" ]; then
             FOLDERS="$INCLUDE_FOLDERS"
           elif [ -n "$DIFF_BASE" ]; then
-            FOLDERS=$(git diff --name-only "$DIFF_BASE" "origin/$BRANCH" -- metadata/ | awk -F/ 'NF>=2 {print $2}' | sort -u | paste -sd, - || true)
+            FOLDERS=$(git diff --name-only "$DIFF_BASE" "origin/$BRANCH" -- metadata/ | awk -F/ 'NF>=3 {print $2}' | sort -u | paste -sd, - || true)
           else
             FOLDERS=$(find metadata -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort -u | paste -sd, - || true)
           fi
@@ -203,16 +203,18 @@ jobs:
           fi
 
           MIG_STEM="V${STAMP}__${NEXT_MINOR}__Metadata_Sync"
-          echo "needed=true" >> "$GITHUB_OUTPUT"
-          echo "key=$KEY" >> "$GITHUB_OUTPUT"
-          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
-          echo "mj_version=$MJ_VERSION" >> "$GITHUB_OUTPUT"
-          echo "mj_core_tag=$MJ_CORE_TAG" >> "$GITHUB_OUTPUT"
-          echo "app_major=$APP_MAJOR" >> "$GITHUB_OUTPUT"
-          echo "open_lines=$OPEN_LINES" >> "$GITHUB_OUTPUT"
-          echo "folders=$FOLDERS" >> "$GITHUB_OUTPUT"
-          echo "stamp=$STAMP" >> "$GITHUB_OUTPUT"
-          echo "mig_stem=$MIG_STEM" >> "$GITHUB_OUTPUT"
+          {
+            echo "needed=true"
+            echo "key=$KEY"
+            echo "branch=$BRANCH"
+            echo "mj_version=$MJ_VERSION"
+            echo "mj_core_tag=$MJ_CORE_TAG"
+            echo "app_major=$APP_MAJOR"
+            echo "open_lines=$OPEN_LINES"
+            echo "folders=$FOLDERS"
+            echo "stamp=$STAMP"
+            echo "mig_stem=$MIG_STEM"
+          } >> "$GITHUB_OUTPUT"
           echo "Preparing $MIG_STEM for $KEY ($BRANCH, MJ $MJ_VERSION, core tag $MJ_CORE_TAG) — folders: $FOLDERS"
 
       - name: Install sqlcmd
@@ -224,7 +226,7 @@ jobs:
             curl -fsSL https://packages.microsoft.com/config/ubuntu/$(lsb_release -rs)/prod.list | sudo tee /etc/apt/sources.list.d/mssql-release.list
             sudo apt-get update -qq
             sudo ACCEPT_EULA=Y apt-get install -y -qq mssql-tools18 unixodbc-dev
-            echo "/opt/mssql-tools18/bin" >> $GITHUB_PATH
+            echo "/opt/mssql-tools18/bin" >> "$GITHUB_PATH"
           fi
 
       - name: Generate and verify Metadata_Sync (.sql and .pg.sql)
@@ -280,14 +282,88 @@ jobs:
           npm --prefix "$TOOL_DIR" install --no-save "@memberjunction/cli@${MJ_VERSION}"
           MJ_BIN="$TOOL_DIR/node_modules/.bin/mj"
 
-          # 1. Provision MJ_Sync, apply MJ Core, provision non-dbo RLS bypass login, apply app migrations
+          # Resolve upstream Open App dependencies from mj-app.json in topological order
+          # (supports both object-map and array dependency declarations; no-op when none exist).
+          DEPS_DIR=$(mktemp -d)
+          DEP_LIST=$(mktemp)
+          node - "$WORK_DIR" "$DEPS_DIR" "$LINE_BRANCH" > "$DEP_LIST" <<'DEPS_EOF'
+          import { execFileSync } from 'node:child_process';
+          import { existsSync, readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+
+          const [workDir, depsDir, lineBranch] = process.argv.slice(2);
+          const visited = new Set();
+          const ordered = [];
+
+          function listDeps(manifest) {
+            const raw = manifest?.dependencies;
+            if (!raw) return [];
+            const entries = Array.isArray(raw) ? raw : Object.values(raw);
+            return entries.filter((d) => d && typeof d.repository === 'string' && d.repository.trim());
+          }
+
+          function repoSlug(url) {
+            return url.replace(/\.git$/, '').replace(/\/+$/, '').split('/').pop();
+          }
+
+          function cloneDep(repoUrl, targetDir) {
+            const candidates = lineBranch && lineBranch !== 'next' ? [lineBranch, 'next'] : ['next'];
+            for (const branch of candidates) {
+              try {
+                execFileSync('git', ['clone', '--depth', '1', '--branch', branch, repoUrl, targetDir], { stdio: 'pipe' });
+                return;
+              } catch {}
+            }
+            execFileSync('git', ['clone', '--depth', '1', repoUrl, targetDir], { stdio: 'inherit' });
+          }
+
+          function visit(appDir, isRoot) {
+            const manifestPath = join(appDir, 'mj-app.json');
+            if (!existsSync(manifestPath)) return;
+            const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+            for (const dep of listDeps(manifest)) {
+              const slug = repoSlug(dep.repository);
+              const key = slug.toLowerCase();
+              if (visited.has(key)) continue;
+              visited.add(key);
+              const targetDir = join(depsDir, slug);
+              cloneDep(dep.repository, targetDir);
+              visit(targetDir, false);
+            }
+            if (!isRoot) {
+              const schema = manifest?.schema?.name;
+              const migDir = manifest?.migrations?.directory || 'migrations';
+              const fullMigDir = join(appDir, migDir);
+              if (schema && existsSync(fullMigDir)) {
+                ordered.push(schema + '\t' + fullMigDir);
+              }
+            }
+          }
+
+          visit(workDir, true);
+          for (const line of ordered) console.log(line);
+          DEPS_EOF
+
+          migrate_stack() {
+            local db_name="$1"
+            export DB_DATABASE="$db_name"
+            "$MJ_BIN" migrate --tag "$MJ_CORE_TAG" --verbose
+            provision_rls_login "$db_name"
+            while IFS=$'\t' read -r dep_schema dep_dir; do
+              [ -n "$dep_schema" ] || continue
+              echo "Migrating upstream dependency schema ${dep_schema} from ${dep_dir}..."
+              DB_USERNAME="$MIG_USER" DB_PASSWORD="$MIG_PASS" \
+                CODEGEN_DB_USERNAME="$MIG_USER" CODEGEN_DB_PASSWORD="$MIG_PASS" \
+                "$MJ_BIN" migrate --schema "$dep_schema" --dir "$dep_dir" --verbose
+            done < "$DEP_LIST"
+            DB_USERNAME="$MIG_USER" DB_PASSWORD="$MIG_PASS" \
+              CODEGEN_DB_USERNAME="$MIG_USER" CODEGEN_DB_PASSWORD="$MIG_PASS" \
+              "$MJ_BIN" migrate --schema "$APP_SCHEMA" --dir ./migrations --verbose
+          }
+
+          # 1. Provision MJ_Sync, apply MJ Core, upstream app dependencies, and app migrations
           provision_db "MJ_Sync"
-          export DB_DATABASE=MJ_Sync
-          "$MJ_BIN" migrate --tag "$MJ_CORE_TAG" --verbose
-          provision_rls_login "MJ_Sync"
-          DB_USERNAME="$MIG_USER" DB_PASSWORD="$MIG_PASS" \
-            CODEGEN_DB_USERNAME="$MIG_USER" CODEGEN_DB_PASSWORD="$MIG_PASS" \
-            "$MJ_BIN" migrate --schema "$APP_SCHEMA" --dir ./migrations --verbose
+          migrate_stack "MJ_Sync"
 
           # 2. Run mj sync push and capture SQL from metadata/sql_logging/ (configured in metadata/.mj-sync.json)
           SQL_LOG_DIR="$WORK_DIR/metadata/sql_logging"
@@ -311,8 +387,9 @@ jobs:
           fi
 
           # 3. Wrap captured SQL with required Flyway/Skyway schema placeholder substitutions
-          #    (see migrations/README.md: formatAsMigration emits [${flyway:defaultSchema}] for
-          #    core SPs and [<APP_SCHEMA>] for app SPs; order matters).
+          #    (when formatAsMigration + schemaPlaceholders are configured, the logger already
+          #    emits [${flyway:defaultSchema}] and [${mjSchema}]; these rules normalize raw
+          #    [<APP_SCHEMA>] and [__mj] references for repos without formatAsMigration).
           TSQL_OUT="${GITHUB_WORKSPACE}/migrations/${MIG_STEM}.sql"
           PG_OUT="${GITHUB_WORKSPACE}/migrations-pg/${MIG_STEM}.pg.sql"
           {
@@ -322,8 +399,8 @@ jobs:
             echo "-- Included metadata folders: ${FOLDERS}"
             echo "-- ============================================================================="
             echo ""
+            # shellcheck disable=SC2016
             sed \
-              -e 's/\[\${flyway:defaultSchema}\]/[${mjSchema}]/g' \
               -e "s/\\[${APP_SCHEMA}\\]/[\${flyway:defaultSchema}]/g" \
               -e 's/\[__mj\]/[${mjSchema}]/g' \
               "$CAPTURED_SQL"
@@ -334,12 +411,7 @@ jobs:
           #    re-execute expanded SQL directly via sqlcmd -b to confirm idempotency.
           cp "$TSQL_OUT" "$WORK_DIR/migrations/${MIG_STEM}.sql"
           provision_db "MJ_Sync_Verify"
-          export DB_DATABASE=MJ_Sync_Verify
-          "$MJ_BIN" migrate --tag "$MJ_CORE_TAG" --verbose
-          provision_rls_login "MJ_Sync_Verify"
-          DB_USERNAME="$MIG_USER" DB_PASSWORD="$MIG_PASS" \
-            CODEGEN_DB_USERNAME="$MIG_USER" CODEGEN_DB_PASSWORD="$MIG_PASS" \
-            "$MJ_BIN" migrate --schema "$APP_SCHEMA" --dir ./migrations --verbose
+          migrate_stack "MJ_Sync_Verify"
 
           rm -rf "$SQL_LOG_DIR"
           mkdir -p "$SQL_LOG_DIR"
@@ -359,6 +431,7 @@ jobs:
           fi
 
           EXPANDED_SQL=$(mktemp --suffix=.sql)
+          # shellcheck disable=SC2016
           sed \
             -e 's/\${mjSchema}/__mj/g' \
             -e "s/\\\${flyway:defaultSchema}/${APP_SCHEMA}/g" \
@@ -366,6 +439,7 @@ jobs:
           "$SQLCMD" -S localhost,1433 -U "$MIG_USER" -P "$MIG_PASS" -C -b -d MJ_Sync_Verify -i "$EXPANDED_SQL"
 
           # 5. Convert T-SQL to PostgreSQL counterpart via MJ CLI + deterministic pg-finalize pass
+          mkdir -p "${GITHUB_WORKSPACE}/migrations-pg"
           "$MJ_BIN" migrate convert \
             --source-dir "${GITHUB_WORKSPACE}/migrations" \
             --output-dir "${GITHUB_WORKSPACE}/migrations-pg" \
@@ -378,10 +452,21 @@ jobs:
             echo "::error::PostgreSQL conversion did not produce ${PG_OUT}."
             exit 1
           fi
+          if ! head -n 1 "$PG_OUT" | grep -q '^-- @mj-pg-provenance: '; then
+            TSQL_SHA256=$(sha256sum "$TSQL_OUT" | awk '{print $1}')
+            PG_TMP=$(mktemp)
+            {
+              echo "-- @mj-pg-provenance: split-bake v1 source=${MIG_STEM}.sql source-sha256=${TSQL_SHA256} mode=baked"
+              cat "$PG_OUT"
+            } > "$PG_TMP"
+            mv "$PG_TMP" "$PG_OUT"
+          fi
 
-          echo "empty=false" >> "$GITHUB_OUTPUT"
-          echo "tsql_file=migrations/${MIG_STEM}.sql" >> "$GITHUB_OUTPUT"
-          echo "pg_file=migrations-pg/${MIG_STEM}.pg.sql" >> "$GITHUB_OUTPUT"
+          {
+            echo "empty=false"
+            echo "tsql_file=migrations/${MIG_STEM}.sql"
+            echo "pg_file=migrations-pg/${MIG_STEM}.pg.sql"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload dry-run artifacts
         if: steps.line.outputs.needed == 'true' && steps.gen.outputs.empty != 'true' && github.event.inputs.dry_run == 'true'
