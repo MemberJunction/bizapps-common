@@ -93,3 +93,63 @@ test('integration.mjs: no-CurrentUser guard exits cleanly, without a raw stack t
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('integration.mjs: --world-only and --shard=K/N partition domain bundles disjointly after common-world', () => {
+  const root = buildStubWorkspace();
+  try {
+    const worldRes = spawnSync(process.execPath, [join(root, 'test-harnesses', 'integration.mjs'), '--list', '--world-only'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    assert.equal(worldRes.status, 0, worldRes.stderr);
+    const worldPlan = JSON.parse(worldRes.stdout);
+    assert.deepEqual(worldPlan.selected, ['common-world']);
+
+    const s1 = JSON.parse(
+      spawnSync(process.execPath, [join(root, 'test-harnesses', 'integration.mjs'), '--list', '--shard=1/2'], {
+        cwd: root,
+        encoding: 'utf8',
+      }).stdout,
+    );
+    const s2 = JSON.parse(
+      spawnSync(process.execPath, [join(root, 'test-harnesses', 'integration.mjs'), '--list', '--shard=2/2'], {
+        cwd: root,
+        encoding: 'utf8',
+      }).stdout,
+    );
+    assert.ok(s1.selected.length > 0 && s2.selected.length > 0, 'both shards must be non-empty');
+    assert.ok(!s1.selected.includes('common-world') && !s2.selected.includes('common-world'), 'shards must not re-run common-world');
+    const combined = [...s1.selected, ...s2.selected];
+    assert.equal(new Set(combined).size, combined.length, 'shards must be disjoint');
+    assert.deepEqual(combined.sort(), [...worldPlan.domainBundles].sort(), 'shards must cover every domain bundle');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('integration.mjs: invalid --shard flags exit 2 cleanly without a stack trace', () => {
+  const root = buildStubWorkspace();
+  try {
+    for (const args of [['--shard'], ['--shard=0/2'], ['--shard=3/2'], ['--world-only', '--shard=1/2']]) {
+      const res = spawnSync(process.execPath, [join(root, 'test-harnesses', 'integration.mjs'), ...args], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+      assert.equal(res.status, 2, `expected exit 2 for ${args.join(' ')}, got ${res.status}`);
+      assert.doesNotMatch(res.stderr, /\n\s+at /);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('integration.yml: runs SQL Server and PostgreSQL with world setup before sharded domain runs', () => {
+  const yml = readFileSync(join(HERE, '..', '.github', 'workflows', 'integration.yml'), 'utf8');
+  for (const job of ['integration-sqlserver:', 'integration-postgres:']) {
+    assert.ok(yml.includes(job), `missing ${job}`);
+  }
+  const worldIdx = yml.indexOf('node test-harnesses/integration.mjs --world-only');
+  const shard1Idx = yml.indexOf('node test-harnesses/integration.mjs --shard=1/2');
+  const shard2Idx = yml.indexOf('node test-harnesses/integration.mjs --shard=2/2');
+  assert.ok(worldIdx > 0 && shard1Idx > worldIdx && shard2Idx > shard1Idx, 'world-only must precede shards 1/2 and 2/2');
+});
