@@ -69,9 +69,9 @@ jobs:
         with:
           mode: next
 
-      - name: Build BizApps Common packages and MJAPI
+      - name: Build BizApps Common server/test packages and MJAPI
         run: |
-          pnpm run build:packages
+          pnpm exec turbo build --filter=@mj-biz-apps/common-server... --filter=@mj-biz-apps/common-actions... --filter=@mj-biz-apps/common-integration-tests...
           (cd .. && \
             node MJ/packages/MJAPI/scripts/ensure-manifest.mjs && \
             pnpm --filter mj_api... run build)
@@ -168,8 +168,41 @@ jobs:
           "
           mkdir -p ../MJ/packages/MJAPI/node_modules/@mj-biz-apps
           ln -sfn "${{ github.workspace }}/packages/Server" ../MJ/packages/MJAPI/node_modules/@mj-biz-apps/common-server
+          ln -sfn "${{ github.workspace }}/packages/Actions" ../MJ/packages/MJAPI/node_modules/@mj-biz-apps/common-actions
+          cat > ../MJ/packages/MJAPI/mj.config.cjs <<'EOF'
+          const base = require('../../mj.config.cjs');
+          module.exports = {
+            ...base,
+            apiKey: process.env.MJ_API_KEY,
+            dynamicPackages: {
+              ...(base.dynamicPackages || {}),
+              server: [
+                ...((base.dynamicPackages && base.dynamicPackages.server) || []),
+                { PackageName: '@mj-biz-apps/common-server', StartupExport: 'LoadBizAppsCommonServer' },
+                { PackageName: '@mj-biz-apps/common-actions' },
+              ],
+            },
+          };
+          EOF
+          sed -i 's/^          //' ../MJ/packages/MJAPI/mj.config.cjs
           (cd ../MJ/packages/MJAPI && exec node dist/index.js > /tmp/mjapi-common-sql.log 2>&1) &
           ../MJ/.github/scripts/wait-for-mjapi.sh http://127.0.0.1:4000 /tmp/mjapi-common-sql.log 36 5 "$!"
+          # Preflight: verify @mj-biz-apps/common-server loaded and exposed BizApps Common schema types
+          node --input-type=module -e "
+            const res = await fetch('http://127.0.0.1:4000/', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', 'x-mj-api-key': process.env.MJ_API_KEY },
+              body: JSON.stringify({ query: '{ __schema { types { name } } }' }),
+            });
+            const body = await res.json();
+            const names = (body?.data?.__schema?.types || []).map((t) => t.name);
+            const hasCommon = names.some((n) => /BizApps_Common|CommonPerson|Person_/i.test(n));
+            if (!res.ok || !hasCommon) {
+              console.error('Preflight failed: BizApps Common GraphQL types missing from MJAPI schema', { status: res.status, sampleCount: names.length });
+              process.exit(1);
+            }
+            console.log('Preflight passed: BizApps Common GraphQL types loaded in MJAPI (' + names.length + ' total types)');
+          "
 
       - name: Phase 1 — Seed prerequisite common-world (dependency-ordered)
         run: node test-harnesses/integration.mjs --world-only
@@ -251,9 +284,9 @@ jobs:
         with:
           mode: next
 
-      - name: Build BizApps Common packages and MJAPI
+      - name: Build BizApps Common server/test packages and MJAPI
         run: |
-          pnpm run build:packages
+          pnpm exec turbo build --filter=@mj-biz-apps/common-server... --filter=@mj-biz-apps/common-actions... --filter=@mj-biz-apps/common-integration-tests...
           (cd .. && \
             node MJ/packages/MJAPI/scripts/ensure-manifest.mjs && \
             pnpm --filter mj_api... run build)
@@ -307,8 +340,41 @@ jobs:
           SQL
           mkdir -p ../MJ/packages/MJAPI/node_modules/@mj-biz-apps
           ln -sfn "${{ github.workspace }}/packages/Server" ../MJ/packages/MJAPI/node_modules/@mj-biz-apps/common-server
+          ln -sfn "${{ github.workspace }}/packages/Actions" ../MJ/packages/MJAPI/node_modules/@mj-biz-apps/common-actions
+          cat > ../MJ/packages/MJAPI/mj.config.cjs <<'EOF'
+          const base = require('../../mj.config.cjs');
+          module.exports = {
+            ...base,
+            apiKey: process.env.MJ_API_KEY,
+            dynamicPackages: {
+              ...(base.dynamicPackages || {}),
+              server: [
+                ...((base.dynamicPackages && base.dynamicPackages.server) || []),
+                { PackageName: '@mj-biz-apps/common-server', StartupExport: 'LoadBizAppsCommonServer' },
+                { PackageName: '@mj-biz-apps/common-actions' },
+              ],
+            },
+          };
+          EOF
+          sed -i 's/^          //' ../MJ/packages/MJAPI/mj.config.cjs
           (cd ../MJ/packages/MJAPI && exec node dist/index.js > /tmp/mjapi-common-pg.log 2>&1) &
           ../MJ/.github/scripts/wait-for-mjapi.sh http://127.0.0.1:4000 /tmp/mjapi-common-pg.log 36 5 "$!"
+          # Preflight: verify @mj-biz-apps/common-server loaded and exposed BizApps Common schema types
+          node --input-type=module -e "
+            const res = await fetch('http://127.0.0.1:4000/', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', 'x-mj-api-key': process.env.MJ_API_KEY },
+              body: JSON.stringify({ query: '{ __schema { types { name } } }' }),
+            });
+            const body = await res.json();
+            const names = (body?.data?.__schema?.types || []).map((t) => t.name);
+            const hasCommon = names.some((n) => /BizApps_Common|CommonPerson|Person_/i.test(n));
+            if (!res.ok || !hasCommon) {
+              console.error('Preflight failed: BizApps Common GraphQL types missing from MJAPI schema', { status: res.status, sampleCount: names.length });
+              process.exit(1);
+            }
+            console.log('Preflight passed: BizApps Common GraphQL types loaded in MJAPI (' + names.length + ' total types)');
+          "
 
       - name: Phase 1 — Seed prerequisite common-world (dependency-ordered)
         run: node test-harnesses/integration.mjs --world-only

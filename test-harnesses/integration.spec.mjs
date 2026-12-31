@@ -143,13 +143,22 @@ test('integration.mjs: invalid --shard flags exit 2 cleanly without a stack trac
   }
 });
 
-test('integration.yml: runs SQL Server and PostgreSQL with world setup before sharded domain runs', () => {
+test('integration.yml: BOTH SQL Server and PostgreSQL jobs register common-server dynamicPackages, preflight MJAPI, then run world-only before shards', () => {
   const yml = readFileSync(join(HERE, '..', '.github', 'workflows', 'integration.yml'), 'utf8');
-  for (const job of ['integration-sqlserver:', 'integration-postgres:']) {
-    assert.ok(yml.includes(job), `missing ${job}`);
+  const sqlBlock = yml.split('\n  integration-sqlserver:\n')[1].split('\n  integration-postgres:\n')[0];
+  const pgBlock = yml.split('\n  integration-postgres:\n')[1];
+
+  for (const [label, block] of [['integration-sqlserver', sqlBlock], ['integration-postgres', pgBlock]]) {
+    assert.ok(block, `missing ${label} job`);
+    const regIdx = block.indexOf("PackageName: '@mj-biz-apps/common-server'");
+    const startupIdx = block.indexOf("StartupExport: 'LoadBizAppsCommonServer'");
+    const waitIdx = block.indexOf('wait-for-mjapi.sh');
+    const preflightIdx = block.indexOf('Preflight passed: BizApps Common GraphQL types loaded');
+    const worldIdx = block.indexOf('node test-harnesses/integration.mjs --world-only');
+    const shard1Idx = block.indexOf('node test-harnesses/integration.mjs --shard=1/2');
+    const shard2Idx = block.indexOf('node test-harnesses/integration.mjs --shard=2/2');
+    assert.ok(regIdx > 0 && startupIdx > regIdx, `${label}: must register common-server dynamicPackages`);
+    assert.ok(waitIdx > startupIdx && preflightIdx > waitIdx, `${label}: must boot MJAPI and run preflight introspection`);
+    assert.ok(worldIdx > preflightIdx && shard1Idx > worldIdx && shard2Idx > shard1Idx, `${label}: world-only must precede shards 1/2 and 2/2`);
   }
-  const worldIdx = yml.indexOf('node test-harnesses/integration.mjs --world-only');
-  const shard1Idx = yml.indexOf('node test-harnesses/integration.mjs --shard=1/2');
-  const shard2Idx = yml.indexOf('node test-harnesses/integration.mjs --shard=2/2');
-  assert.ok(worldIdx > 0 && shard1Idx > worldIdx && shard2Idx > shard1Idx, 'world-only must precede shards 1/2 and 2/2');
 });
