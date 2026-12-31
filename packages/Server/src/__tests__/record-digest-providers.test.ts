@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EntityInfo, IMetadataProvider, UserInfo } from '@memberjunction/core';
-import { RunView } from '@memberjunction/core';
+import type { IMetadataProvider, UserInfo } from '@memberjunction/core';
+import { EntityInfo, RunView } from '@memberjunction/core';
 import { BaseSingleton, GetGlobalObjectStore, IsValidUUID, NormalizeUUID, UUIDsEqual } from '@memberjunction/global';
 import type {
     mjBizAppsCommonActivityEntity,
@@ -64,9 +64,11 @@ function makeMockUser(id = 'U1000000-0000-4000-8000-000000000001'): UserInfo {
 }
 
 /**
- * Faithful EntityInfo fixture implementing the exact FLS hooks consumed by
+ * Faithful EntityInfo instance implementing the exact FLS hooks consumed by
  * `@memberjunction/core`'s `ProjectEntityValuesForUser` (`FieldLevelSecurityApplies`
- * + `GetDeniedReadFields`).
+ * + `GetDeniedReadFields`) without double type assertions. Using a real `EntityInfo`
+ * ensures derived getters (`EffectiveReadFieldSecurityApplies`,
+ * `GetEffectiveDeniedReadFields`) work identically across MJ versions.
  */
 function makeMockEntity(
     name: string,
@@ -74,15 +76,25 @@ function makeMockEntity(
 ): EntityInfo {
     const canRead = opts?.canRead ?? true;
     const deniedSet = new Set((opts?.deniedReadFields ?? []).map((f) => f.toLowerCase()));
-    const stub = {
+    const entity = new EntityInfo({
         ID: ENTITY_IDS[name] ?? 'E9999999-0000-4000-8000-000000000000',
         Name: name,
-        Fields: [],
-        FieldLevelSecurityApplies: deniedSet.size > 0,
-        GetDeniedReadFields: () => deniedSet,
-        GetUserPermisions: () => ({ CanRead: canRead, CanCreate: false, CanUpdate: false, CanDelete: false }),
-    };
-    return stub as unknown as EntityInfo;
+    });
+    Object.defineProperty(entity, 'FieldLevelSecurityApplies', {
+        get: () => deniedSet.size > 0,
+        configurable: true,
+    });
+    entity.GetDeniedReadFields = () => deniedSet;
+    entity.GetUserPermisions = (user: UserInfo) => ({
+        ID: entity.ID,
+        Entity: entity,
+        User: user,
+        CanRead: canRead,
+        CanCreate: false,
+        CanUpdate: false,
+        CanDelete: false,
+    });
+    return entity;
 }
 
 function makeMockProvider(entities: Record<string, EntityInfo>): IMetadataProvider {
@@ -366,6 +378,9 @@ describe('BizApps Common Record Digest metadata & source providers', () => {
         expect(result.LimitHit).toBeNull();
         // Contact Method row omitted because FLS stripped its `Value` field!
         expect(result.Evidence).toHaveLength(2);
+        for (const ev of result.Evidence) {
+            expect(ev.ExcerptText).not.toContain('elena.rodriguez.000101@lakemail.example');
+        }
         expect(result.Evidence[0].ExcerptText).toContain('Crowfeather Creamery');
         expect(result.Evidence[0].ExcerptText).not.toContain('RESTRICTED_FLS_TITLE');
         expect(result.Evidence[0].ExcerptText).not.toContain('UNALLOWED_FIELD_NOTE');
