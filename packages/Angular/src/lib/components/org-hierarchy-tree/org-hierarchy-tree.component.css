@@ -51,9 +51,9 @@
 
 .bizapps-view-segment-btn.active {
     background: var(--mj-brand-primary, #0284c7);
-    color: #ffffff;
+    color: var(--mj-text-inverse);
     font-weight: 600;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 8px rgba(2, 132, 199, 0.3);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 8px color-mix(in srgb, var(--mj-brand-primary) 30%, transparent);
 }
 
 /* ---- Empty, error & capped states ---- */
@@ -108,22 +108,22 @@
 
 /* ---- Current org highlight ---- */
 .tree-item--current {
-    background: rgba(16, 185, 129, 0.12);
-    border: 1px solid rgba(16, 185, 129, 0.35);
+    background: var(--mj-status-success-bg);
+    border: 1px solid var(--mj-status-success-border);
     cursor: default;
 }
 
 .tree-item--current:hover {
-    background: rgba(16, 185, 129, 0.16);
+    background: color-mix(in srgb, var(--mj-status-success) 16%, transparent);
 }
 
 .tree-item--current .tree-icon {
-    background: #10b981;
-    color: #041124;
+    background: var(--mj-status-success);
+    color: var(--mj-text-inverse);
 }
 
 .tree-item--current .tree-name {
-    color: #10b981;
+    color: var(--mj-status-success-text);
     font-weight: 700;
 }
 

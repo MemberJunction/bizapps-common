@@ -1,6 +1,7 @@
 /** Entity names as CodeGen registered them. One place so the engine and writer cannot drift. */
 export const ACTIVITY_SYNC_ENTITIES = {
     Activities: 'MJ_BizApps_Common: Activities',
+    ActivityFiles: 'MJ_BizApps_Common: Activity Files',
     ActivityLinks: 'MJ_BizApps_Common: Activity Links',
     ActivityTypes: 'MJ_BizApps_Common: Activity Types',
     Connections: 'MJ_BizApps_Common: Activity Sync Connections',

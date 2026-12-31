@@ -16,6 +16,7 @@ import '@mj-biz-apps/common-core-entities-server';
 import { LoadActivitySyncEngine } from '@mj-biz-apps/common-activity-sync';
 import { LoadSyncActivitiesAction } from './custom/sync-activities.action.js';
 import { LoadLogActivityAction } from './custom/log-activity.action.js';
+import { LoadAttachAddressAction } from './custom/attach-address.action.js';
 import { LoadGetPartySignalsAction } from './custom/get-party-signals.action.js';
 import { LoadGraphTransportFactory } from './custom/graph-transport-factory.js';
 import { LoadLiveMailboxPolicyFromEnv } from './custom/live-mailbox-policy.js';
@@ -53,6 +54,7 @@ export function LoadBizAppsCommonServer(): void {
     LoadActivitySyncEngine();
     LoadSyncActivitiesAction();
     LoadLogActivityAction();
+    LoadAttachAddressAction();
     // The one server-side answer to "which organizations and people are our customers", unioned
     // from every query apps ship in the Party Signals category. Explorer uses the client store;
     // Skip, agents, MCP and reports come through here so the two definitions cannot drift.
@@ -98,6 +100,13 @@ export {
     type ServerLimitsOverride,
 } from './custom/limits.config.js';
 export { LogActivityAction, LoadLogActivityAction } from './custom/log-activity.action.js';
+export {
+    AttachAddressAction,
+    LoadAttachAddressAction,
+    ParseAttachAddressParams,
+    type AttachAddressInput,
+    type AttachAddressResult,
+} from './custom/attach-address.action.js';
 export { GetPartySignalsAction, LoadGetPartySignalsAction } from './custom/get-party-signals.action.js';
 export { GraphTransportFactory, LoadGraphTransportFactory } from './custom/graph-transport-factory.js';
 export {

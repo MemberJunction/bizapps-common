@@ -53,9 +53,9 @@ const VIEW_SWITCHER_STYLES = `
 
     .bizapps-view-segment-btn.active {
         background: var(--mj-brand-primary, #0284c7);
-        color: #ffffff;
+        color: var(--mj-text-inverse);
         font-weight: 600;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 8px rgba(2, 132, 199, 0.3);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 8px color-mix(in srgb, var(--mj-brand-primary) 30%, transparent);
     }
 
     .bizapps-view-segment-btn.active i {

@@ -8,6 +8,8 @@
  * @module @mj-biz-apps/common-activity-sync
  */
 
+import type { AttachmentCandidate } from './attachments.js';
+
 /** Mirrors `CK_Activity_Direction`. */
 export type ActivityDirection = 'Inbound' | 'Outbound' | 'Internal';
 
@@ -107,6 +109,8 @@ export interface NormalizedItem {
      * message on the chance there is something there.
      */
     HasAttachments: boolean;
+    /** Optional attachment metadata carried directly on the item (e.g. fixtures or pre-expanded payloads). */
+    Attachments?: AttachmentCandidate[];
     Direction: ActivityDirection;
     Participants: ItemParticipant[];
     /**

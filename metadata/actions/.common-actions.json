@@ -727,5 +727,314 @@
       "lastModified": "2026-09-28T20:39:10.931Z",
       "checksum": "75955b1a2915ba9f51a01aea65015ca6eaf7a795c37f1d3604e28c5bd3bc5b27"
     }
+  },
+  {
+    "fields": {
+      "Name": "Common.AttachAddress",
+      "CategoryID": "@lookup:MJ: Action Categories.Name=Common",
+      "Description": "Create or reuse a physical Address record and link it to any entity record via AddressLink in a single transaction. Handles AddressType resolution, deduplication, and IsPrimary demotion on the target record.",
+      "Type": "Custom",
+      "DriverClass": "Common.AttachAddress",
+      "IconClass": "fa-solid fa-map-marker-alt",
+      "UserPrompt": "Attach a physical address to a record.",
+      "CodeApprovalStatus": "Approved",
+      "Status": "Active"
+    },
+    "primaryKey": {
+      "ID": "D7C1DC4B-5CDB-4688-9AD6-290964669A6A"
+    },
+    "relatedEntities": {
+      "MJ: Action Params": [
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "EntityName",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": true,
+            "Description": "MemberJunction entity name of the target record (e.g. 'MJ_BizApps_Common: People')."
+          },
+          "primaryKey": {
+            "ID": "109964B4-8EC6-4253-B93E-C28DF61BDD8A"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "RecordID",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": true,
+            "Description": "Primary key value of the target record."
+          },
+          "primaryKey": {
+            "ID": "91EF17CA-3A5B-44AD-A75E-9F135B59C272"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Line1",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Street address line 1."
+          },
+          "primaryKey": {
+            "ID": "9620EAC9-067F-4344-9F88-36CEEC060A19"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Line2",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Street address line 2 (suite, apt, etc.)."
+          },
+          "primaryKey": {
+            "ID": "E9ADE595-C5DE-40B6-95E8-6E88B698AA22"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Line3",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Street address line 3."
+          },
+          "primaryKey": {
+            "ID": "C6B71566-7E8B-4546-8A1C-6F89F52F5E1A"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "City",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "City or locality name."
+          },
+          "primaryKey": {
+            "ID": "D244DC7E-05A8-404C-976B-CCEFB66734AA"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "StateProvince",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "State, province, or region."
+          },
+          "primaryKey": {
+            "ID": "7FAA6BBB-1124-4BC4-96DC-AE8D94777F6C"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "PostalCode",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Postal or ZIP code."
+          },
+          "primaryKey": {
+            "ID": "9F2B8286-F616-4AF4-8177-780491A02AB1"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Country",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "DefaultValue": "US",
+            "Description": "Country code or name (defaults to 'US')."
+          },
+          "primaryKey": {
+            "ID": "77536FE6-1A2A-4BF2-B1B8-2A768168B130"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "AddressTypeID",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Explicit AddressType ID. When omitted, AddressType (by name) or the first active AddressType by DefaultRank is used."
+          },
+          "primaryKey": {
+            "ID": "DE696D5C-E7A2-4C1F-ACEB-501E071265B5"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "AddressType",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "AddressType name (e.g. 'Home', 'Work', 'Mailing') used when AddressTypeID is omitted."
+          },
+          "primaryKey": {
+            "ID": "04377C35-4037-4D59-8861-3F8328676BA1"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "IsPrimary",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "DefaultValue": "false",
+            "Description": "When true, marks this AddressLink as primary and demotes any other primary AddressLink on the same record."
+          },
+          "primaryKey": {
+            "ID": "223BAF6F-6BF5-45EB-AD5D-3CC6364E7039"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "AddressID",
+            "Type": "Output",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "ID of the created or reused Address record."
+          },
+          "primaryKey": {
+            "ID": "011EA979-5E88-477A-B428-395ECA6AC032"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "AddressLinkID",
+            "Type": "Output",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "ID of the created AddressLink record."
+          },
+          "primaryKey": {
+            "ID": "413EBB97-4543-44B2-AD7A-332919F12E83"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "ReusedAddress",
+            "Type": "Output",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "True when an existing identical Address row was reused instead of creating a new one."
+          },
+          "primaryKey": {
+            "ID": "097F76E8-5043-4A80-9877-5FA43614F9B3"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Latitude",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Optional geographic latitude for the newly created Address record."
+          },
+          "primaryKey": {
+            "ID": "70E74A1A-2AEC-44A5-BE78-ACDE6962C8AA"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Longitude",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Optional geographic longitude for the newly created Address record."
+          },
+          "primaryKey": {
+            "ID": "A6BA9FE5-31CC-4DF7-8A07-58791909E99E"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Rank",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Optional integer display rank for the created AddressLink record."
+          },
+          "primaryKey": {
+            "ID": "AC2F7FFD-545A-4FFD-8293-0C08D16083D8"
+          }
+        }
+      ],
+      "MJ: Action Result Codes": [
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "ResultCode": "SUCCESS",
+            "IsSuccess": true,
+            "Description": "Address was created or reused and linked to the target record."
+          },
+          "primaryKey": {
+            "ID": "E5CB37A1-772E-4F4F-9834-1B22A360070D"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "ResultCode": "VALIDATION_ERROR",
+            "IsSuccess": false,
+            "Description": "Missing ContextUser, unknown EntityName, or invalid address parameters."
+          },
+          "primaryKey": {
+            "ID": "EB51B79C-236F-40B4-9749-730387DC080B"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "ResultCode": "ERROR",
+            "IsSuccess": false,
+            "Description": "AddressType resolution failed or the transaction could not be committed."
+          },
+          "primaryKey": {
+            "ID": "A48E1EBE-1B8A-454D-B3A8-78A610C31DB3"
+          }
+        }
+      ]
+    }
   }
 ]
