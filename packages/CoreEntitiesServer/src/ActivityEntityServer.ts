@@ -37,7 +37,45 @@ export class ActivityEntityServer extends mjBizAppsCommonActivityEntity {
             const typeCheck = await this.verifyMeetingActivityTypeForICalUID();
             if (typeCheck) return RefuseSave(this, typeCheck);
         }
+        const meaningfulnessError = this.normalizeAndValidateMeaningfulnessFields();
+        if (meaningfulnessError) return RefuseSave(this, meaningfulnessError);
         return super.Save(options);
+    }
+
+    /**
+     * Enforces [0.00, 5.00] bounds on `MeaningfulnessScore`, normalizes `MeaningfulnessReason`
+     * to a single trimmed line <= 250 characters, and auto-stamps `MeaningfulnessScoredAt` when
+     * a score is written without an explicit timestamp.
+     */
+    private normalizeAndValidateMeaningfulnessFields(): string | null {
+        const hasScoreField = this.EntityInfo?.Fields?.some((f) => f.CodeName === 'MeaningfulnessScore');
+        if (!hasScoreField) return null;
+
+        if (this.MeaningfulnessScore != null) {
+            const score = this.MeaningfulnessScore;
+            if (typeof score !== 'number' || !Number.isFinite(score) || score < 0 || score > 5) {
+                return 'MeaningfulnessScore must be a finite number between 0.00 and 5.00.';
+            }
+            this.MeaningfulnessScore = Math.round(score * 100) / 100;
+            const hasScoredAtField = this.EntityInfo?.Fields?.some((f) => f.CodeName === 'MeaningfulnessScoredAt');
+            if (hasScoredAtField && this.MeaningfulnessScoredAt == null) {
+                this.MeaningfulnessScoredAt = new Date();
+            }
+        }
+
+        const hasReasonField = this.EntityInfo?.Fields?.some((f) => f.CodeName === 'MeaningfulnessReason');
+        if (hasReasonField && typeof this.MeaningfulnessReason === 'string') {
+            const collapsed = this.MeaningfulnessReason.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+            if (collapsed.length === 0) {
+                this.MeaningfulnessReason = null;
+            } else if (collapsed.length > 250) {
+                return 'MeaningfulnessReason must be at most 250 characters.';
+            } else {
+                this.MeaningfulnessReason = collapsed;
+            }
+        }
+
+        return null;
     }
 
     private async verifyMeetingActivityTypeForICalUID(): Promise<string | null> {

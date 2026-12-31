@@ -116,6 +116,24 @@
     "fields": {
       "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
       "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2026-12-31T12:00:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entity Fields",
+      "Name": "ValidateMeaningfulnessScoreRange",
+      "Description": "The meaningfulness score must be a value between 0.00 and 5.00, or left empty.",
+      "Source": "([MeaningfulnessScore] IS NULL OR [MeaningfulnessScore]>=(0.00) AND [MeaningfulnessScore]<=(5.00))",
+      "Code": "\tpublic ValidateMeaningfulnessScoreRange(result: ValidationResult) {\n\t\tif (this.MeaningfulnessScore != null && (!Number.isFinite(this.MeaningfulnessScore) || this.MeaningfulnessScore < 0.0 || this.MeaningfulnessScore > 5.0)) {\n\t\t\tresult.Errors.push(new ValidationErrorInfo(\n\t\t\t\t\"MeaningfulnessScore\",\n\t\t\t\t\"Meaningfulness score must be between 0.00 and 5.00.\",\n\t\t\t\tthis.MeaningfulnessScore,\n\t\t\t\tValidationErrorType.Failure\n\t\t\t));\n\t\t}\n\t}",
+      "LinkedRecordPrimaryKey": "25935E12-5F22-46AB-96E2-299445F3C306"
+    },
+    "primaryKey": {
+      "ID": "213D1F61-F555-42C5-A01C-51561ECA3E64"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
       "GeneratedAt": "2026-10-06T21:29:03.990Z",
       "Language": "TypeScript",
       "Status": "Approved",

@@ -1,0 +1,107 @@
+[
+  {
+    "_comments": [
+      "ONE-CLICK-ENABLE KNOWLEDGE HUB FEATURE PIPELINE: ACTIVITY MEANINGFULNESS SCORING.",
+      "",
+      "Mirrors .activity-tagging-sentiment-pipeline.json (WorkType: 'Infer') while shipping",
+      "Status = 'Disabled' so administrators can opt in with a single click in Knowledge Hub",
+      "without silently consuming LLM tokens or processing activities ahead of deployment consent.",
+      "",
+      "Privacy & snippet-only invariants:",
+      "  1. Private-by-default: ScopeFilter restricts scoring to Visibility = 'Internal' rows",
+      "     (Private synced emails/meetings remain excluded unless an admin explicitly widens scope).",
+      "  2. Snippet-only context: Context.QueryID ('Common: Activity Meaningfulness Context') returns",
+      "     only structural counts, duration, flags, and bounded title/description snippets — never",
+      "     ActivityFile full bodies, raw Details blobs, or contact PII.",
+      "  3. Pre-cache validator: ActivityMeaningfulnessInferProcessor enforces [0, 5] score bounds,",
+      "     strips any accidental PII/emails/phones/URLs/quoted text from MeaningfulnessReason,",
+      "     and stamps MeaningfulnessScoredAt atomically."
+    ],
+    "fields": {
+      "Name": "Activity Meaningfulness Scoring",
+      "Description": "Scores Internal activities from 0 (automated scheduling ping or auto-reply) to 5 (detailed project or strategic discussion) using snippet-only structural context and records a strictly non-PII summary in MeaningfulnessReason. Ships Disabled — flip Status to Active in Knowledge Hub to enable with one click.",
+      "CategoryID": "@lookup:MJ: Record Process Categories.Name=Feature Pipeline",
+      "PromptID": "@lookup:MJ: AI Prompts.Name=Activity Meaningfulness Scoring",
+      "WorkType": "Infer",
+      "Status": "Disabled",
+      "ScopeType": "Filter",
+      "ScopeFilter": "Visibility = 'Internal' AND (Title IS NOT NULL OR Description IS NOT NULL)",
+      "SkipUnchanged": true,
+      "WatermarkStrategy": "Checksum",
+      "OnDemandEnabled": true,
+      "OnChangeEnabled": false,
+      "ScheduleEnabled": false,
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activities",
+      "OutputMapping": {
+        "fields": {
+          "MeaningfulnessScore": "$.MeaningfulnessScore",
+          "MeaningfulnessReason": "$.MeaningfulnessReason",
+          "MeaningfulnessScoredAt": "$.MeaningfulnessScoredAt"
+        }
+      },
+      "Configuration": {
+        "Name": "Activity Meaningfulness Scoring",
+        "Description": "Scores Internal activities from 0 (automated scheduling ping or auto-reply) to 5 (detailed project or strategic discussion) using snippet-only structural context and records a strictly non-PII summary in MeaningfulnessReason.",
+        "PromptID": "7920CD88-2864-4CCD-BEF5-6B23F7D60C09",
+        "ProcessorExtensionKey": "ActivityMeaningfulnessInferProcessor",
+        "Context": {
+          "QueryID": "D899F9A7-15F2-41DB-86B4-DCDDA5A0C347",
+          "QueryParams": {
+            "ActivityID": "ID"
+          }
+        },
+        "Outputs": [
+          {
+            "Ref": "$.MeaningfulnessScore",
+            "Name": "MeaningfulnessScore",
+            "FeatureKind": "numeric",
+            "Constraint": {
+              "Type": "numeric",
+              "Min": 0,
+              "Max": 5,
+              "OnViolation": "null"
+            },
+            "Target": {
+              "Mode": "field",
+              "EntityFieldName": "MeaningfulnessScore"
+            }
+          },
+          {
+            "Ref": "$.MeaningfulnessReason",
+            "Name": "MeaningfulnessReason",
+            "FeatureKind": "llm-derived",
+            "Constraint": {
+              "Type": "freetext",
+              "MaxLength": 250,
+              "OnViolation": "null"
+            },
+            "Target": {
+              "Mode": "field",
+              "EntityFieldName": "MeaningfulnessReason"
+            }
+          },
+          {
+            "Ref": "$.MeaningfulnessScoredAt",
+            "Name": "MeaningfulnessScoredAt",
+            "FeatureKind": "llm-derived",
+            "Target": {
+              "Mode": "field",
+              "EntityFieldName": "MeaningfulnessScoredAt"
+            }
+          }
+        ],
+        "Caching": {
+          "Cacheable": false
+        },
+        "Watermark": {
+          "Enabled": true,
+          "Strategy": "Checksum"
+        },
+        "CaptureReasoning": true
+      }
+    },
+    "primaryKey": {
+      "ID": "E75914CD-6518-42FA-936C-0020FFB4816C"
+    }
+  }
+]

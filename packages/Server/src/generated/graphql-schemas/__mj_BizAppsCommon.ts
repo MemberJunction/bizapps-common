@@ -121,6 +121,16 @@ export class mjBizAppsCommonActivity_ {
     @MaxLength(255)
     ICalUID?: string;
 
+    @Field(() => Float, {nullable: true, description: "Derived meaningfulness score for this activity on a 0.00 to 5.00 scale (0 = automated noise or scheduling ping, 5 = deep project or strategic discussion). Null until scored by the Activity Meaningfulness Scoring feature pipeline."})
+    MeaningfulnessScore?: number;
+
+    @Field({nullable: true, description: "UTC timestamp when MeaningfulnessScore was last computed by the Activity Meaningfulness Scoring feature pipeline (or explicitly assigned). Null when unscored."})
+    MeaningfulnessScoredAt?: Date;
+
+    @Field({nullable: true, description: "Short, strictly non-PII, non-content structural summary explaining MeaningfulnessScore (e.g. \"Project meeting with 4 participants\" or \"Automated scheduling confirmation\"). Must never copy private message bodies, email addresses, or personal data."})
+    @MaxLength(250)
+    MeaningfulnessReason?: string;
+
     @Field({nullable: true}) 
     @MaxLength(100)
     ActivityType?: string;
@@ -243,6 +253,15 @@ export class CreatemjBizAppsCommonActivityInput {
     @Field({ nullable: true })
     ICalUID: string | null;
 
+    @Field(() => Float, { nullable: true })
+    MeaningfulnessScore?: number | null;
+
+    @Field({ nullable: true })
+    MeaningfulnessScoredAt?: Date | null;
+
+    @Field({ nullable: true })
+    MeaningfulnessReason?: string | null;
+
     @Field(() => RestoreContextInput, { nullable: true })
     RestoreContext___?: RestoreContextInput;
 }
@@ -324,6 +343,15 @@ export class UpdatemjBizAppsCommonActivityInput {
 
     @Field({ nullable: true })
     ICalUID?: string | null;
+
+    @Field(() => Float, { nullable: true })
+    MeaningfulnessScore?: number | null;
+
+    @Field({ nullable: true })
+    MeaningfulnessScoredAt?: Date | null;
+
+    @Field({ nullable: true })
+    MeaningfulnessReason?: string | null;
 
     @Field(() => [KeyValuePairInput], { nullable: true })
     OldValues___?: KeyValuePairInput[];
