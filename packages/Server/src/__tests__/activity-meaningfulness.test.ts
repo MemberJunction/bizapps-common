@@ -187,7 +187,7 @@ describe('ActivityMeaningfulnessInferProcessor — bounds & privacy sanitizer', 
             SanitizeMeaningfulnessReason("Email containing 'a long quoted private message excerpt' about delivery", 2),
         ).toBe('Email containing about delivery');
 
-        // M2: international and domestic phone numbers redacted, 10-digit ticket IDs and ISO dates preserved
+        // M2 / R2-L4: international and domestic phone numbers redacted, 10-digit ticket IDs, ISO dates, and number lists preserved
         const intl = SanitizeMeaningfulnessReason(
             'Call from +44 20 7946 0958 and +1 (555) 123-4567 regarding ticket 2024123456 on 2026-12-31',
             3,
@@ -196,6 +196,13 @@ describe('ActivityMeaningfulnessInferProcessor — bounds & privacy sanitizer', 
         expect(intl).not.toContain('555');
         expect(intl).toContain('ticket 2024123456');
         expect(intl).toContain('2026-12-31');
+
+        expect(SanitizeMeaningfulnessReason('Meeting on 2024-12-31 10 attendees', 3)).toBe(
+            'Meeting on 2024-12-31 10 attendees',
+        );
+        expect(SanitizeMeaningfulnessReason('Review of 2023 2024 2025 plans with 12 15 20 30 line items', 4)).toBe(
+            'Review of 2023 2024 2025 plans with 12 15 20 30 line items',
+        );
 
         // Emails, URLs, double-quoted excerpts stripped
         const mixed = SanitizeMeaningfulnessReason(

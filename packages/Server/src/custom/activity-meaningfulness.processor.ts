@@ -49,8 +49,9 @@ const URL_PATTERN = /\b(?:https?:\/\/|www\.)\S+/gi;
 const DOUBLE_QUOTED_EXCERPT_PATTERN = /"[^"\r\n]{12,}"/g;
 // Only treat single-quoted spans as excerpts when delimited by non-word boundaries (preserves possessives like Customer's ... vendor's).
 const SINGLE_QUOTED_EXCERPT_PATTERN = /(^|[\s([{:;,])'[^'\r\n]{12,}'(?=$|[\s)\]}:;,!?])/g;
-// Matches formatted domestic & international phone numbers (leading +, area-code parens, or >=2 separator groups with 7..15 digits).
-const PHONE_CANDIDATE_PATTERN = /(?:\+\d[\d\s().-]{6,20}\d|\(\d{2,4}\)[\s.-]?\d{2,4}[\s.-]?\d{3,4}|\b\d{2,4}(?:[\s.-]\d{2,4}){2,3}\b)/g;
+// Matches formatted domestic & international phone numbers (leading +, area-code parens, or dot/hyphen groups with 7..15 digits).
+// Deliberately avoids bare space-separated numbers (e.g. "2023 2024 2025" or "2024-12-31 10") and ISO dates.
+const PHONE_CANDIDATE_PATTERN = /(?:\+\d[\d\s().-]{6,20}\d|\(\d{2,4}\)[\s.-]?\d{2,4}[\s.-]?\d{3,4}|(?<![\d-])\b\d{2,4}(?:[.-]\d{2,4}){2,3}\b(?![-\d]))/g;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Validation outcome returned by {@link ValidateActivityMeaningfulnessPayload}. */

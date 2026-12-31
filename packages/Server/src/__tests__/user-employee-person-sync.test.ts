@@ -271,7 +271,7 @@ describe('PlanUserEmployeePersonSync — precedence, dedup, sync, and conflict h
             ],
             Employees: [],
             People: [
-                makePerson({ ID: PERSON_1_ID, Email: 'old-email@acme.com', LinkedUserID: null }),
+                makePerson({ ID: PERSON_1_ID, Email: null, LinkedUserID: null }),
                 makePerson({ ID: PERSON_2_ID, Email: 'legacy@acme.com', LinkedUserID: USER_1_ID }),
             ],
             Provider: provider,
@@ -279,7 +279,7 @@ describe('PlanUserEmployeePersonSync — precedence, dedup, sync, and conflict h
 
         expect(plan.Conflicts).toHaveLength(0);
         expect(plan.PlannedActions).toHaveLength(1);
-        // Must update Person A (PERSON_1_ID), NOT Person B, and must NOT write LinkedUserID onto Person A!
+        // Must update Person A (PERSON_1_ID), NOT Person B, backfilling blank email and NOT writing LinkedUserID!
         expect(plan.PlannedActions[0]).toEqual({
             Operation: 'update',
             SourceKind: 'User',
@@ -289,6 +289,57 @@ describe('PlanUserEmployeePersonSync — precedence, dedup, sync, and conflict h
             Patch: {
                 Email: 'new-email@acme.com',
             },
+        });
+    });
+
+    it('preserves curated Person.Email when PrimaryEmail matches or Email is non-blank (R2-M2) and emits LINKED_PERSON_NOT_FOUND when LinkedEntityRecordID target is missing (R2-L1)', () => {
+        const provider = makeProviderStub();
+
+        // R2-M2 Scenario 1: Person A bound via LinkedEntityRecordID has personal Email + matching corporate PrimaryEmail
+        const primaryMatchPlan = PlanUserEmployeePersonSync({
+            Users: [
+                makeUser({
+                    ID: USER_1_ID,
+                    Email: 'jane@co.com',
+                    LinkedEntityID: SUBTYPE_ENTITY_ID,
+                    LinkedEntityRecordID: PERSON_1_ID,
+                }),
+            ],
+            Employees: [],
+            People: [
+                makePerson({
+                    ID: PERSON_1_ID,
+                    Email: 'jane@gmail.com',
+                    PrimaryEmail: 'jane@co.com',
+                    LinkedUserID: null,
+                }),
+            ],
+            Provider: provider,
+        });
+        expect(primaryMatchPlan.PlannedActions).toHaveLength(0);
+        expect(primaryMatchPlan.Conflicts).toHaveLength(0);
+        expect(primaryMatchPlan.UnchangedCount).toBe(1);
+
+        // R2-L1: User references missing/unreadable Person via LinkedEntityRecordID -> LINKED_PERSON_NOT_FOUND (no fallback create!)
+        const missingTargetPlan = PlanUserEmployeePersonSync({
+            Users: [
+                makeUser({
+                    ID: USER_1_ID,
+                    Email: 'jane@co.com',
+                    LinkedEntityID: SUBTYPE_ENTITY_ID,
+                    LinkedEntityRecordID: PERSON_3_ID,
+                }),
+            ],
+            Employees: [],
+            People: [],
+            Provider: provider,
+        });
+        expect(missingTargetPlan.PlannedActions).toHaveLength(0);
+        expect(missingTargetPlan.Conflicts).toHaveLength(1);
+        expect(missingTargetPlan.Conflicts[0]).toMatchObject({
+            Code: 'LINKED_PERSON_NOT_FOUND',
+            SourceID: USER_1_ID,
+            CandidatePersonIDs: [PERSON_3_ID],
         });
     });
 
@@ -359,7 +410,7 @@ describe('PlanUserEmployeePersonSync — precedence, dedup, sync, and conflict h
         });
     });
 
-    it('keeps LinkedUserID, email, and Active/Inactive status in sync on subsequent runs and never overwrites Deceased', () => {
+    it('keeps LinkedUserID, blank email, and Active/Inactive status in sync on subsequent runs and never overwrites Deceased', () => {
         const provider = makeProviderStub();
         const plan = PlanUserEmployeePersonSync({
             Users: [
@@ -370,7 +421,7 @@ describe('PlanUserEmployeePersonSync — precedence, dedup, sync, and conflict h
             ],
             Employees: [],
             People: [
-                makePerson({ ID: PERSON_1_ID, Email: 'alice.old@acme.com', LinkedUserID: USER_1_ID, Status: 'Inactive' }),
+                makePerson({ ID: PERSON_1_ID, Email: null, LinkedUserID: USER_1_ID, Status: 'Inactive' }),
                 makePerson({ ID: PERSON_2_ID, Email: 'bob@acme.com', LinkedUserID: USER_2_ID, Status: 'Active' }),
                 makePerson({ ID: PERSON_3_ID, Email: 'carol@acme.com', LinkedUserID: USER_3_ID, Status: 'Deceased' }),
             ],
@@ -393,7 +444,7 @@ describe('PlanUserEmployeePersonSync — precedence, dedup, sync, and conflict h
         expect(plan.UnchangedCount).toBe(1);
     });
 
-    it('does NOT overwrite a linked Person email into a duplicate email already owned by another Person (M8)', () => {
+    it('does NOT overwrite a linked Person email into a duplicate email even when OverwriteExistingEmail is enabled (M8)', () => {
         const provider = makeProviderStub();
         const plan = PlanUserEmployeePersonSync({
             Users: [makeUser({ ID: USER_1_ID, Email: 'work@acme.com', IsActive: true })],
@@ -403,6 +454,7 @@ describe('PlanUserEmployeePersonSync — precedence, dedup, sync, and conflict h
                 makePerson({ ID: PERSON_2_ID, Email: 'work@acme.com', LinkedUserID: null, Status: 'Active' }),
             ],
             Provider: provider,
+            Options: { OverwriteExistingEmail: true },
         });
 
         expect(plan.PlannedActions).toHaveLength(0);
@@ -552,9 +604,11 @@ describe('UserEmployeePersonSyncService & SyncUsersAndEmployeesToPeopleAction', 
                         } as RunViewResult,
                     ];
                 }
-                // Step 2: targeted People lookup — EVERY query must carry a filtered ExtraFilter!
+                // Step 2: sargable targeted People lookup — NO LOWER() or PrimaryEmail scans, and BypassCache: true!
                 expect(batch.every((p) => p.EntityName === PEOPLE_ENTITY && Boolean(p.ExtraFilter))).toBe(true);
-                expect(batch.every((p) => p.CacheLocal === false && p.ResultType === 'simple')).toBe(true);
+                expect(batch.every((p) => !String(p.ExtraFilter).includes('LOWER('))).toBe(true);
+                expect(batch.every((p) => !String(p.ExtraFilter).includes('PrimaryEmail'))).toBe(true);
+                expect(batch.every((p) => p.CacheLocal === false && p.BypassCache === true && p.ResultType === 'simple')).toBe(true);
                 return batch.map(() => ({ Success: true, Results: [] } as RunViewResult));
             },
             onRunView: (param) => {
@@ -603,15 +657,13 @@ describe('UserEmployeePersonSyncService & SyncUsersAndEmployeesToPeopleAction', 
                         } as RunViewResult,
                     ];
                 }
+                if (batch[0].MaxRows === 2) {
+                    // Pre-insert targeted re-check discovers a concurrently inserted Person!
+                    expect(batch[0].EntityName).toBe(PEOPLE_ENTITY);
+                    expect(batch[0].BypassCache).toBe(true);
+                    return [{ Success: true, Results: [{ ID: PERSON_1_ID }] } as RunViewResult];
+                }
                 return batch.map(() => ({ Success: true, Results: [] } as RunViewResult));
-            },
-            onRunView: (param) => {
-                // Pre-insert targeted re-check discovers a concurrently inserted Person!
-                expect(param.EntityName).toBe(PEOPLE_ENTITY);
-                return {
-                    Success: true,
-                    Results: [{ ID: PERSON_1_ID }],
-                } as RunViewResult;
             },
             getEntityObject: getEntitySpy,
         });

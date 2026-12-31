@@ -10,16 +10,18 @@
  * - Never creates, modifies, or deactivates `MJ: Users` or `MJ: Employees`.
  * - Resolves a user's Person in the exact same precedence order as `person-user-link.ts`:
  *   1. `User.LinkedEntityID` / `LinkedEntityRecordID` (People or IS-A subtype) — without
- *      overwriting `Person.LinkedUserID` when already bound via `LinkedEntityRecordID`.
+ *      overwriting `Person.LinkedUserID` when bound via `LinkedEntityRecordID`, and emitting
+ *      `LINKED_PERSON_NOT_FOUND` (never creating a duplicate) if that target is missing/unreadable.
  *   2. `Person.LinkedUserID` fallback.
  *   3. Unique normalized email (`Person.Email` / `Person.PrimaryEmail`).
- * - Never bulk-scans the unbounded `People` table: uses a two-step batched `RunViews`
- *   query filtered strictly to the IDs, LinkedUserIDs, and emails of loaded Users/Employees.
- * - Conflict-safe: skips ambiguous matches, duplicate emails, cross-user link collisions,
- *   and email-update collisions instead of guessing.
- * - Concurrency-safe: single-flight guard + pre-insert targeted re-check before creating
- *   any new Person record.
- * - Strictly idempotent and supports zero-write `DryRun: true` previews.
+ * - Never bulk-scans the unbounded `People` table: uses sargable two-step batched `RunViews`
+ *   queries (`ID IN (...)`, `LinkedUserID IN (...)`, `Email IN (...)`, plus `Contact Methods`
+ *   `Value IN (...)` when readable) with `CacheLocal: false` and `BypassCache: true`.
+ * - Preserves curated non-blank `Person.Email` values by default (backfills blank email;
+ *   skips when `Email` or `PrimaryEmail` already matches; optional `OverwriteExistingEmail`
+ *   still guards against email collisions).
+ * - Conflict-safe, concurrency-safe (in-process single-flight lock + bounded pre-insert re-check),
+ *   strictly idempotent, and supports zero-write `DryRun: true` previews.
  */
 import {
     RunView,
@@ -42,6 +44,7 @@ import { SYSTEM_USER_ID } from '@mj-biz-apps/common-core-entities-server';
 
 const USERS_ENTITY = 'MJ: Users';
 const EMPLOYEES_ENTITY = 'MJ: Employees';
+const CONTACT_METHODS_ENTITY = 'MJ_BizApps_Common: Contact Methods';
 
 /** MemberJunction built-in anonymous service principal; never synced to People. */
 export const ANONYMOUS_USER_ID = '273910DF-28F1-45C1-A8F8-6E9AD8E5F008';
@@ -102,6 +105,12 @@ export interface UserEmployeePersonSyncOptions {
      * Unlinked employee email matches are only reactivated when active, never auto-deactivated. Default `true`.
      */
     SyncInactiveStatus?: boolean;
+    /**
+     * When `true`, updates an already-populated `Person.Email` to match the User's email when neither
+     * `Person.Email` nor `Person.PrimaryEmail` matches (still blocked if another Person owns that email).
+     * Defaults to `false` to preserve curated email addresses and only backfill blank `Person.Email`.
+     */
+    OverwriteExistingEmail?: boolean;
     /** Optional keyset page size for bounded Users/Employees loading (defaults to 2000). */
     PageSize?: number;
     /** Optional explicit system user ID override (defaults to MJ's `SYSTEM_USER_ID`). */
@@ -114,6 +123,7 @@ export type SyncConflictCode =
     | 'DUPLICATE_USER_EMAIL'
     | 'DUPLICATE_EMPLOYEE_EMAIL'
     | 'PERSON_ALREADY_LINKED_TO_OTHER_USER'
+    | 'LINKED_PERSON_NOT_FOUND'
     | 'MULTIPLE_PEOPLE_FOR_USER'
     | 'EMAIL_COLLISION_ON_UPDATE'
     | 'CONCURRENT_MATCH_DETECTED';
@@ -226,6 +236,7 @@ interface PlannerState {
     empIndex: EmployeesIndex;
     provider: IMetadataProvider;
     syncInactiveStatus: boolean;
+    overwriteExistingEmail: boolean;
     claimedPersonIds: Set<string>;
     coveredEmployeeIds: Set<string>;
     plannedActions: SyncPlannedAction[];
@@ -378,6 +389,42 @@ function hasOtherPersonWithEmail(
     return owners.filter((p) => !UUIDsEqual(p.ID, targetPersonId));
 }
 
+function resolveEmailUpdate(
+    person: SyncPersonRow,
+    desiredEmail: string | null,
+    state: PlannerState,
+    sourceKind: 'User' | 'Employee',
+    sourceId: string,
+): { email?: string; collision?: SyncConflictEntry } {
+    if (!desiredEmail) return {};
+    const desiredNorm = NormalizeSyncEmail(desiredEmail);
+    if (!desiredNorm) return {};
+
+    const currentNorm = NormalizeSyncEmail(person.Email);
+    const primaryNorm = NormalizeSyncEmail(person.PrimaryEmail);
+    // Already matches Email or PrimaryEmail — never overwrite a curated Email.
+    if (currentNorm === desiredNorm || primaryNorm === desiredNorm) return {};
+    // Preserve curated non-blank Person.Email unless OverwriteExistingEmail is explicitly enabled.
+    if (currentNorm !== null && (!state.overwriteExistingEmail || sourceKind !== 'User')) {
+        return {};
+    }
+
+    const others = hasOtherPersonWithEmail(state.peopleIndex, desiredNorm, person.ID);
+    if (others.length > 0) {
+        return {
+            collision: {
+                Code: 'EMAIL_COLLISION_ON_UPDATE',
+                SourceKind: sourceKind,
+                SourceID: sourceId,
+                Email: desiredNorm,
+                CandidatePersonIDs: [person.ID, ...others.map((o) => o.ID)],
+                Message: `Skipped updating email on Person '${person.ID}' to '${desiredNorm}' because another Person record already uses that email.`,
+            },
+        };
+    }
+    return { email: desiredEmail };
+}
+
 function buildPersonUpdatePatch(
     person: SyncPersonRow,
     desired: DesiredPersonValues,
@@ -386,31 +433,13 @@ function buildPersonUpdatePatch(
     sourceId: string,
 ): { patch: SyncPersonPatch; emailCollision?: SyncConflictEntry } {
     const patch: SyncPersonPatch = {};
-    let emailCollision: SyncConflictEntry | undefined;
 
     if (desired.LinkedUserID && !UUIDsEqual(person.LinkedUserID, desired.LinkedUserID)) {
         patch.LinkedUserID = desired.LinkedUserID;
     }
 
-    if (desired.Email) {
-        const currentNorm = NormalizeSyncEmail(person.Email);
-        const desiredNorm = NormalizeSyncEmail(desired.Email);
-        if (desiredNorm && currentNorm !== desiredNorm) {
-            const others = hasOtherPersonWithEmail(state.peopleIndex, desiredNorm, person.ID);
-            if (others.length > 0) {
-                emailCollision = {
-                    Code: 'EMAIL_COLLISION_ON_UPDATE',
-                    SourceKind: sourceKind,
-                    SourceID: sourceId,
-                    Email: desiredNorm,
-                    CandidatePersonIDs: [person.ID, ...others.map((o) => o.ID)],
-                    Message: `Skipped updating email on Person '${person.ID}' to '${desiredNorm}' because another Person record already uses that email.`,
-                };
-            } else {
-                patch.Email = desired.Email;
-            }
-        }
-    }
+    const emailUpdate = resolveEmailUpdate(person, desired.Email, state, sourceKind, sourceId);
+    if (emailUpdate.email !== undefined) patch.Email = emailUpdate.email;
 
     if (state.syncInactiveStatus && desired.TargetStatus) {
         if (person.Status !== 'Deceased' && person.Status !== desired.TargetStatus) {
@@ -423,7 +452,7 @@ function buildPersonUpdatePatch(
     if (!cleanText(person.Title, 200) && desired.Title) patch.Title = desired.Title;
     if (!cleanText(person.Phone, 50) && desired.Phone) patch.Phone = desired.Phone;
 
-    return { patch, emailCollision };
+    return { patch, emailCollision: emailUpdate.collision };
 }
 
 function countActiveUnlinkedUserEmails(
@@ -434,8 +463,7 @@ function countActiveUnlinkedUserEmails(
 ): Map<string, number> {
     const counts = new Map<string, number>();
     for (const user of activeUsers) {
-        const explicitPersonId = LinkedPersonRecordID(user, provider);
-        if (explicitPersonId && peopleIndex.byId.has(NormalizeUUID(explicitPersonId))) continue;
+        if (LinkedPersonRecordID(user, provider)) continue;
         const linkedPeople = peopleIndex.byLinkedUserId.get(NormalizeUUID(user.ID));
         if (linkedPeople && linkedPeople.length > 0) continue;
 
@@ -456,7 +484,7 @@ interface UserResolution {
 
 /**
  * Resolves a User's Person in exact parity with `person-user-link.ts`:
- * 1. User's own `LinkedEntityID` / `LinkedEntityRecordID` (People or IS-A subtype)
+ * 1. User's own `LinkedEntityID` / `LinkedEntityRecordID` (fails closed with conflict if target is missing/unreadable)
  * 2. Fallback `Person.LinkedUserID`
  * 3. Unique normalized email match
  */
@@ -469,24 +497,37 @@ function resolvePersonForActiveUser(
     const explicitPersonId = LinkedPersonRecordID(user, state.provider);
     if (explicitPersonId) {
         const explicitPerson = state.peopleIndex.byId.get(NormalizeUUID(explicitPersonId));
-        if (explicitPerson) {
-            if (explicitPerson.LinkedUserID && !UUIDsEqual(explicitPerson.LinkedUserID, user.ID)) {
-                return {
-                    person: null,
-                    strategy: 'user_linked_entity',
-                    boundViaUserEntityLink: true,
-                    conflict: {
-                        Code: 'PERSON_ALREADY_LINKED_TO_OTHER_USER',
-                        SourceKind: 'User',
-                        SourceID: user.ID,
-                        Email: normEmail,
-                        CandidatePersonIDs: [explicitPerson.ID],
-                        Message: `User '${user.ID}' references Person '${explicitPerson.ID}', which is already linked to user '${explicitPerson.LinkedUserID}'.`,
-                    },
-                };
-            }
-            return { person: explicitPerson, strategy: 'user_linked_entity', boundViaUserEntityLink: true };
+        if (!explicitPerson) {
+            return {
+                person: null,
+                strategy: 'user_linked_entity',
+                boundViaUserEntityLink: true,
+                conflict: {
+                    Code: 'LINKED_PERSON_NOT_FOUND',
+                    SourceKind: 'User',
+                    SourceID: user.ID,
+                    Email: normEmail,
+                    CandidatePersonIDs: [explicitPersonId],
+                    Message: `User '${user.ID}' references Person '${explicitPersonId}' via LinkedEntityRecordID, but that record is missing or unreadable; skipping instead of creating an unreachable duplicate.`,
+                },
+            };
         }
+        if (explicitPerson.LinkedUserID && !UUIDsEqual(explicitPerson.LinkedUserID, user.ID)) {
+            return {
+                person: null,
+                strategy: 'user_linked_entity',
+                boundViaUserEntityLink: true,
+                conflict: {
+                    Code: 'PERSON_ALREADY_LINKED_TO_OTHER_USER',
+                    SourceKind: 'User',
+                    SourceID: user.ID,
+                    Email: normEmail,
+                    CandidatePersonIDs: [explicitPerson.ID],
+                    Message: `User '${user.ID}' references Person '${explicitPerson.ID}', which is already linked to user '${explicitPerson.LinkedUserID}'.`,
+                },
+            };
+        }
+        return { person: explicitPerson, strategy: 'user_linked_entity', boundViaUserEntityLink: true };
     }
 
     const byLinked = state.peopleIndex.byLinkedUserId.get(NormalizeUUID(user.ID)) ?? [];
@@ -508,7 +549,6 @@ function resolvePersonForActiveUser(
     if (byLinked.length === 1) {
         return { person: byLinked[0], strategy: 'linked_user_id', boundViaUserEntityLink: false };
     }
-
     return resolveActiveUserByEmail(user, normEmail, duplicateUserEmailCounts, state);
 }
 
@@ -573,27 +613,89 @@ function resolveActiveUserByEmail(
     return { person: null, strategy: 'created', boundViaUserEntityLink: false };
 }
 
-function claimOrConflict(
+function recordMatchedPersonUpdate(
     person: SyncPersonRow,
+    desired: DesiredPersonValues,
+    strategy: SyncPlannedAction['MatchStrategy'],
     sourceKind: 'User' | 'Employee',
     sourceId: string,
-    email: string | null,
     state: PlannerState,
-): boolean {
+): void {
     const pidKey = NormalizeUUID(person.ID);
     if (state.claimedPersonIds.has(pidKey)) {
-        state.conflicts.push({
-            Code: 'PERSON_ALREADY_LINKED_TO_OTHER_USER',
-            SourceKind: sourceKind,
-            SourceID: sourceId,
-            Email: email,
-            CandidatePersonIDs: [person.ID],
-            Message: `Person '${person.ID}' was already matched by another record in this sync run.`,
-        });
-        return false;
+        if (sourceKind === 'Employee') {
+            state.unchangedCount++;
+        } else {
+            state.conflicts.push({
+                Code: 'PERSON_ALREADY_LINKED_TO_OTHER_USER',
+                SourceKind: sourceKind,
+                SourceID: sourceId,
+                Email: NormalizeSyncEmail(desired.Email),
+                CandidatePersonIDs: [person.ID],
+                Message: `Person '${person.ID}' was already matched by another record in this sync run.`,
+            });
+        }
+        return;
     }
     state.claimedPersonIds.add(pidKey);
-    return true;
+
+    const { patch, emailCollision } = buildPersonUpdatePatch(person, desired, state, sourceKind, sourceId);
+    if (emailCollision) state.conflicts.push(emailCollision);
+
+    if (Object.keys(patch).length === 0) {
+        if (!emailCollision) state.unchangedCount++;
+        return;
+    }
+    state.plannedActions.push({
+        Operation: patch.LinkedUserID !== undefined ? 'link' : 'update',
+        SourceKind: sourceKind,
+        SourceID: sourceId,
+        PersonID: person.ID,
+        MatchStrategy: strategy,
+        Patch: patch,
+    });
+}
+
+function recordCreatePersonAction(
+    sourceKind: 'User' | 'Employee',
+    sourceId: string,
+    nameParts: { FirstName: string; LastName: string } | null,
+    email: string | null,
+    title: string | null,
+    phone: string | null,
+    linkedUserId: string | null,
+    state: PlannerState,
+): void {
+    const normEmail = NormalizeSyncEmail(email);
+    if (!normEmail || !nameParts) {
+        state.skippedEntries.push({
+            Code: 'MISSING_IDENTITY',
+            SourceKind: sourceKind,
+            SourceID: sourceId,
+            Email: normEmail,
+            Message: `Active ${sourceKind.toLowerCase()} '${sourceId}' has no valid email or derivable name; skipping Person creation.`,
+        });
+        return;
+    }
+
+    const patch: SyncPersonPatch = {
+        FirstName: nameParts.FirstName,
+        LastName: nameParts.LastName,
+        Email: email ?? normEmail,
+        LinkedUserID: linkedUserId,
+        Status: 'Active',
+    };
+    if (title) patch.Title = title;
+    if (phone) patch.Phone = phone;
+
+    state.plannedActions.push({
+        Operation: 'create',
+        SourceKind: sourceKind,
+        SourceID: sourceId,
+        PersonID: null,
+        MatchStrategy: 'created',
+        Patch: patch,
+    });
 }
 
 function planActiveUser(
@@ -607,7 +709,6 @@ function planActiveUser(
     const rawEmail = cleanText(user.Email, 255) ?? cleanText(emp?.Email, 255);
     const normEmail = NormalizeSyncEmail(rawEmail);
     const resolution = resolvePersonForActiveUser(user, normEmail, duplicateUserEmailCounts, state);
-
     if (resolution.conflict) {
         state.conflicts.push(resolution.conflict);
         return;
@@ -618,9 +719,7 @@ function planActiveUser(
     const desiredPhone = cleanText(emp?.Phone, 50);
 
     if (resolution.person) {
-        if (!claimOrConflict(resolution.person, 'User', user.ID, normEmail, state)) return;
-
-        const { patch, emailCollision } = buildPersonUpdatePatch(
+        recordMatchedPersonUpdate(
             resolution.person,
             {
                 FirstName: nameParts?.FirstName ?? null,
@@ -628,79 +727,35 @@ function planActiveUser(
                 Email: normEmail ? (rawEmail ?? normEmail) : null,
                 Title: desiredTitle,
                 Phone: desiredPhone,
-                // Preserve intentional NULL LinkedUserID when the user already binds via LinkedEntityRecordID.
                 LinkedUserID: resolution.boundViaUserEntityLink ? undefined : user.ID,
                 TargetStatus: 'Active',
             },
-            state,
+            resolution.strategy,
             'User',
             user.ID,
+            state,
         );
-        if (emailCollision) state.conflicts.push(emailCollision);
-
-        if (Object.keys(patch).length === 0) {
-            if (!emailCollision) state.unchangedCount++;
-            return;
-        }
-        state.plannedActions.push({
-            Operation: patch.LinkedUserID !== undefined ? 'link' : 'update',
-            SourceKind: 'User',
-            SourceID: user.ID,
-            PersonID: resolution.person.ID,
-            MatchStrategy: resolution.strategy,
-            Patch: patch,
-        });
         return;
     }
 
-    if (!normEmail || !nameParts) {
-        state.skippedEntries.push({
-            Code: 'MISSING_IDENTITY',
-            SourceKind: 'User',
-            SourceID: user.ID,
-            Email: normEmail,
-            Message: `Active user '${user.ID}' has no valid email or derivable name; skipping Person creation.`,
-        });
-        return;
-    }
-
-    const createPatch: SyncPersonPatch = {
-        FirstName: nameParts.FirstName,
-        LastName: nameParts.LastName,
-        Email: rawEmail ?? normEmail,
-        LinkedUserID: user.ID,
-        Status: 'Active',
-    };
-    if (desiredTitle) createPatch.Title = desiredTitle;
-    if (desiredPhone) createPatch.Phone = desiredPhone;
-
-    state.plannedActions.push({
-        Operation: 'create',
-        SourceKind: 'User',
-        SourceID: user.ID,
-        PersonID: null,
-        MatchStrategy: 'created',
-        Patch: createPatch,
-    });
+    recordCreatePersonAction('User', user.ID, nameParts, rawEmail, desiredTitle, desiredPhone, user.ID, state);
 }
 
 function planInactiveUser(user: SyncUserRow, state: PlannerState): void {
     if (!state.syncInactiveStatus) return;
 
-    // Match person-user-link.ts precedence: LinkedEntityRecordID first, then LinkedUserID.
     const explicitId = LinkedPersonRecordID(user, state.provider);
     let person: SyncPersonRow | null = null;
     let strategy: SyncPlannedAction['MatchStrategy'] = 'linked_user_id';
 
     if (explicitId) {
         const candidate = state.peopleIndex.byId.get(NormalizeUUID(explicitId)) ?? null;
-        if (candidate && (!candidate.LinkedUserID || UUIDsEqual(candidate.LinkedUserID, user.ID))) {
+        if (!candidate) return; // Explicit link exists but target is missing/unreadable — never fall back.
+        if (!candidate.LinkedUserID || UUIDsEqual(candidate.LinkedUserID, user.ID)) {
             person = candidate;
             strategy = 'user_linked_entity';
         }
-    }
-
-    if (!person) {
+    } else {
         const linked = state.peopleIndex.byLinkedUserId.get(NormalizeUUID(user.ID)) ?? [];
         if (linked.length > 1) {
             state.conflicts.push({
@@ -716,10 +771,8 @@ function planInactiveUser(user: SyncUserRow, state: PlannerState): void {
         person = linked[0] ?? null;
     }
 
-    if (!person) return;
-    const pidKey = NormalizeUUID(person.ID);
-    if (state.claimedPersonIds.has(pidKey)) return;
-    state.claimedPersonIds.add(pidKey);
+    if (!person || state.claimedPersonIds.has(NormalizeUUID(person.ID))) return;
+    state.claimedPersonIds.add(NormalizeUUID(person.ID));
 
     if (person.Status === 'Active') {
         state.plannedActions.push({
@@ -781,16 +834,8 @@ function planSingleUnlinkedEmployee(
     const desiredPhone = cleanText(emp.Phone, 50);
 
     if (matches.length === 1) {
-        const person = matches[0];
-        const pidKey = NormalizeUUID(person.ID);
-        if (state.claimedPersonIds.has(pidKey)) {
-            state.unchangedCount++;
-            return;
-        }
-        state.claimedPersonIds.add(pidKey);
-
-        const { patch, emailCollision } = buildPersonUpdatePatch(
-            person,
+        recordMatchedPersonUpdate(
+            matches[0],
             {
                 FirstName: nameParts?.FirstName ?? null,
                 LastName: nameParts?.LastName ?? null,
@@ -799,55 +844,15 @@ function planSingleUnlinkedEmployee(
                 Phone: desiredPhone,
                 TargetStatus: 'Active',
             },
-            state,
+            'normalized_email',
             'Employee',
             emp.ID,
+            state,
         );
-        if (emailCollision) state.conflicts.push(emailCollision);
-        if (Object.keys(patch).length === 0) {
-            if (!emailCollision) state.unchangedCount++;
-        } else {
-            state.plannedActions.push({
-                Operation: 'update',
-                SourceKind: 'Employee',
-                SourceID: emp.ID,
-                PersonID: person.ID,
-                MatchStrategy: 'normalized_email',
-                Patch: patch,
-            });
-        }
         return;
     }
 
-    if (!nameParts) {
-        state.skippedEntries.push({
-            Code: 'MISSING_IDENTITY',
-            SourceKind: 'Employee',
-            SourceID: emp.ID,
-            Email: normEmail,
-            Message: `Active employee '${emp.ID}' has no derivable name; skipping Person creation.`,
-        });
-        return;
-    }
-
-    const createPatch: SyncPersonPatch = {
-        FirstName: nameParts.FirstName,
-        LastName: nameParts.LastName,
-        Email: rawEmail ?? normEmail,
-        LinkedUserID: null,
-        Status: 'Active',
-    };
-    if (desiredTitle) createPatch.Title = desiredTitle;
-    if (desiredPhone) createPatch.Phone = desiredPhone;
-
-    state.plannedActions.push({
-        Operation: 'create',
-        SourceKind: 'Employee',
-        SourceID: emp.ID,
-        PersonID: null,
-        MatchStrategy: 'created',
-        Patch: createPatch,
-    });
+    recordCreatePersonAction('Employee', emp.ID, nameParts, rawEmail, desiredTitle, desiredPhone, null, state);
 }
 
 function planUnlinkedActiveEmployees(
@@ -868,9 +873,7 @@ function planUnlinkedActiveEmployees(
         if (normEmail) emailCounts.set(normEmail, (emailCounts.get(normEmail) ?? 0) + 1);
     }
 
-    for (const emp of candidates) {
-        planSingleUnlinkedEmployee(emp, emailCounts, state);
-    }
+    for (const emp of candidates) planSingleUnlinkedEmployee(emp, emailCounts, state);
 }
 
 /**
@@ -881,6 +884,7 @@ export function PlanUserEmployeePersonSync(input: PlanUserEmployeePersonSyncInpu
     const options = input.Options ?? {};
     const includeEmployees = options.IncludeEmployees !== false;
     const syncInactiveStatus = options.SyncInactiveStatus !== false;
+    const overwriteExistingEmail = options.OverwriteExistingEmail === true;
     const systemUserId = options.SystemUserID ?? SYSTEM_USER_ID;
 
     const peopleIndex = buildPeopleIndex(input.People);
@@ -911,6 +915,7 @@ export function PlanUserEmployeePersonSync(input: PlanUserEmployeePersonSyncInpu
         empIndex,
         provider: input.Provider,
         syncInactiveStatus,
+        overwriteExistingEmail,
         claimedPersonIds: new Set<string>(),
         coveredEmployeeIds: new Set<string>(),
         plannedActions: [],
@@ -940,9 +945,7 @@ export function PlanUserEmployeePersonSync(input: PlanUserEmployeePersonSyncInpu
 
 function chunkArray<T>(items: readonly T[], size: number): T[][] {
     const chunks: T[][] = [];
-    for (let i = 0; i < items.length; i += size) {
-        chunks.push(items.slice(i, i + size));
-    }
+    for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
     return chunks;
 }
 
@@ -950,33 +953,39 @@ function quoteStrings(values: readonly string[]): string {
     return values.map((v) => `'${EscapeSQLString(v)}'`).join(', ');
 }
 
+function collectEmailLookupVariants(rawEmail: string | null | undefined, target: Set<string>): void {
+    const norm = NormalizeSyncEmail(rawEmail);
+    if (!norm) return;
+    target.add(norm);
+    const trimmed = rawEmail?.trim();
+    if (trimmed && trimmed !== norm) target.add(trimmed);
+}
+
 function collectPeopleLookupKeys(
     users: readonly SyncUserRow[],
     employees: readonly SyncEmployeeRow[],
     provider: IMetadataProvider,
     systemUserId: string,
-): { personIds: string[]; linkedUserIds: string[]; emails: string[] } {
+): { personIds: string[]; linkedUserIds: string[]; emailVariants: string[] } {
     const personIds = new Set<string>();
     const linkedUserIds = new Set<string>();
-    const emails = new Set<string>();
+    const emailVariants = new Set<string>();
 
     for (const u of users) {
         if (!IsValidUUID(u.ID) || isExcludedUser(u, systemUserId)) continue;
         linkedUserIds.add(NormalizeUUID(u.ID));
         const explicitId = LinkedPersonRecordID(u, provider);
         if (explicitId && IsValidUUID(explicitId)) personIds.add(NormalizeUUID(explicitId));
-        const email = NormalizeSyncEmail(u.Email);
-        if (email) emails.add(email);
+        collectEmailLookupVariants(u.Email, emailVariants);
     }
     for (const e of employees) {
         if (!e.Active || !IsValidUUID(e.ID)) continue;
-        const email = NormalizeSyncEmail(e.Email);
-        if (email) emails.add(email);
+        collectEmailLookupVariants(e.Email, emailVariants);
     }
     return {
         personIds: [...personIds],
         linkedUserIds: [...linkedUserIds],
-        emails: [...emails],
+        emailVariants: [...emailVariants],
     };
 }
 
@@ -992,51 +1001,67 @@ const PEOPLE_QUERY_FIELDS = [
     'Status',
 ];
 
-function buildTargetedPeopleViewParams(keys: {
-    personIds: string[];
-    linkedUserIds: string[];
-    emails: string[];
-}): RunViewParams[] {
-    const views: RunViewParams[] = [];
+function buildTargetedLookupViews(
+    keys: { personIds: string[]; linkedUserIds: string[]; emailVariants: string[] },
+    canReadContactMethods: boolean,
+): { peopleViews: RunViewParams[]; contactMethodViews: RunViewParams[] } {
+    const peopleViews: RunViewParams[] = [];
+    const contactMethodViews: RunViewParams[] = [];
+
     for (const chunk of chunkArray(keys.personIds, LOOKUP_CHUNK_SIZE)) {
-        views.push({
+        peopleViews.push({
             EntityName: PEOPLE_ENTITY,
             ExtraFilter: `ID IN (${quoteStrings(chunk)})`,
             Fields: PEOPLE_QUERY_FIELDS,
             OrderBy: 'ID ASC',
             ResultType: 'simple',
             CacheLocal: false,
+            BypassCache: true,
         });
     }
     for (const chunk of chunkArray(keys.linkedUserIds, LOOKUP_CHUNK_SIZE)) {
-        views.push({
+        peopleViews.push({
             EntityName: PEOPLE_ENTITY,
             ExtraFilter: `LinkedUserID IN (${quoteStrings(chunk)})`,
             Fields: PEOPLE_QUERY_FIELDS,
             OrderBy: 'ID ASC',
             ResultType: 'simple',
             CacheLocal: false,
+            BypassCache: true,
         });
     }
-    for (const chunk of chunkArray(keys.emails, LOOKUP_CHUNK_SIZE)) {
-        const list = quoteStrings(chunk);
-        views.push({
+    for (const chunk of chunkArray(keys.emailVariants, LOOKUP_CHUNK_SIZE)) {
+        // Sargable `Email IN (...)` hits IX_Person_Email without wrapping the column in LOWER().
+        peopleViews.push({
             EntityName: PEOPLE_ENTITY,
-            ExtraFilter: `LOWER(Email) IN (${list}) OR LOWER(PrimaryEmail) IN (${list})`,
+            ExtraFilter: `Email IN (${quoteStrings(chunk)})`,
             Fields: PEOPLE_QUERY_FIELDS,
             OrderBy: 'ID ASC',
             ResultType: 'simple',
             CacheLocal: false,
+            BypassCache: true,
         });
+        if (canReadContactMethods) {
+            // Sargable `Value IN (...)` hits IX_ContactMethod_Value to resolve PrimaryEmail matches in two steps.
+            contactMethodViews.push({
+                EntityName: CONTACT_METHODS_ENTITY,
+                ExtraFilter: `PersonID IS NOT NULL AND Value IN (${quoteStrings(chunk)})`,
+                Fields: ['PersonID'],
+                OrderBy: 'ID ASC',
+                ResultType: 'simple',
+                CacheLocal: false,
+                BypassCache: true,
+            });
+        }
     }
-    return views;
+    return { peopleViews, contactMethodViews };
 }
 
 /** In-process single-flight lock preventing overlapping live runs within the same MJAPI instance. */
 let activeLiveSyncInFlight = false;
 
 /**
- * Executes opt-in User / Employee -> Person synchronization using two-step targeted
+ * Executes opt-in User / Employee -> Person synchronization using two-step sargable
  * batched `RunViews` reads (zero full-table People scans) and concurrency-safe writes.
  */
 export class UserEmployeePersonSyncService {
@@ -1056,9 +1081,7 @@ export class UserEmployeePersonSyncService {
         try {
             return await this.runInternal(options, dryRun, provider, contextUser);
         } finally {
-            if (!dryRun) {
-                activeLiveSyncInFlight = false;
-            }
+            if (!dryRun) activeLiveSyncInFlight = false;
         }
     }
 
@@ -1099,9 +1122,7 @@ export class UserEmployeePersonSyncService {
             Options: { ...options, IncludeEmployees: canReadEmployees },
         });
 
-        if (dryRun) {
-            return this.buildDryRunReport(plan, canReadEmployees, notes);
-        }
+        if (dryRun) return this.buildDryRunReport(plan, canReadEmployees, notes);
         return await this.executePlan(plan, canReadEmployees, notes, provider, contextUser);
     }
 
@@ -1141,6 +1162,7 @@ export class UserEmployeePersonSyncService {
             MaxRows: pageSize,
             ResultType: 'simple',
             CacheLocal: false,
+            BypassCache: true,
         };
         const empParams: RunViewParams = {
             EntityName: EMPLOYEES_ENTITY,
@@ -1149,6 +1171,7 @@ export class UserEmployeePersonSyncService {
             MaxRows: pageSize,
             ResultType: 'simple',
             CacheLocal: false,
+            BypassCache: true,
         };
 
         const batch: RunViewParams[] = includeEmployees ? [userParams, empParams] : [userParams];
@@ -1189,6 +1212,7 @@ export class UserEmployeePersonSyncService {
                     ...baseParams,
                     ExtraFilter: `ID > '${EscapeSQLString(lastId)}'`,
                     MaxRows: pageSize,
+                    BypassCache: true,
                 },
                 contextUser,
             );
@@ -1202,7 +1226,10 @@ export class UserEmployeePersonSyncService {
         }
     }
 
-    /** Step 2: Query only candidate People rows in a single batched RunViews call (zero full-table scans). */
+    /**
+     * Step 2: Query only candidate People rows using sargable indexed filters (`ID IN`, `LinkedUserID IN`,
+     * `Email IN`) plus a two-step `Contact Methods` `Value IN` lookup for `PrimaryEmail` matches.
+     */
     private async loadTargetedPeople(
         provider: IMetadataProvider,
         contextUser: UserInfo,
@@ -1211,23 +1238,60 @@ export class UserEmployeePersonSyncService {
         systemUserId: string,
     ): Promise<SyncPersonRow[]> {
         const keys = collectPeopleLookupKeys(users, employees, provider, systemUserId);
-        const batchParams = buildTargetedPeopleViewParams(keys);
-        if (batchParams.length === 0) return [];
+        const canReadContactMethods = this.canReadOptionalEntity(provider, CONTACT_METHODS_ENTITY, contextUser);
+        const { peopleViews, contactMethodViews } = buildTargetedLookupViews(keys, canReadContactMethods);
+        const combined = [...peopleViews, ...contactMethodViews];
+        if (combined.length === 0) return [];
 
         const rv = RunView.FromMetadataProvider(provider);
-        const results = await rv.RunViews(batchParams, contextUser);
+        const results = await rv.RunViews(combined, contextUser);
         const byId = new Map<string, SyncPersonRow>();
+        const extraPersonIds = new Set<string>();
 
-        for (const res of results) {
+        for (let i = 0; i < peopleViews.length; i++) {
+            const res = results[i];
             if (!res?.Success) {
                 throw new Error(`Failed to load candidate ${PEOPLE_ENTITY}: ${res?.ErrorMessage ?? 'unknown error'}`);
             }
             for (const row of (res.Results ?? []) as SyncPersonRow[]) {
-                if (IsValidUUID(row.ID)) {
-                    byId.set(NormalizeUUID(row.ID), row);
+                if (IsValidUUID(row.ID)) byId.set(NormalizeUUID(row.ID), row);
+            }
+        }
+
+        for (let i = peopleViews.length; i < combined.length; i++) {
+            const res = results[i];
+            if (!res?.Success) {
+                throw new Error(`Failed to load candidate ${CONTACT_METHODS_ENTITY}: ${res?.ErrorMessage ?? 'unknown error'}`);
+            }
+            for (const row of (res.Results ?? []) as Array<{ PersonID: string | null }>) {
+                if (row.PersonID && IsValidUUID(row.PersonID)) {
+                    const normId = NormalizeUUID(row.PersonID);
+                    if (!byId.has(normId)) extraPersonIds.add(normId);
                 }
             }
         }
+
+        if (extraPersonIds.size > 0) {
+            const followUpViews: RunViewParams[] = chunkArray([...extraPersonIds], LOOKUP_CHUNK_SIZE).map((chunk) => ({
+                EntityName: PEOPLE_ENTITY,
+                ExtraFilter: `ID IN (${quoteStrings(chunk)})`,
+                Fields: PEOPLE_QUERY_FIELDS,
+                OrderBy: 'ID ASC',
+                ResultType: 'simple',
+                CacheLocal: false,
+                BypassCache: true,
+            }));
+            const followUpResults = await rv.RunViews(followUpViews, contextUser);
+            for (const res of followUpResults) {
+                if (!res?.Success) {
+                    throw new Error(`Failed to hydrate ContactMethod-matched ${PEOPLE_ENTITY}: ${res?.ErrorMessage ?? 'unknown error'}`);
+                }
+                for (const row of (res.Results ?? []) as SyncPersonRow[]) {
+                    if (IsValidUUID(row.ID)) byId.set(NormalizeUUID(row.ID), row);
+                }
+            }
+        }
+
         return [...byId.values()];
     }
 
@@ -1318,7 +1382,11 @@ export class UserEmployeePersonSyncService {
         };
     }
 
-    /** Re-checks for a concurrently created matching Person right before inserting a new record. */
+    /**
+     * Bounded per-create concurrency guard: re-checks via sargable indexed `RunViews` with
+     * `BypassCache: true` immediately before inserting a new Person so overlapping multi-instance
+     * runs cannot insert duplicate Employee/User People records.
+     */
     private async checkConcurrentCreateCollision(
         action: SyncPlannedAction,
         provider: IMetadataProvider,
@@ -1328,34 +1396,62 @@ export class UserEmployeePersonSyncService {
         if (action.Patch.LinkedUserID && IsValidUUID(action.Patch.LinkedUserID)) {
             clauses.push(`LinkedUserID = '${EscapeSQLString(action.Patch.LinkedUserID)}'`);
         }
-        const normEmail = NormalizeSyncEmail(action.Patch.Email);
-        if (normEmail) {
-            const escaped = EscapeSQLString(normEmail);
-            clauses.push(`LOWER(Email) = '${escaped}' OR LOWER(PrimaryEmail) = '${escaped}'`);
+        const emailVariants = new Set<string>();
+        collectEmailLookupVariants(action.Patch.Email, emailVariants);
+        const variants = [...emailVariants];
+        if (variants.length > 0) {
+            clauses.push(`Email IN (${quoteStrings(variants)})`);
         }
         if (clauses.length === 0) return null;
 
         const rv = RunView.FromMetadataProvider(provider);
-        const check = await rv.RunView<{ ID: string }>({
-            EntityName: PEOPLE_ENTITY,
-            ExtraFilter: clauses.join(' OR '),
-            Fields: ['ID'],
-            MaxRows: 2,
-            ResultType: 'simple',
-            CacheLocal: false,
-        }, contextUser);
-        if (!check?.Success) {
-            throw new Error(`Pre-create duplicate check failed: ${check?.ErrorMessage ?? 'unknown error'}`);
+        const checks: RunViewParams[] = [
+            {
+                EntityName: PEOPLE_ENTITY,
+                ExtraFilter: clauses.join(' OR '),
+                Fields: ['ID'],
+                MaxRows: 2,
+                ResultType: 'simple',
+                CacheLocal: false,
+                BypassCache: true,
+            },
+        ];
+        if (variants.length > 0 && this.canReadOptionalEntity(provider, CONTACT_METHODS_ENTITY, contextUser)) {
+            checks.push({
+                EntityName: CONTACT_METHODS_ENTITY,
+                ExtraFilter: `PersonID IS NOT NULL AND Value IN (${quoteStrings(variants)})`,
+                Fields: ['PersonID'],
+                MaxRows: 2,
+                ResultType: 'simple',
+                CacheLocal: false,
+                BypassCache: true,
+            });
         }
-        const existing = check.Results ?? [];
-        if (existing.length === 0) return null;
+
+        const results = await rv.RunViews(checks, contextUser);
+        const existingIds = new Set<string>();
+        if (!results[0]?.Success) {
+            throw new Error(`Pre-create duplicate check failed: ${results[0]?.ErrorMessage ?? 'unknown error'}`);
+        }
+        for (const r of (results[0].Results ?? []) as Array<{ ID: string }>) {
+            if (IsValidUUID(r.ID)) existingIds.add(r.ID);
+        }
+        if (checks.length > 1) {
+            if (!results[1]?.Success) {
+                throw new Error(`Pre-create ContactMethod duplicate check failed: ${results[1]?.ErrorMessage ?? 'unknown error'}`);
+            }
+            for (const r of (results[1].Results ?? []) as Array<{ PersonID: string | null }>) {
+                if (r.PersonID && IsValidUUID(r.PersonID)) existingIds.add(r.PersonID);
+            }
+        }
+        if (existingIds.size === 0) return null;
 
         return {
             Code: 'CONCURRENT_MATCH_DETECTED',
             SourceKind: action.SourceKind,
             SourceID: action.SourceID,
-            Email: normEmail,
-            CandidatePersonIDs: existing.map((r) => r.ID),
+            Email: NormalizeSyncEmail(action.Patch.Email),
+            CandidatePersonIDs: [...existingIds],
             Message: `Skipped creating Person for ${action.SourceKind} '${action.SourceID}': matching Person record already exists (concurrent write detected); re-run sync to reconcile.`,
         };
     }
