@@ -3,7 +3,10 @@ import type { IMetadataProvider, UserInfo } from '@memberjunction/core';
 
 // One activity already exists under ('EntityAction', 'seen-before') so the dedupe path is real.
 vi.mock('@memberjunction/core', () => ({
-    RunView: class {
+    RunView: class MockRunView {
+        public static FromMetadataProvider() {
+            return new MockRunView();
+        }
         public async RunView(params: { ExtraFilter?: string }) {
             if (params.ExtraFilter?.startsWith('Code =')) {
                 return { Success: true, Results: [{ ID: 'type-1' }] };
@@ -12,6 +15,9 @@ vi.mock('@memberjunction/core', () => ({
                 return { Success: true, Results: [{ ID: 'existing-activity' }] };
             }
             return { Success: true, Results: [] };
+        }
+        public async RunViews(requests: Array<{ ExtraFilter?: string }>) {
+            return Promise.all(requests.map((params) => this.RunView(params)));
         }
     },
     LogError: () => undefined,

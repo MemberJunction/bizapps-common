@@ -21,6 +21,7 @@ export * from './BaseActivityConsentSource.js';
 export * from './entity-names.js';
 export * from './identity.js';
 export * from './writer.js';
+export * from './meeting-projection.js';
 export * from './manual-log.js';
 export * from './stages.js';
 export * from './consent.js';

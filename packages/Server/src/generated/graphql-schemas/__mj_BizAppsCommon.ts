@@ -117,6 +117,10 @@ export class mjBizAppsCommonActivity_ {
     @Field(() => Boolean, {nullable: true, description: "True when an inbound synced message was classified as an automated reply (such as an out-of-office or vacation response). Defaults to false."}) 
     IsAutoReply?: boolean;
         
+    @Field({nullable: true, description: "Lowercase RFC 5545 iCalendar UID (or deterministic hash-keyed form when longer than 255 characters) for cross-mailbox calendar deduplication and meeting-to-activity timeline correlation. Null for non-calendar or withdrawn activities."})
+    @MaxLength(255)
+    ICalUID?: string;
+
     @Field({nullable: true}) 
     @MaxLength(100)
     ActivityType?: string;
@@ -236,6 +240,9 @@ export class CreatemjBizAppsCommonActivityInput {
     @Field(() => Boolean, { nullable: true })
     IsAutoReply?: boolean;
 
+    @Field({ nullable: true })
+    ICalUID: string | null;
+
     @Field(() => RestoreContextInput, { nullable: true })
     RestoreContext___?: RestoreContextInput;
 }
@@ -314,6 +321,9 @@ export class UpdatemjBizAppsCommonActivityInput {
 
     @Field(() => Boolean, { nullable: true })
     IsAutoReply?: boolean;
+
+    @Field({ nullable: true })
+    ICalUID?: string | null;
 
     @Field(() => [KeyValuePairInput], { nullable: true })
     OldValues___?: KeyValuePairInput[];
@@ -2109,6 +2119,9 @@ export class mjBizAppsCommonActivitySyncRunDetail_ {
     @MaxLength(36)
     EncryptionKeyID?: string;
         
+    @Field({nullable: true, description: "Canonical lowercase RFC 5545 iCalendar UID (or deterministic hash-keyed form when longer than 255 UTF-16 code units) for cross-mailbox calendar consent correlation. Null for non-calendar items."})
+    @MaxLength(255)
+    ICalUID?: string;
     @Field() 
     _mj__CreatedAt: Date;
         
@@ -2186,6 +2199,9 @@ export class CreatemjBizAppsCommonActivitySyncRunDetailInput {
     @Field({ nullable: true })
     EncryptionKeyID: string | null;
 
+    @Field({ nullable: true })
+    ICalUID?: string | null;
+
     @Field(() => RestoreContextInput, { nullable: true })
     RestoreContext___?: RestoreContextInput;
 }
@@ -2240,6 +2256,9 @@ export class UpdatemjBizAppsCommonActivitySyncRunDetailInput {
 
     @Field({ nullable: true })
     EncryptionKeyID?: string | null;
+
+    @Field({ nullable: true })
+    ICalUID?: string | null;
 
     @Field(() => [KeyValuePairInput], { nullable: true })
     OldValues___?: KeyValuePairInput[];

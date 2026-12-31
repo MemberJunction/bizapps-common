@@ -358,6 +358,7 @@ describe('Common.Activity ArtifactID (Category B Hybrid Spine)', () => {
                 ActivitySyncConnectionID: null,
                 Details: JSON.stringify({ MeetingURL: 'https://example.test/meet/123' }),
                 IsAutoReply: false,
+                ICalUID: null,
                 __mj_CreatedAt: now,
                 __mj_UpdatedAt: now,
                 SentimentScore: 0.75,

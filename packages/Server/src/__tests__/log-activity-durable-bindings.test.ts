@@ -56,12 +56,18 @@ vi.mock('@memberjunction/core', async (importOriginal) => ({
             return H.shared;
         },
     },
-    RunView: class {
+    RunView: class MockRunView {
+        public static FromMetadataProvider() {
+            return new MockRunView();
+        }
         public async RunView(params: { ExtraFilter?: string }) {
             // ActivityType lookup finds the seeded type; the dedupe lookup finds nothing yet.
             return params.ExtraFilter?.startsWith('Code =')
                 ? { Success: true, Results: [{ ID: 'type-system-event' }] }
                 : { Success: true, Results: [] };
+        }
+        public async RunViews(requests: Array<{ ExtraFilter?: string }>) {
+            return Promise.all(requests.map((r) => this.RunView(r)));
         }
     },
     LogError: H.logError,
