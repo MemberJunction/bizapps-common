@@ -13,9 +13,12 @@ const H = vi.hoisted(() => ({
 }));
 
 vi.mock('@memberjunction/core', () => ({
-    RunView: class {
+    RunView: class MockRunView {
         public constructor(provider: unknown = null) {
             H.runViewProviders.push(provider);
+        }
+        public static FromMetadataProvider(provider: unknown = null) {
+            return new MockRunView(provider);
         }
         public async RunView(params: { ExtraFilter?: string }) {
             if (params.ExtraFilter?.startsWith('Code =')) {

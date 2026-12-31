@@ -119,9 +119,14 @@ export function MapGraphEvent(event: GraphEventLike, issues: string[]): Normaliz
     }
 
     const endedAt = GraphEventInstant(event.end);
+    const iCalUID =
+        typeof event.iCalUId === 'string'
+            ? event.iCalUId.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '') || null
+            : null;
     return {
         ExternalID: externalID,
         ExternalThreadID: event.seriesMasterId?.trim() || null,
+        ICalUID: iCalUID,
         TypeCode: 'Meeting',
         HasAttachments: event.hasAttachments === true,
         Subject: event.subject?.trim() || '(no subject)',

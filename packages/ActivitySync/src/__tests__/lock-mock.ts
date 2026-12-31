@@ -66,6 +66,18 @@ export function createInMemoryLockProvider(initial?: InMemoryLockState): {
                 throw new Error(`Simulated SQL failure in ${desc}`);
             }
 
+            if (desc === 'Activity.RowLock') {
+                const [id] = params as [string];
+                if (state.MissingIds?.has(id.toLowerCase())) {
+                    return [];
+                }
+                return [{ ID: id } as unknown as T];
+            }
+
+            if (desc === 'Activity.ICalUIDTransactionLock') {
+                return [{ LockResult: 0, locked: '' } as unknown as T];
+            }
+
             if (desc === 'ActivitySyncConnection.AcquireLock') {
                 const [now, token, instance, expiresAt, id, checkNow] = params as [Date, string, string, Date, string, Date];
                 if (state.MissingIds?.has(id.toLowerCase())) {

@@ -249,10 +249,17 @@ export class CommonEngine extends BaseEngine<CommonEngine> {
 
     // Multi-provider & impersonation tracking
     private _explicitProvider: IMetadataProvider | null = null;
+    private _lastRequestedProvider: IMetadataProvider | null = null;
+    private _lastRequestedUserID: string | null = null;
     private _configuredProvider: IMetadataProvider | null = null;
     private _configuredUserID: string | null = null;
     private _partyCacheProvider: IMetadataProvider | null = null;
     private _partyCacheUserID: string | null = null;
+    private _configQueue: Promise<void> = Promise.resolve();
+    private _lastLoadFailed = false;
+    private _staleAfterFailedLoad = false;
+    private _loadConfigsEntered = false;
+    private _additionalLoadingCompleted = false;
 
     public static get Instance(): CommonEngine {
         return super.getInstance<CommonEngine>();
@@ -267,42 +274,154 @@ export class CommonEngine extends BaseEngine<CommonEngine> {
     }
 
     /**
+     * Returns `true` ONLY when `CommonEngine` is loaded AND its cached taxonomy maps were
+     * populated for the exact `(provider, contextUser)` pair (preventing stale reads after an
+     * ambient `Metadata.Provider` or impersonation user switch).
+     */
+    public IsConfiguredFor(provider: IMetadataProvider, contextUser?: UserInfo): boolean {
+        if (!this.Loaded || this._configuredProvider !== provider) {
+            return false;
+        }
+        const targetUser = contextUser ?? provider.CurrentUser;
+        const targetUserID = targetUser?.ID ? NormalizeUUID(targetUser.ID) : null;
+        return UUIDsEqual(this._configuredUserID, targetUserID);
+    }
+
+    /**
      * Loads all readable bounded Common taxonomy tables in a single batched `BaseEngine.Load`.
-     * Automatically detects provider switches and `userId` (impersonation) switches, evicting
-     * per-user bounded caches and refreshing permission-gated configs.
+     * Serializes concurrent configuration switches so `_configuredProvider` and `_configuredUserID`
+     * ALWAYS correspond to the exact provider/user whose taxonomy is loaded in memory (M4).
      */
     public async Config(forceRefresh?: boolean, contextUser?: UserInfo, provider?: IMetadataProvider): Promise<void> {
+        const previous = this._configQueue;
+        let release!: () => void;
+        this._configQueue = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        await previous;
+        try {
+            await this.runConfigSerialized(forceRefresh, contextUser, provider);
+        } finally {
+            release();
+        }
+    }
+
+    private async runConfigSerialized(
+        forceRefresh?: boolean,
+        contextUser?: UserInfo,
+        provider?: IMetadataProvider,
+    ): Promise<void> {
         const targetProvider = provider ?? Metadata.Provider;
         const targetUser = contextUser ?? targetProvider?.CurrentUser;
         const targetUserID = targetUser?.ID ? NormalizeUUID(targetUser.ID) : null;
 
         const hasPriorConfig = this._configuredProvider !== null;
-        const providerChanged = hasPriorConfig && targetProvider !== this._configuredProvider;
-        const userChanged = hasPriorConfig && !UUIDsEqual(this._configuredUserID, targetUserID);
+        const hasPriorRequest = this._lastRequestedProvider !== null;
+        const providerChanged =
+            (hasPriorConfig && targetProvider !== this._configuredProvider) ||
+            (hasPriorRequest && targetProvider !== this._lastRequestedProvider);
+        const userChanged =
+            (hasPriorConfig && !UUIDsEqual(this._configuredUserID, targetUserID)) ||
+            (hasPriorRequest && !UUIDsEqual(this._lastRequestedUserID, targetUserID));
 
         if (providerChanged || userChanged) {
             this.InvalidateAllPartyCaches();
         }
+        this._lastRequestedProvider = targetProvider ?? null;
+        this._lastRequestedUserID = targetUserID;
 
         this._explicitProvider = provider ?? null;
-        const shouldForceRefresh = Boolean(forceRefresh) || providerChanged || userChanged;
+        // H5: If a previous reload failed (or the engine is already Loaded without a certified
+        // configured provider), ALWAYS force a refresh so an unforced retry on provider B never
+        // reuses stale cached data from provider A and certifies it as B's data!
+        const uncertifiedLoadedState = this.Loaded && !hasPriorConfig;
+        const shouldForceRefresh =
+            Boolean(forceRefresh) || providerChanged || userChanged || Boolean(this._staleAfterFailedLoad) || uncertifiedLoadedState;
         const configs = this.buildReadableTaxonomyConfigs(targetProvider, targetUser);
 
-        // Reset backing arrays for any taxonomy entity the current persona cannot read
+        // Reset backing arrays AND O(1) lookup maps for any taxonomy entity the current persona cannot read
+        // so switching to a provider with zero readable taxonomies NEVER retains stale lookup maps (H4)!
         this.clearUnreadTaxonomyProperties(configs);
+        this.rebuildLookupMaps();
 
-        await this.Load(configs, targetProvider, shouldForceRefresh, targetUser);
+        // Clear configured markers during load so concurrent readers never observe mismatched metadata.
+        // Only re-publish configured identity when BaseEngine.Load completes cleanly without any
+        // thrown or failed config load (M2 + H5).
+        this._configuredProvider = null;
+        this._configuredUserID = null;
+        this._lastLoadFailed = false;
+        this._loadConfigsEntered = false;
+        this._additionalLoadingCompleted = false;
 
-        this._configuredProvider = targetProvider ?? null;
-        this._configuredUserID = targetUserID;
+        try {
+            await this.Load(configs, targetProvider, shouldForceRefresh, targetUser);
+        } catch (err) {
+            this._lastLoadFailed = true;
+            this._staleAfterFailedLoad = true;
+            throw err;
+        }
+
+        // H4/H6: When a refresh or provider/user switch was requested (or no prior certified config exists),
+        // REQUIRE AdditionalLoading (and LoadConfigs when configs.length > 0) to have executed and succeeded
+        // before certifying `_configuredProvider` so initialization failures before LoadConfigs can NEVER
+        // certify stale data from a previous provider — even when configs.length === 0!
+        const requiresFreshRebuild = shouldForceRefresh || providerChanged || userChanged || !hasPriorConfig;
+        const rebuildVerified =
+            configs.length === 0
+                ? requiresFreshRebuild
+                    ? this._additionalLoadingCompleted && !this._lastLoadFailed
+                    : !this._lastLoadFailed
+                : requiresFreshRebuild
+                  ? this._loadConfigsEntered && this._additionalLoadingCompleted
+                  : !this._loadConfigsEntered || this._additionalLoadingCompleted;
+        if (this.Loaded && !this._lastLoadFailed && this.hasNoFailedDataMapEntries() && rebuildVerified) {
+            this._configuredProvider = targetProvider ?? null;
+            this._configuredUserID = targetUserID;
+            this._staleAfterFailedLoad = false;
+        } else {
+            this._staleAfterFailedLoad = true;
+        }
+    }
+
+    protected override async LoadConfigs(
+        configs: BaseEnginePropertyConfig[],
+        contextUser: UserInfo,
+        bypassCache?: boolean,
+    ): Promise<void> {
+        this._loadConfigsEntered = true;
+        try {
+            await super.LoadConfigs(configs, contextUser, bypassCache);
+        } catch (err) {
+            this._lastLoadFailed = true;
+            throw err;
+        }
     }
 
     /**
      * Rebuilds all O(1) lookup maps from the loaded taxonomy arrays on initial load and
-     * after every `BaseEngine` refresh.
+     * after every `BaseEngine` refresh, marking `_additionalLoadingCompleted` only if
+     * loading completes without error (H6).
      */
     protected override async AdditionalLoading(_contextUser?: UserInfo): Promise<void> {
-        this.rebuildLookupMaps();
+        try {
+            this.rebuildLookupMaps();
+            this._additionalLoadingCompleted = true;
+        } catch (err) {
+            this._lastLoadFailed = true;
+            this._additionalLoadingCompleted = false;
+            throw err;
+        }
+    }
+
+    private hasNoFailedDataMapEntries(): boolean {
+        const dataMap: unknown = Reflect.get(this, '_dataMap');
+        if (!(dataMap instanceof Map)) return true;
+        for (const entry of dataMap.values()) {
+            if (entry && typeof entry === 'object' && 'loadedSuccessfully' in entry && entry.loadedSuccessfully === false) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

@@ -82,6 +82,13 @@ export interface NormalizedItem {
     ExternalID: string;
     /** Groups replies. Becomes `Activity.ExternalThreadID`. */
     ExternalThreadID: string | null;
+    /**
+     * RFC 5545 iCalendar UID for calendar events (null/undefined for non-calendar items).
+     * Persisted to `Activity.ICalUID` (hash-keyed when longer than 255 chars) so the same meeting
+     * synced across multiple internal mailboxes or projected from a meeting workspace deduplicates
+     * cleanly onto a single CRM Activity.
+     */
+    ICalUID?: string | null;
     /** `ActivityType.Code` — resolved by CODE so renaming a type never breaks ingestion. */
     TypeCode: string;
     /** Becomes `Activity.Title`. */

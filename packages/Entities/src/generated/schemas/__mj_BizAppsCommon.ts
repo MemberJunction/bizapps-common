@@ -165,6 +165,11 @@ export const mjBizAppsCommonActivitySchema = z.object({
         * * SQL Data Type: bit
         * * Default Value: 0
         * * Description: True when an inbound synced message was classified as an automated reply (such as an out-of-office or vacation response). Defaults to false.`),
+    ICalUID: z.string().nullable().describe(`
+        * * Field Name: ICalUID
+        * * Display Name: iCal UID
+        * * SQL Data Type: nvarchar(255)
+        * * Description: Lowercase RFC 5545 iCalendar UID (or deterministic hash-keyed form when longer than 255 characters) for cross-mailbox calendar deduplication and meeting-to-activity timeline correlation. Null for non-calendar or withdrawn activities.`),
     ActivityType: z.string().nullable().describe(`
         * * Field Name: ActivityType
         * * Display Name: Activity Type Name
@@ -1121,6 +1126,11 @@ export const mjBizAppsCommonActivitySyncRunDetailSchema = z.object({
         * * Display Name: Encryption Key ID
         * * SQL Data Type: uniqueidentifier
         * * Related Entity/Foreign Key: MJ: Encryption Keys (vwEncryptionKeys.ID)`),
+    ICalUID: z.string().nullable().describe(`
+        * * Field Name: ICalUID
+        * * Display Name: ICal UID
+        * * SQL Data Type: nvarchar(255)
+        * * Description: Canonical lowercase RFC 5545 iCalendar UID (or deterministic hash-keyed form when longer than 255 UTF-16 code units) for cross-mailbox calendar consent correlation. Null for non-calendar items.`),
     __mj_CreatedAt: z.date().describe(`
         * * Field Name: __mj_CreatedAt
         * * Display Name: Created At
@@ -2641,6 +2651,12 @@ export const mjBizAppsCommonRelationshipSchema = z.object({
         * * SQL Data Type: uniqueidentifier
         * * Related Entity/Foreign Key: MJ_BizApps_Common: Seniority Levels (vwSeniorityLevels.ID)
         * * Description: Company-specific seniority level for this relationship/employment link.`),
+    IsTopExecutive: z.boolean().describe(`
+        * * Field Name: IsTopExecutive
+        * * Display Name: Is Top Executive
+        * * SQL Data Type: bit
+        * * Default Value: 0
+        * * Description: True strictly when this relationship represents the organization's top staff executive (such as CEO, Executive Director, President & CEO, Chief Staff Executive, or standalone Managing Director); false for other C-suite direct reports, division heads, vice presidents, non-executive board roles, and individual contributors. Defaults to false.`),
     RelationshipType: z.string().nullable().describe(`
         * * Field Name: RelationshipType
         * * Display Name: Relationship Type

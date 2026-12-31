@@ -1,7 +1,14 @@
-import { BaseEntity, type EntitySaveOptions } from '@memberjunction/core';
-import { RegisterClass, UUIDsEqual } from '@memberjunction/global';
-import { mjBizAppsCommonActivityEntity } from '@mj-biz-apps/common-entities';
-import { NormalizeStored, ReadOwnStoredRow, RefuseSave } from './entity-guards.js';
+import { BaseEntity, RunView, type EntitySaveOptions } from '@memberjunction/core';
+import { EscapeSQLString, RegisterClass, UUIDsEqual } from '@memberjunction/global';
+import { CommonEngine, mjBizAppsCommonActivityEntity } from '@mj-biz-apps/common-entities';
+import { MetadataOf, NormalizeStored, ReadOwnStoredRow, RefuseSave } from './entity-guards.js';
+
+/** M2: Uniform ASCII-only whitespace trim + ASCII A-Z lowercase matching SQL Server, PG, and ICalUIDKey. */
+function normalizeAsciiICalUID(value: string): string {
+    return value
+        .replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '')
+        .replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
 
 /**
  * Server-side Activity (#395).
@@ -19,7 +26,55 @@ export class ActivityEntityServer extends mjBizAppsCommonActivityEntity {
     public override async Save(options?: EntitySaveOptions): Promise<boolean> {
         const refusal = await this.stampLogger();
         if (refusal) return RefuseSave(this, refusal);
+        // Canonicalize ICalUID via ASCII-only trim/lowercase and enforce Meeting-only ICalUID invariant
+        // at the entity persistence boundary so direct ORM/GraphQL writes cannot place ICalUID on non-Meeting rows (M2).
+        const hasICalField = this.EntityInfo?.Fields?.some((f) => f.CodeName === 'ICalUID');
+        if (hasICalField && typeof this.ICalUID === 'string') {
+            const normalized = normalizeAsciiICalUID(this.ICalUID);
+            this.ICalUID = normalized.length > 0 ? normalized : null;
+        }
+        if (hasICalField && this.ICalUID) {
+            const typeCheck = await this.verifyMeetingActivityTypeForICalUID();
+            if (typeCheck) return RefuseSave(this, typeCheck);
+        }
         return super.Save(options);
+    }
+
+    private async verifyMeetingActivityTypeForICalUID(): Promise<string | null> {
+        const provider = MetadataOf(this);
+        const user = this.ActiveUser;
+        if (!provider || !user || !this.ActivityTypeID) {
+            return 'ICalUID requires a verified Meeting ActivityType and active user context.';
+        }
+        // M3 + L2: Prefer provider-certified CommonEngine O(1) taxonomy lookup before issuing a per-save RunView!
+        const engine = CommonEngine.Instance;
+        if (engine?.IsConfiguredFor(provider, user)) {
+            const cached = engine.GetActivityTypeByID(this.ActivityTypeID);
+            if (cached) {
+                return cached.Code?.trim().toLowerCase() === 'meeting'
+                    ? null
+                    : 'ICalUID may only be set on Meeting activities.';
+            }
+        }
+        const res = await RunView.FromMetadataProvider(provider).RunView<{ Code: string }>(
+            {
+                EntityName: 'MJ_BizApps_Common: Activity Types',
+                ExtraFilter: `ID = '${EscapeSQLString(this.ActivityTypeID)}'`,
+                Fields: ['Code'],
+                MaxRows: 1,
+                ResultType: 'simple',
+                CacheLocal: false,
+            },
+            user,
+        );
+        if (!res?.Success || !res.Results || res.Results.length !== 1) {
+            return 'Could not verify ActivityType for ICalUID; save refused.';
+        }
+        const code = res.Results[0]?.Code?.trim().toLowerCase();
+        if (code !== 'meeting') {
+            return 'ICalUID may only be set on Meeting activities.';
+        }
+        return null;
     }
 
     /** Stamps the logger on a create; on an update, returns why the save is refused, if it is. */
