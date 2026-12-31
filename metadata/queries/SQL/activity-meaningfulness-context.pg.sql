@@ -41,3 +41,4 @@ LEFT JOIN LATERAL (
     WHERE al."ActivityID" = a."ID"
 ) AS ls ON TRUE
 WHERE a."ID" = {{ ActivityID | sqlString }}
+  AND a."Visibility" = 'Internal'

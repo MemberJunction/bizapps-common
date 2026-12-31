@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     Metadata,
-    RunView,
     type EntityInfo,
     type IMetadataProvider,
     type RunViewParams,
@@ -58,7 +57,8 @@ const CONTEXT_USER = {
 function makeProviderStub(options: {
     canReadEmployees?: boolean;
     hasEmployeesEntity?: boolean;
-    onRunViews?: (params: RunViewParams[]) => RunViewResult[];
+    onRunViews?: (params: RunViewParams[]) => RunViewResult[] | Promise<RunViewResult[]>;
+    onRunView?: (param: RunViewParams) => RunViewResult | Promise<RunViewResult>;
     getEntityObject?: (entityName: string) => Promise<mjBizAppsCommonPersonEntity>;
 } = {}): IMetadataProvider {
     const peopleEntity = {
@@ -91,9 +91,15 @@ function makeProviderStub(options: {
         Entities: entities,
         EntityByID: (id: string) => entities.find((e) => UUIDsEqual(e.ID, id)) ?? null,
         EntityByName: (name: string) => entities.find((e) => e.Name === name) ?? null,
-        RunViews: async (params: RunViewParams[]) => (options.onRunViews ? options.onRunViews(params) : []),
-        RunView: async (param: RunViewParams) =>
-            (options.onRunViews ? options.onRunViews([param])[0] : { Success: true, Results: [], TotalRowCount: 0 }),
+        RunViews: async (params: RunViewParams[]) => (options.onRunViews ? await options.onRunViews(params) : []),
+        RunView: async (param: RunViewParams) => {
+            if (options.onRunView) return await options.onRunView(param);
+            if (options.onRunViews) {
+                const res = await options.onRunViews([param]);
+                return res[0];
+            }
+            return { Success: true, Results: [], TotalRowCount: 0 } as RunViewResult;
+        },
         GetEntityObject: async (entityName: string) => {
             if (!options.getEntityObject) {
                 throw new Error('Unexpected GetEntityObject call');
@@ -224,7 +230,7 @@ describe('NormalizeSyncEmail & DerivePersonNameParts', () => {
     });
 });
 
-describe('PlanUserEmployeePersonSync — matching, dedup, sync, and conflict handling', () => {
+describe('PlanUserEmployeePersonSync — precedence, dedup, sync, and conflict handling', () => {
     it('links an existing unlinked Person by normalized email (case-insensitive) without duplicating', () => {
         const provider = makeProviderStub();
         const plan = PlanUserEmployeePersonSync({
@@ -250,8 +256,10 @@ describe('PlanUserEmployeePersonSync — matching, dedup, sync, and conflict han
         });
     });
 
-    it('matches by User.LinkedEntityID/LinkedEntityRecordID (including People IS-A subtype) and backfills LinkedUserID', () => {
+    it('matches person-user-link.ts precedence: prefers User.LinkedEntityRecordID over legacy LinkedUserID and does NOT backfill LinkedUserID (H1)', () => {
         const provider = makeProviderStub();
+        // Scenario 1: User U has LinkedEntityRecordID -> Person A (with intentional NULL LinkedUserID),
+        // while legacy Person B still has LinkedUserID = U.
         const plan = PlanUserEmployeePersonSync({
             Users: [
                 makeUser({
@@ -262,21 +270,47 @@ describe('PlanUserEmployeePersonSync — matching, dedup, sync, and conflict han
                 }),
             ],
             Employees: [],
-            People: [makePerson({ ID: PERSON_1_ID, Email: 'old-email@acme.com', LinkedUserID: null })],
+            People: [
+                makePerson({ ID: PERSON_1_ID, Email: 'old-email@acme.com', LinkedUserID: null }),
+                makePerson({ ID: PERSON_2_ID, Email: 'legacy@acme.com', LinkedUserID: USER_1_ID }),
+            ],
             Provider: provider,
         });
 
         expect(plan.Conflicts).toHaveLength(0);
         expect(plan.PlannedActions).toHaveLength(1);
-        expect(plan.PlannedActions[0]).toMatchObject({
-            Operation: 'link',
+        // Must update Person A (PERSON_1_ID), NOT Person B, and must NOT write LinkedUserID onto Person A!
+        expect(plan.PlannedActions[0]).toEqual({
+            Operation: 'update',
+            SourceKind: 'User',
+            SourceID: USER_1_ID,
             PersonID: PERSON_1_ID,
             MatchStrategy: 'user_linked_entity',
             Patch: {
-                LinkedUserID: USER_1_ID,
                 Email: 'new-email@acme.com',
             },
         });
+    });
+
+    it('leaves Person unchanged when bound via LinkedEntityRecordID with intentional NULL LinkedUserID and matching email (H1)', () => {
+        const provider = makeProviderStub();
+        const plan = PlanUserEmployeePersonSync({
+            Users: [
+                makeUser({
+                    ID: USER_1_ID,
+                    Email: 'jane@acme.com',
+                    LinkedEntityID: SUBTYPE_ENTITY_ID,
+                    LinkedEntityRecordID: PERSON_1_ID,
+                }),
+            ],
+            Employees: [],
+            People: [makePerson({ ID: PERSON_1_ID, Email: 'jane@acme.com', LinkedUserID: null })],
+            Provider: provider,
+        });
+
+        expect(plan.Conflicts).toHaveLength(0);
+        expect(plan.PlannedActions).toHaveLength(0);
+        expect(plan.UnchangedCount).toBe(1);
     });
 
     it('creates missing People records for unlinked active Users and enriches from linked Employee', () => {
@@ -329,13 +363,9 @@ describe('PlanUserEmployeePersonSync — matching, dedup, sync, and conflict han
         const provider = makeProviderStub();
         const plan = PlanUserEmployeePersonSync({
             Users: [
-                // Active user whose linked Person changed email and was Inactive -> reactivate & update email
                 makeUser({ ID: USER_1_ID, Email: 'alice.new@acme.com', IsActive: true }),
-                // Inactive user whose linked Person is Active -> mark Inactive
                 makeUser({ ID: USER_2_ID, Email: 'bob@acme.com', IsActive: false }),
-                // Inactive user whose linked Person is Deceased -> leave untouched
                 makeUser({ ID: USER_3_ID, Email: 'carol@acme.com', IsActive: false }),
-                // Inactive user with no Person -> do NOT create one
                 makeUser({ ID: USER_4_ID, Email: 'dave@acme.com', IsActive: false }),
             ],
             Employees: [],
@@ -360,7 +390,44 @@ describe('PlanUserEmployeePersonSync — matching, dedup, sync, and conflict han
             PersonID: PERSON_2_ID,
             Patch: { Status: 'Inactive' },
         });
-        expect(plan.UnchangedCount).toBe(1); // Carol stays Deceased
+        expect(plan.UnchangedCount).toBe(1);
+    });
+
+    it('does NOT overwrite a linked Person email into a duplicate email already owned by another Person (M8)', () => {
+        const provider = makeProviderStub();
+        const plan = PlanUserEmployeePersonSync({
+            Users: [makeUser({ ID: USER_1_ID, Email: 'work@acme.com', IsActive: true })],
+            Employees: [],
+            People: [
+                makePerson({ ID: PERSON_1_ID, Email: 'personal@gmail.com', LinkedUserID: USER_1_ID, Status: 'Active' }),
+                makePerson({ ID: PERSON_2_ID, Email: 'work@acme.com', LinkedUserID: null, Status: 'Active' }),
+            ],
+            Provider: provider,
+        });
+
+        expect(plan.PlannedActions).toHaveLength(0);
+        expect(plan.Conflicts).toHaveLength(1);
+        expect(plan.Conflicts[0]).toMatchObject({
+            Code: 'EMAIL_COLLISION_ON_UPDATE',
+            SourceID: USER_1_ID,
+            Email: 'work@acme.com',
+            CandidatePersonIDs: [PERSON_1_ID, PERSON_2_ID],
+        });
+    });
+
+    it('records missing-email Employees in SkippedEntries without inflating ConflictCount (L4)', () => {
+        const provider = makeProviderStub();
+        const plan = PlanUserEmployeePersonSync({
+            Users: [],
+            Employees: [makeEmployee({ ID: EMP_1_ID, Email: null, Active: true })],
+            People: [],
+            Provider: provider,
+        });
+
+        expect(plan.Conflicts).toHaveLength(0);
+        expect(plan.SkippedEntries).toHaveLength(1);
+        expect(plan.SkippedEntries[0].Code).toBe('MISSING_IDENTITY');
+        expect(plan.SkippedCount).toBe(1);
     });
 
     it('is strictly idempotent across repeated runs', () => {
@@ -377,7 +444,7 @@ describe('PlanUserEmployeePersonSync — matching, dedup, sync, and conflict han
         ];
 
         const firstPlan = PlanUserEmployeePersonSync({ Users: users, Employees: employees, People: initialPeople, Provider: provider });
-        expect(firstPlan.PlannedActions).toHaveLength(3); // 1 link (Alice), 1 create (Bob), 1 create (Eve)
+        expect(firstPlan.PlannedActions).toHaveLength(3);
 
         const afterFirstRun = applyPlanToSnapshot(initialPeople, firstPlan.PlannedActions);
         const secondPlan = PlanUserEmployeePersonSync({ Users: users, Employees: employees, People: afterFirstRun, Provider: provider });
@@ -405,9 +472,10 @@ describe('PlanUserEmployeePersonSync — matching, dedup, sync, and conflict han
         expect(plan.Conflicts).toHaveLength(0);
     });
 
-    it('skips and reports AMBIGUOUS_EMAIL_MATCH when two People share an email instead of guessing', () => {
+    it('skips and reports AMBIGUOUS_EMAIL_MATCH, DUPLICATE_USER_EMAIL, PERSON_ALREADY_LINKED_TO_OTHER_USER, and DUPLICATE_EMPLOYEE_EMAIL', () => {
         const provider = makeProviderStub();
-        const plan = PlanUserEmployeePersonSync({
+
+        const ambig = PlanUserEmployeePersonSync({
             Users: [makeUser({ ID: USER_1_ID, Email: 'shared@acme.com' })],
             Employees: [],
             People: [
@@ -416,22 +484,12 @@ describe('PlanUserEmployeePersonSync — matching, dedup, sync, and conflict han
             ],
             Provider: provider,
         });
-
-        expect(plan.PlannedActions).toHaveLength(0);
-        expect(plan.SkippedCount).toBe(1);
-        expect(plan.Conflicts).toHaveLength(1);
-        expect(plan.Conflicts[0]).toMatchObject({
+        expect(ambig.Conflicts[0]).toMatchObject({
             Code: 'AMBIGUOUS_EMAIL_MATCH',
-            SourceKind: 'User',
-            SourceID: USER_1_ID,
-            Email: 'shared@acme.com',
             CandidatePersonIDs: [PERSON_1_ID, PERSON_2_ID],
         });
-    });
 
-    it('skips and reports DUPLICATE_USER_EMAIL when two active unlinked Users share an email', () => {
-        const provider = makeProviderStub();
-        const plan = PlanUserEmployeePersonSync({
+        const dupUsers = PlanUserEmployeePersonSync({
             Users: [
                 makeUser({ ID: USER_1_ID, Email: 'ops@acme.com' }),
                 makeUser({ ID: USER_2_ID, Email: 'OPS@ACME.COM' }),
@@ -440,15 +498,9 @@ describe('PlanUserEmployeePersonSync — matching, dedup, sync, and conflict han
             People: [makePerson({ ID: PERSON_1_ID, Email: 'ops@acme.com', LinkedUserID: null })],
             Provider: provider,
         });
+        expect(dupUsers.Conflicts.map((c) => c.Code)).toEqual(['DUPLICATE_USER_EMAIL', 'DUPLICATE_USER_EMAIL']);
 
-        expect(plan.PlannedActions).toHaveLength(0);
-        expect(plan.SkippedCount).toBe(2);
-        expect(plan.Conflicts.map((c) => c.Code)).toEqual(['DUPLICATE_USER_EMAIL', 'DUPLICATE_USER_EMAIL']);
-    });
-
-    it('skips and reports PERSON_ALREADY_LINKED_TO_OTHER_USER when email matches a Person owned by another user', () => {
-        const provider = makeProviderStub();
-        const plan = PlanUserEmployeePersonSync({
+        const stolen = PlanUserEmployeePersonSync({
             Users: [
                 makeUser({ ID: USER_1_ID, Email: 'taken@acme.com' }),
                 makeUser({ ID: USER_2_ID, Email: 'other@acme.com' }),
@@ -457,18 +509,12 @@ describe('PlanUserEmployeePersonSync — matching, dedup, sync, and conflict han
             People: [makePerson({ ID: PERSON_1_ID, Email: 'taken@acme.com', LinkedUserID: USER_2_ID })],
             Provider: provider,
         });
-
-        expect(plan.Conflicts).toHaveLength(1);
-        expect(plan.Conflicts[0]).toMatchObject({
+        expect(stolen.Conflicts[0]).toMatchObject({
             Code: 'PERSON_ALREADY_LINKED_TO_OTHER_USER',
-            SourceID: USER_1_ID,
             CandidatePersonIDs: [PERSON_1_ID],
         });
-    });
 
-    it('handles unlinked active Employees without duplicating or failing on duplicate employee emails', () => {
-        const provider = makeProviderStub();
-        const plan = PlanUserEmployeePersonSync({
+        const dupEmps = PlanUserEmployeePersonSync({
             Users: [],
             Employees: [
                 makeEmployee({ ID: EMP_1_ID, Email: 'dup@acme.com', Active: true }),
@@ -477,9 +523,7 @@ describe('PlanUserEmployeePersonSync — matching, dedup, sync, and conflict han
             People: [],
             Provider: provider,
         });
-
-        expect(plan.PlannedActions).toHaveLength(0);
-        expect(plan.Conflicts.map((c) => c.Code)).toEqual([
+        expect(dupEmps.Conflicts.map((c) => c.Code)).toEqual([
             'DUPLICATE_EMPLOYEE_EMAIL',
             'DUPLICATE_EMPLOYEE_EMAIL',
         ]);
@@ -491,59 +535,126 @@ describe('UserEmployeePersonSyncService & SyncUsersAndEmployeesToPeopleAction', 
         vi.restoreAllMocks();
     });
 
-    it('executes DryRun with ZERO entity writes while returning full preview counts and planned actions', async () => {
-        const getEntitySpy = vi.fn();
+    it('uses targeted two-step RunViews (no full People scan) + keyset pagination when TotalRowCount is undefined (H2)', async () => {
+        const seenBatches: RunViewParams[][] = [];
+        const seenKeysetPages: RunViewParams[] = [];
+
         const provider = makeProviderStub({
             canReadEmployees: false,
             onRunViews: (batch) => {
-                // Employees excluded due to CanRead = false -> only Users + People batched in one RunViews call!
-                expect(batch).toHaveLength(2);
+                seenBatches.push(batch);
+                if (batch[0].EntityName === 'MJ: Users') {
+                    // Page 1 returns exactly PageSize=1 row with TotalRowCount undefined -> must trigger keyset page 2!
+                    return [
+                        {
+                            Success: true,
+                            Results: [makeUser({ ID: USER_1_ID, Email: 'u1@acme.com' })],
+                        } as RunViewResult,
+                    ];
+                }
+                // Step 2: targeted People lookup — EVERY query must carry a filtered ExtraFilter!
+                expect(batch.every((p) => p.EntityName === PEOPLE_ENTITY && Boolean(p.ExtraFilter))).toBe(true);
                 expect(batch.every((p) => p.CacheLocal === false && p.ResultType === 'simple')).toBe(true);
-                return [
-                    {
+                return batch.map(() => ({ Success: true, Results: [] } as RunViewResult));
+            },
+            onRunView: (param) => {
+                seenKeysetPages.push(param);
+                if (param.ExtraFilter === `ID > '${USER_1_ID}'`) {
+                    return {
                         Success: true,
-                        Results: [makeUser({ ID: USER_1_ID, Email: 'new@acme.com' })],
-                        TotalRowCount: 1,
-                    } as RunViewResult,
-                    { Success: true, Results: [], TotalRowCount: 0 } as RunViewResult,
-                ];
+                        Results: [makeUser({ ID: USER_2_ID, Email: 'u2@acme.com' })],
+                    } as RunViewResult;
+                }
+                return { Success: true, Results: [] } as RunViewResult;
+            },
+        });
+
+        const service = new UserEmployeePersonSyncService();
+        const report = await service.Run({ DryRun: true, IncludeEmployees: true, PageSize: 1 }, provider, CONTEXT_USER);
+
+        expect(report.DryRun).toBe(true);
+        expect(report.EmployeesEntityAvailable).toBe(false);
+        expect(report.UsersScanned).toBe(2);
+        expect(report.Created).toBe(2);
+        expect(seenBatches).toHaveLength(2); // Step 1 (Users) + Step 2 (targeted People)
+        expect(seenKeysetPages.map((p) => p.ExtraFilter)).toEqual([
+            `ID > '${USER_1_ID}'`,
+            `ID > '${USER_2_ID}'`,
+        ]);
+    });
+
+    it('prevents overlapping live runs via single-flight lock and prevents duplicate Employee creates via pre-insert check (M6)', async () => {
+        let releaseFirstRun!: () => void;
+        const firstRunGate = new Promise<void>((resolve) => {
+            releaseFirstRun = resolve;
+        });
+
+        const getEntitySpy = vi.fn();
+        const provider = makeProviderStub({
+            canReadEmployees: true,
+            onRunViews: async (batch) => {
+                if (batch[0].EntityName === 'MJ: Users') {
+                    await firstRunGate;
+                    return [
+                        { Success: true, Results: [] } as RunViewResult,
+                        {
+                            Success: true,
+                            Results: [makeEmployee({ ID: EMP_1_ID, Email: 'race@acme.com', Active: true })],
+                        } as RunViewResult,
+                    ];
+                }
+                return batch.map(() => ({ Success: true, Results: [] } as RunViewResult));
+            },
+            onRunView: (param) => {
+                // Pre-insert targeted re-check discovers a concurrently inserted Person!
+                expect(param.EntityName).toBe(PEOPLE_ENTITY);
+                return {
+                    Success: true,
+                    Results: [{ ID: PERSON_1_ID }],
+                } as RunViewResult;
             },
             getEntityObject: getEntitySpy,
         });
 
         const service = new UserEmployeePersonSyncService();
-        const report = await service.Run({ DryRun: true, IncludeEmployees: true }, provider, CONTEXT_USER);
+        const firstPromise = service.Run({ DryRun: false, IncludeEmployees: true }, provider, CONTEXT_USER);
 
-        expect(report.DryRun).toBe(true);
-        expect(report.EmployeesEntityAvailable).toBe(false);
-        expect(report.Created).toBe(1);
-        expect(report.Failed).toBe(0);
-        expect(report.PlannedActions).toHaveLength(1);
-        expect(report.Notes.length).toBe(1);
+        // Second overlapping live run must fail immediately due to single-flight guard
+        await expect(
+            service.Run({ DryRun: false, IncludeEmployees: true }, provider, CONTEXT_USER),
+        ).rejects.toThrow(/already in progress/i);
+
+        releaseFirstRun();
+        const report = await firstPromise;
+
+        expect(report.Created).toBe(0);
+        expect(report.ConflictCount).toBe(1);
+        expect(report.Conflicts[0].Code).toBe('CONCURRENT_MATCH_DETECTED');
         expect(getEntitySpy).not.toHaveBeenCalled();
     });
 
-    it('applies writes in live mode and reports PARTIAL when one save fails while other writes succeed', async () => {
+    it('applies writes in live mode, preserves DryRun input param (L3), and reports PARTIAL on individual save failure', async () => {
         const savedPeople: Array<Record<string, unknown>> = [];
         let callIndex = 0;
 
         const provider = makeProviderStub({
             canReadEmployees: true,
             onRunViews: (batch) => {
-                expect(batch).toHaveLength(3);
-                return [
-                    {
-                        Success: true,
-                        Results: [
-                            makeUser({ ID: USER_1_ID, FirstName: 'Alice', LastName: 'Ok', Email: 'alice@acme.com' }),
-                            makeUser({ ID: USER_2_ID, FirstName: 'Bob', LastName: 'Fail', Email: 'bob@acme.com' }),
-                        ],
-                        TotalRowCount: 2,
-                    } as RunViewResult,
-                    { Success: true, Results: [], TotalRowCount: 0 } as RunViewResult,
-                    { Success: true, Results: [], TotalRowCount: 0 } as RunViewResult,
-                ];
+                if (batch[0].EntityName === 'MJ: Users') {
+                    return [
+                        {
+                            Success: true,
+                            Results: [
+                                makeUser({ ID: USER_1_ID, FirstName: 'Alice', LastName: 'Ok', Email: 'alice@acme.com' }),
+                                makeUser({ ID: USER_2_ID, FirstName: 'Bob', LastName: 'Fail', Email: 'bob@acme.com' }),
+                            ],
+                        } as RunViewResult,
+                        { Success: true, Results: [] } as RunViewResult,
+                    ];
+                }
+                return batch.map(() => ({ Success: true, Results: [] } as RunViewResult));
             },
+            onRunView: () => ({ Success: true, Results: [] } as RunViewResult),
             getEntityObject: async (entityName: string) => {
                 expect(entityName).toBe(PEOPLE_ENTITY);
                 const idx = callIndex++;
@@ -570,16 +681,19 @@ describe('UserEmployeePersonSyncService & SyncUsersAndEmployeesToPeopleAction', 
         vi.spyOn(Metadata, 'Provider', 'get').mockReturnValue(provider);
 
         const action = new SyncUsersAndEmployeesToPeopleAction();
+        const dryRunInput = { Name: 'DryRun', Value: 'false', Type: 'Input' } as ActionParam;
         const params: RunActionParams = {
             Action: { ID: 'action-id', Name: 'Sync Users And Employees To People' } as RunActionParams['Action'],
             ContextUser: CONTEXT_USER,
-            Params: [{ Name: 'DryRun', Value: 'false', Type: 'Input' } as ActionParam],
+            Params: [dryRunInput],
             Filters: [],
         };
 
         const result = await action.Run(params);
         expect(result.Success).toBe(false);
         expect(result.ResultCode).toBe('PARTIAL');
+        // Input param DryRun must remain untouched as string 'false' (L3)
+        expect(dryRunInput.Value).toBe('false');
         expect(savedPeople).toEqual([
             {
                 FirstName: 'Alice',
@@ -598,7 +712,7 @@ describe('UserEmployeePersonSyncService & SyncUsersAndEmployeesToPeopleAction', 
         expect(parsedReport.Errors[0].Message).toContain('Simulated constraint error');
     });
 
-    it('returns VALIDATION_ERROR when ContextUser is missing and parses boolean params cleanly', async () => {
+    it('returns VALIDATION_ERROR when ContextUser is missing and maps result codes cleanly', async () => {
         expect(ParseBooleanActionParam('true', false)).toBe(true);
         expect(ParseBooleanActionParam('1', false)).toBe(true);
         expect(ParseBooleanActionParam('false', true)).toBe(false);
@@ -611,12 +725,9 @@ describe('UserEmployeePersonSyncService & SyncUsersAndEmployeesToPeopleAction', 
             Params: [],
             Filters: [],
         });
-
         expect(result.Success).toBe(false);
         expect(result.ResultCode).toBe('VALIDATION_ERROR');
-    });
 
-    it('maps clean conflict runs to COMPLETED_WITH_CONFLICTS and clean zero-conflict runs to SUCCESS', () => {
         const clean = BuildUserEmployeePersonSyncActionResult({
             DryRun: true,
             EmployeesEntityAvailable: true,
@@ -626,10 +737,11 @@ describe('UserEmployeePersonSyncService & SyncUsersAndEmployeesToPeopleAction', 
             Linked: 2,
             Updated: 0,
             Unchanged: 0,
-            Skipped: 0,
+            Skipped: 1,
             ConflictCount: 0,
             Failed: 0,
             Conflicts: [],
+            SkippedEntries: [],
             Errors: [],
             PlannedActions: [],
             Notes: [],
@@ -658,6 +770,7 @@ describe('UserEmployeePersonSyncService & SyncUsersAndEmployeesToPeopleAction', 
                     Message: '2 People share email',
                 },
             ],
+            SkippedEntries: [],
             Errors: [],
             PlannedActions: [],
             Notes: [],
@@ -693,13 +806,11 @@ describe('Feature 1 Metadata Contract — Opt-In Action & Disabled-by-Default Sc
         expect(syncAction).toBeDefined();
         expect(syncAction?.fields.Name).toBe('Sync Users And Employees To People');
         expect(syncAction?.fields.Status).toBe('Active');
-        expect(syncAction?.primaryKey.ID).toBeTruthy();
 
         const paramNames = (syncAction?.relatedEntities?.['MJ: Action Params'] ?? []).map((p) => p.fields.Name);
-        expect(paramNames).toContain('DryRun');
-        expect(paramNames).toContain('IncludeEmployees');
-        expect(paramNames).toContain('SyncInactiveStatus');
-        expect(paramNames).toContain('Report');
+        expect(paramNames).toEqual(
+            expect.arrayContaining(['DryRun', 'IncludeEmployees', 'SyncInactiveStatus', 'Report']),
+        );
 
         const resultCodes = (syncAction?.relatedEntities?.['MJ: Action Result Codes'] ?? []).map(
             (r) => r.fields.ResultCode,

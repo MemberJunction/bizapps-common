@@ -5,12 +5,17 @@
  * Registered via `ProcessorExtensionKey: "ActivityMeaningfulnessInferProcessor"`,
  * this `InferProcessor` subclass runs inside `validateOutputs` — after MJ's numeric
  * constraint check and BEFORE write-back:
- *  1. Validates `MeaningfulnessScore` is a finite number in `[0, 5]` and rounds it
- *     to two decimal places (`DECIMAL(3, 2)`).
- *  2. Sanitizes `MeaningfulnessReason` to enforce the strict non-PII, non-content
- *     structural summary invariant (strips email addresses, phone numbers, URLs,
- *     quoted message excerpts, and control characters; caps length at 250 chars).
- *  3. Stamps `MeaningfulnessScoredAt` with a UTC ISO-8601 timestamp when a valid
+ *  1. Rejects null, missing, non-numeric, or out-of-range `MeaningfulnessScore`
+ *     (`valid: false`) so an invalid LLM response NEVER overwrites a prior valid
+ *     score, reason, or timestamp.
+ *  2. Rounds `MeaningfulnessScore` to two decimal places (`DECIMAL(3, 2)`).
+ *  3. Sanitizes `MeaningfulnessReason` to enforce the strict non-PII, non-content
+ *     structural summary invariant: strips line-leading reply quotes (`> ...`) BEFORE
+ *     collapsing newlines (preserving expressions like `>5 participants`), removes
+ *     long quoted excerpts without breaking possessives (`Customer's ... vendor's`),
+ *     redacts email addresses, URLs, and both domestic & international phone numbers
+ *     (without clobbering bare numeric IDs or ISO dates), and caps length at 250 chars.
+ *  4. Stamps `MeaningfulnessScoredAt` with a UTC ISO-8601 timestamp whenever a valid
  *     score is produced so all three columns persist atomically via `OutputMapping`.
  */
 
@@ -41,9 +46,12 @@ const FALLBACK_STRUCTURAL_REASONS: Readonly<Record<number, string>> = {
 
 const EMAIL_PATTERN = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 const URL_PATTERN = /\b(?:https?:\/\/|www\.)\S+/gi;
-const PHONE_PATTERN = /(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g;
-const QUOTED_EXCERPT_PATTERN = /"[^"\r\n]{12,}"|'[^'\r\n]{12,}'/g;
-const REPLY_QUOTE_PREFIX_PATTERN = /(?:^|\s)>+\s*[^\r\n]*/g;
+const DOUBLE_QUOTED_EXCERPT_PATTERN = /"[^"\r\n]{12,}"/g;
+// Only treat single-quoted spans as excerpts when delimited by non-word boundaries (preserves possessives like Customer's ... vendor's).
+const SINGLE_QUOTED_EXCERPT_PATTERN = /(^|[\s([{:;,])'[^'\r\n]{12,}'(?=$|[\s)\]}:;,!?])/g;
+// Matches formatted domestic & international phone numbers (leading +, area-code parens, or >=2 separator groups with 7..15 digits).
+const PHONE_CANDIDATE_PATTERN = /(?:\+\d[\d\s().-]{6,20}\d|\(\d{2,4}\)[\s.-]?\d{2,4}[\s.-]?\d{3,4}|\b\d{2,4}(?:[\s.-]\d{2,4}){2,3}\b)/g;
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Validation outcome returned by {@link ValidateActivityMeaningfulnessPayload}. */
 export interface ActivityMeaningfulnessValidationOutcome {
@@ -54,6 +62,23 @@ export interface ActivityMeaningfulnessValidationOutcome {
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function stripReplyQuoteLines(raw: string): string {
+    return raw
+        .split(/\r?\n/)
+        .filter((line) => !/^\s*>+/.test(line))
+        .join(' ');
+}
+
+function redactPhoneNumbers(text: string): string {
+    return text.replace(PHONE_CANDIDATE_PATTERN, (match) => {
+        if (ISO_DATE_PATTERN.test(match)) {
+            return match;
+        }
+        const digitCount = match.replace(/\D/g, '').length;
+        return digitCount >= 7 && digitCount <= 15 ? '[redacted-phone]' : match;
+    });
 }
 
 /**
@@ -69,17 +94,15 @@ export function SanitizeMeaningfulnessReason(
         return fallbackReasonForScore(scoreForFallback);
     }
 
-    let cleaned = raw
-        .replace(/[\r\n\t]+/g, ' ')
-        .replace(REPLY_QUOTE_PREFIX_PATTERN, ' ')
-        .replace(QUOTED_EXCERPT_PATTERN, ' ')
+    let cleaned = stripReplyQuoteLines(raw)
+        .replace(/\t+/g, ' ')
+        .replace(DOUBLE_QUOTED_EXCERPT_PATTERN, ' ')
+        .replace(SINGLE_QUOTED_EXCERPT_PATTERN, '$1 ')
         .replace(EMAIL_PATTERN, '[redacted-email]')
-        .replace(URL_PATTERN, '[redacted-link]')
-        .replace(PHONE_PATTERN, '[redacted-phone]')
-        .replace(/\s{2,}/g, ' ')
-        .trim();
+        .replace(URL_PATTERN, '[redacted-link]');
 
-    // If redaction left only placeholders/punctuation or nothing meaningful, replace with a clean structural label.
+    cleaned = redactPhoneNumbers(cleaned).replace(/\s{2,}/g, ' ').trim();
+
     const alphaOnly = cleaned.replace(/\[redacted-[a-z]+\]/g, '').replace(/[^a-zA-Z]/g, '');
     if (alphaOnly.length < 4) {
         return fallbackReasonForScore(scoreForFallback);
@@ -100,7 +123,7 @@ function fallbackReasonForScore(score: number | undefined): string | null {
 
 /**
  * Pure structural validator and privacy sanitizer for the `Activity Meaningfulness Scoring`
- * Feature Pipeline payload.
+ * Feature Pipeline payload. Rejects null/invalid scores so prior valid scores are never erased.
  */
 export function ValidateActivityMeaningfulnessPayload(
     outputs: ReadonlyArray<DataFeatureOutput>,
@@ -114,12 +137,9 @@ export function ValidateActivityMeaningfulnessPayload(
     const outputNames = new Set(outputs.map((o) => o.Name));
     const normalized: Record<string, unknown> = { ...payload };
 
-    let validatedScore: number | undefined;
     if (outputNames.has('MeaningfulnessScore')) {
         const rawScore = normalized['MeaningfulnessScore'];
-        if (rawScore === null || rawScore === undefined) {
-            normalized['MeaningfulnessScore'] = null;
-        } else if (
+        if (
             typeof rawScore !== 'number' ||
             !Number.isFinite(rawScore) ||
             rawScore < MEANINGFULNESS_SCORE_MIN ||
@@ -129,21 +149,19 @@ export function ValidateActivityMeaningfulnessPayload(
                 valid: false,
                 errorMessage: `MeaningfulnessScore must be a finite number between ${MEANINGFULNESS_SCORE_MIN} and ${MEANINGFULNESS_SCORE_MAX}.`,
             };
-        } else {
-            validatedScore = Math.round(rawScore * 100) / 100;
-            normalized['MeaningfulnessScore'] = validatedScore;
         }
-    }
 
-    if (outputNames.has('MeaningfulnessReason')) {
-        normalized['MeaningfulnessReason'] =
-            validatedScore !== undefined
-                ? SanitizeMeaningfulnessReason(normalized['MeaningfulnessReason'], validatedScore)
-                : null;
-    }
+        const validatedScore = Math.round(rawScore * 100) / 100;
+        normalized['MeaningfulnessScore'] = validatedScore;
 
-    if (outputNames.has('MeaningfulnessScoredAt')) {
-        normalized['MeaningfulnessScoredAt'] = validatedScore !== undefined ? now.toISOString() : null;
+        if (outputNames.has('MeaningfulnessReason')) {
+            normalized['MeaningfulnessReason'] = SanitizeMeaningfulnessReason(
+                normalized['MeaningfulnessReason'],
+                validatedScore,
+            );
+        }
+        // Always stamp UTC scoring timestamp on the validated payload for OutputMapping write-back.
+        normalized['MeaningfulnessScoredAt'] = now.toISOString();
     }
 
     return { valid: true, payload: normalized };

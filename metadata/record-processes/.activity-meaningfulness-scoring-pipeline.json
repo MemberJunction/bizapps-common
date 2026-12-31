@@ -59,7 +59,7 @@
               "Type": "numeric",
               "Min": 0,
               "Max": 5,
-              "OnViolation": "null"
+              "OnViolation": "fail"
             },
             "Target": {
               "Mode": "field",
@@ -78,15 +78,6 @@
             "Target": {
               "Mode": "field",
               "EntityFieldName": "MeaningfulnessReason"
-            }
-          },
-          {
-            "Ref": "$.MeaningfulnessScoredAt",
-            "Name": "MeaningfulnessScoredAt",
-            "FeatureKind": "llm-derived",
-            "Target": {
-              "Mode": "field",
-              "EntityFieldName": "MeaningfulnessScoredAt"
             }
           }
         ],

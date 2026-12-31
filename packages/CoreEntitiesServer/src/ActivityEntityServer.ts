@@ -44,12 +44,15 @@ export class ActivityEntityServer extends mjBizAppsCommonActivityEntity {
 
     /**
      * Enforces [0.00, 5.00] bounds on `MeaningfulnessScore`, normalizes `MeaningfulnessReason`
-     * to a single trimmed line <= 250 characters, and auto-stamps `MeaningfulnessScoredAt` when
-     * a score is written without an explicit timestamp.
+     * to a single trimmed line <= 250 characters, and stamps `MeaningfulnessScoredAt` when
+     * a score is written or updated without an explicit timestamp.
      */
     private normalizeAndValidateMeaningfulnessFields(): string | null {
-        const hasScoreField = this.EntityInfo?.Fields?.some((f) => f.CodeName === 'MeaningfulnessScore');
-        if (!hasScoreField) return null;
+        // Guard for hosts/test stubs whose EntityInfo metadata does not yet include the new columns (rolling upgrades).
+        const fields = this.EntityInfo?.Fields;
+        if (!fields || !fields.some((f) => f.CodeName === 'MeaningfulnessScore')) {
+            return null;
+        }
 
         if (this.MeaningfulnessScore != null) {
             const score = this.MeaningfulnessScore;
@@ -57,14 +60,18 @@ export class ActivityEntityServer extends mjBizAppsCommonActivityEntity {
                 return 'MeaningfulnessScore must be a finite number between 0.00 and 5.00.';
             }
             this.MeaningfulnessScore = Math.round(score * 100) / 100;
-            const hasScoredAtField = this.EntityInfo?.Fields?.some((f) => f.CodeName === 'MeaningfulnessScoredAt');
-            if (hasScoredAtField && this.MeaningfulnessScoredAt == null) {
+
+            const scoreDirty = this.GetFieldByName?.('MeaningfulnessScore')?.Dirty === true;
+            const scoredAtDirty = this.GetFieldByName?.('MeaningfulnessScoredAt')?.Dirty === true;
+            if (
+                fields.some((f) => f.CodeName === 'MeaningfulnessScoredAt') &&
+                (this.MeaningfulnessScoredAt == null || (scoreDirty && !scoredAtDirty))
+            ) {
                 this.MeaningfulnessScoredAt = new Date();
             }
         }
 
-        const hasReasonField = this.EntityInfo?.Fields?.some((f) => f.CodeName === 'MeaningfulnessReason');
-        if (hasReasonField && typeof this.MeaningfulnessReason === 'string') {
+        if (fields.some((f) => f.CodeName === 'MeaningfulnessReason') && typeof this.MeaningfulnessReason === 'string') {
             const collapsed = this.MeaningfulnessReason.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
             if (collapsed.length === 0) {
                 this.MeaningfulnessReason = null;

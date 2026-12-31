@@ -39,4 +39,5 @@ OUTER APPLY (
     FROM [__mj_BizAppsCommon].[vwActivityLinks] AS al
     WHERE al.ActivityID = a.ID
 ) AS linkStats
-WHERE a.ID = {{ ActivityID | sqlString }};
+WHERE a.ID = {{ ActivityID | sqlString }}
+  AND a.Visibility = 'Internal';

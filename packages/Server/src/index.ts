@@ -170,6 +170,8 @@ export {
     type UserEmployeePersonSyncOptions,
     type SyncConflictCode,
     type SyncConflictEntry,
+    type SyncSkipCode,
+    type SyncSkipEntry,
     type SyncPersonPatch,
     type SyncPlannedAction,
     type SyncFailureEntry,

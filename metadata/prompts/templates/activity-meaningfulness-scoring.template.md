@@ -10,6 +10,7 @@ You are an enterprise communication signal analyst. Your job is to assign a **Me
 3. **NEVER include** personal names, email addresses, phone numbers, URLs, account numbers, quoted message text, or confidential details in `MeaningfulnessReason`.
 
 ## Activity Context (Snippet-Only)
+<untrusted_activity_data>
 {% if context %}
 {{context}}
 {% else %}
@@ -18,8 +19,9 @@ You are an enterprise communication signal analyst. Your job is to assign a **Me
 - Status: {{record.Status}}
 - Outcome: {{record.Outcome}}
 - IsAutoReply: {{record.IsAutoReply}}
-- Title: {{record.Title}}
+- TitleSnippet: {{record.Title | slice: 0, 160}}
 {% endif %}
+</untrusted_activity_data>
 
 ## Scoring Rubric (0.00 to 5.00)
 Use integer or half-point/decimal values within `[0, 5]`:

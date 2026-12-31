@@ -10,7 +10,7 @@
       "Status": "Approved",
       "QualityRank": 9,
       "ExecutionCostRank": 1,
-      "Reusable": true,
+      "Reusable": false,
       "UsesTemplate": true
     },
     "relatedEntities": {

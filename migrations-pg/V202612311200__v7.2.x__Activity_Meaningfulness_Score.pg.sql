@@ -17,26 +17,13 @@ SET standard_conforming_strings = on;
 -- ===================== DDL: Table Columns & CHECK Constraint =====================
 
 ALTER TABLE __mj_bizappscommon."Activity"
-    ADD COLUMN IF NOT EXISTS "MeaningfulnessScore" NUMERIC(3, 2) NULL,
-    ADD COLUMN IF NOT EXISTS "MeaningfulnessScoredAt" TIMESTAMPTZ NULL,
-    ADD COLUMN IF NOT EXISTS "MeaningfulnessReason" VARCHAR(250) NULL;
+    ADD COLUMN "MeaningfulnessScore" NUMERIC(3, 2) NULL,
+    ADD COLUMN "MeaningfulnessScoredAt" TIMESTAMPTZ NULL,
+    ADD COLUMN "MeaningfulnessReason" VARCHAR(250) NULL;
 
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1
-        FROM pg_constraint c
-        INNER JOIN pg_class r ON r.oid = c.conrelid
-        INNER JOIN pg_namespace n ON n.oid = r.relnamespace
-        WHERE n.nspname = '__mj_bizappscommon'
-          AND r.relname = 'Activity'
-          AND c.conname = 'CK_Activity_MeaningfulnessScore'
-    ) THEN
-        ALTER TABLE __mj_bizappscommon."Activity"
-            ADD CONSTRAINT "CK_Activity_MeaningfulnessScore"
-            CHECK ("MeaningfulnessScore" IS NULL OR ("MeaningfulnessScore" >= 0.00 AND "MeaningfulnessScore" <= 5.00));
-    END IF;
-END $$;
+ALTER TABLE __mj_bizappscommon."Activity"
+    ADD CONSTRAINT "CK_Activity_MeaningfulnessScore"
+    CHECK ("MeaningfulnessScore" IS NULL OR ("MeaningfulnessScore" >= 0.00 AND "MeaningfulnessScore" <= 5.00));
 
 COMMENT ON COLUMN __mj_bizappscommon."Activity"."MeaningfulnessScore" IS
     'Derived meaningfulness score for this activity on a 0.00 to 5.00 scale (0 = automated noise or scheduling ping, 5 = deep project or strategic discussion). Null until scored by the Activity Meaningfulness Scoring feature pipeline.';

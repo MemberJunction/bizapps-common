@@ -150,7 +150,6 @@ export class SyncUsersAndEmployeesToPeopleAction extends BaseAction {
     }
 
     private writeOutputs(params: RunActionParams, report: UserEmployeePersonSyncReport): void {
-        setOutput(params, 'DryRun', report.DryRun);
         setOutput(params, 'UsersScanned', report.UsersScanned);
         setOutput(params, 'EmployeesScanned', report.EmployeesScanned);
         setOutput(params, 'Created', report.Created);
@@ -167,6 +166,7 @@ export class SyncUsersAndEmployeesToPeopleAction extends BaseAction {
                 DryRun: report.DryRun,
                 EmployeesEntityAvailable: report.EmployeesEntityAvailable,
                 Conflicts: report.Conflicts,
+                Skipped: report.SkippedEntries,
                 Errors: report.Errors,
                 PlannedActions: report.PlannedActions,
                 Notes: report.Notes,

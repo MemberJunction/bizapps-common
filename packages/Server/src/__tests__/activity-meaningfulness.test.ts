@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { BaseEntity, ValidationResult, type EntityInfo, type UserInfo } from '@memberjunction/core';
+import { BaseEntity, ValidationResult, type UserInfo } from '@memberjunction/core';
 import {
     validateSpec,
     type DataFeatureOutput,
@@ -36,7 +36,7 @@ const PIPELINE_OUTPUTS: DataFeatureOutput[] = [
         Ref: '$.MeaningfulnessScore',
         Name: 'MeaningfulnessScore',
         FeatureKind: 'numeric',
-        Constraint: { Type: 'numeric', Min: 0, Max: 5, OnViolation: 'null' },
+        Constraint: { Type: 'numeric', Min: 0, Max: 5, OnViolation: 'fail' },
         Target: { Mode: 'field', EntityFieldName: 'MeaningfulnessScore' },
     },
     {
@@ -45,12 +45,6 @@ const PIPELINE_OUTPUTS: DataFeatureOutput[] = [
         FeatureKind: 'llm-derived',
         Constraint: { Type: 'freetext', MaxLength: 250, OnViolation: 'null' },
         Target: { Mode: 'field', EntityFieldName: 'MeaningfulnessReason' },
-    },
-    {
-        Ref: '$.MeaningfulnessScoredAt',
-        Name: 'MeaningfulnessScoredAt',
-        FeatureKind: 'llm-derived',
-        Target: { Mode: 'field', EntityFieldName: 'MeaningfulnessScoredAt' },
     },
 ];
 
@@ -93,10 +87,13 @@ describe('Activity Meaningfulness schema & entity validation bounds', () => {
         expect(check(Number.POSITIVE_INFINITY).Errors).toHaveLength(1);
     });
 
-    it('ActivityEntityServer enforces bounds, normalizes reason, and auto-stamps MeaningfulnessScoredAt', async () => {
+    it('ActivityEntityServer enforces bounds, normalizes reason, and refreshes MeaningfulnessScoredAt on re-score (L2)', async () => {
         const superSave = vi.spyOn(BaseEntity.prototype, 'Save').mockResolvedValue(true);
 
-        const makeServerActivity = (values: Record<string, unknown>) => {
+        const makeServerActivity = (
+            values: Record<string, unknown>,
+            dirtyFields: ReadonlySet<string> = new Set(),
+        ) => {
             const entity = Object.create(ActivityEntityServer.prototype) as ActivityEntityServer;
             const store: Record<string, unknown> = { ...values };
             Object.defineProperty(entity, 'ActiveUser', {
@@ -104,14 +101,17 @@ describe('Activity Meaningfulness schema & entity validation bounds', () => {
             });
             Object.defineProperty(entity, 'IsSaved', { get: () => false });
             Object.defineProperty(entity, 'EntityInfo', {
-                get: () =>
-                    ({
-                        Fields: [
-                            { CodeName: 'MeaningfulnessScore' },
-                            { CodeName: 'MeaningfulnessScoredAt' },
-                            { CodeName: 'MeaningfulnessReason' },
-                        ],
-                    }) as unknown as EntityInfo,
+                get: () => ({
+                    Fields: [
+                        { CodeName: 'MeaningfulnessScore' },
+                        { CodeName: 'MeaningfulnessScoredAt' },
+                        { CodeName: 'MeaningfulnessReason' },
+                    ],
+                }),
+            });
+            Object.defineProperty(entity, 'GetFieldByName', {
+                value: (name: string) => ({ Dirty: dirtyFields.has(name) }),
+                writable: true,
             });
             vi.spyOn(entity, 'Get').mockImplementation((k: string) => store[k] ?? null);
             vi.spyOn(entity, 'Set').mockImplementation((k: string, v: unknown) => {
@@ -127,7 +127,7 @@ describe('Activity Meaningfulness schema & entity validation bounds', () => {
         };
 
         try {
-            // Valid score rounds to 2 decimals, collapses whitespace in reason, and auto-stamps MeaningfulnessScoredAt
+            // Initial score rounds to 2 decimals, collapses whitespace, and auto-stamps MeaningfulnessScoredAt
             const ok = makeServerActivity({
                 MeaningfulnessScore: 4.256,
                 MeaningfulnessReason: '  Project meeting\nwith\t4 participants  ',
@@ -138,16 +138,29 @@ describe('Activity Meaningfulness schema & entity validation bounds', () => {
             expect(ok.store.MeaningfulnessReason).toBe('Project meeting with 4 participants');
             expect(ok.store.MeaningfulnessScoredAt).toBeInstanceOf(Date);
 
-            // Out-of-range score is refused
-            const badScore = makeServerActivity({ MeaningfulnessScore: 5.5 });
-            expect(await badScore.entity.Save()).toBe(false);
+            // Manual re-score (MeaningfulnessScore dirty, MeaningfulnessScoredAt not dirty) refreshes old timestamp!
+            const oldDate = new Date('2026-01-01T00:00:00.000Z');
+            const rescore = makeServerActivity(
+                { MeaningfulnessScore: 5, MeaningfulnessScoredAt: oldDate },
+                new Set(['MeaningfulnessScore']),
+            );
+            expect(await rescore.entity.Save()).toBe(true);
+            expect((rescore.store.MeaningfulnessScoredAt as Date).getTime()).toBeGreaterThan(oldDate.getTime());
 
-            // Over-length reason is refused
-            const longReason = makeServerActivity({
-                MeaningfulnessScore: 3,
-                MeaningfulnessReason: 'a'.repeat(251),
-            });
-            expect(await longReason.entity.Save()).toBe(false);
+            // Explicit timestamp alongside dirty score is preserved
+            const explicitDate = new Date('2026-06-15T12:00:00.000Z');
+            const explicit = makeServerActivity(
+                { MeaningfulnessScore: 3, MeaningfulnessScoredAt: explicitDate },
+                new Set(['MeaningfulnessScore', 'MeaningfulnessScoredAt']),
+            );
+            expect(await explicit.entity.Save()).toBe(true);
+            expect(explicit.store.MeaningfulnessScoredAt).toBe(explicitDate);
+
+            // Out-of-range score and over-length reason are refused
+            expect(await makeServerActivity({ MeaningfulnessScore: 5.5 }).entity.Save()).toBe(false);
+            expect(
+                await makeServerActivity({ MeaningfulnessScore: 3, MeaningfulnessReason: 'a'.repeat(251) }).entity.Save(),
+            ).toBe(false);
         } finally {
             superSave.mockRestore();
         }
@@ -155,18 +168,44 @@ describe('Activity Meaningfulness schema & entity validation bounds', () => {
 });
 
 describe('ActivityMeaningfulnessInferProcessor — bounds & privacy sanitizer', () => {
-    it('strips emails, phone numbers, URLs, and quoted content from MeaningfulnessReason', () => {
-        const sanitized = SanitizeMeaningfulnessReason(
-            'Discussion with alice@acme.com (555-123-4567) via https://secret.acme.com/doc "Private contract details here"\n> Quoted body line',
+    it('preserves > comparisons, possessives, numeric ticket IDs, and ISO dates while stripping PII & reply quotes (M1, M2)', () => {
+        // M1: inline `>` preserved, line-leading reply quote stripped
+        expect(
+            SanitizeMeaningfulnessReason('Meeting with >5 participants about roadmap planning', 4),
+        ).toBe('Meeting with >5 participants about roadmap planning');
+
+        expect(
+            SanitizeMeaningfulnessReason('> Quoted original message body\nProject planning meeting with >3 leads', 4),
+        ).toBe('Project planning meeting with >3 leads');
+
+        // M2: possessives preserved, delimited long single-quoted excerpt removed
+        expect(
+            SanitizeMeaningfulnessReason("Customer's renewal discussion with vendor's team", 4),
+        ).toBe("Customer's renewal discussion with vendor's team");
+
+        expect(
+            SanitizeMeaningfulnessReason("Email containing 'a long quoted private message excerpt' about delivery", 2),
+        ).toBe('Email containing about delivery');
+
+        // M2: international and domestic phone numbers redacted, 10-digit ticket IDs and ISO dates preserved
+        const intl = SanitizeMeaningfulnessReason(
+            'Call from +44 20 7946 0958 and +1 (555) 123-4567 regarding ticket 2024123456 on 2026-12-31',
+            3,
+        );
+        expect(intl).not.toContain('7946');
+        expect(intl).not.toContain('555');
+        expect(intl).toContain('ticket 2024123456');
+        expect(intl).toContain('2026-12-31');
+
+        // Emails, URLs, double-quoted excerpts stripped
+        const mixed = SanitizeMeaningfulnessReason(
+            'Discussion with alice@acme.com via https://secret.acme.com/doc "Private contract details here"',
             4,
         );
-        expect(sanitized).toBeTruthy();
-        expect(sanitized).not.toContain('alice@acme.com');
-        expect(sanitized).not.toContain('555-123-4567');
-        expect(sanitized).not.toContain('https://secret.acme.com');
-        expect(sanitized).not.toContain('Private contract details');
-        expect(sanitized).not.toContain('Quoted body line');
-        expect(sanitized!.length).toBeLessThanOrEqual(MEANINGFULNESS_REASON_MAX_LENGTH);
+        expect(mixed).not.toContain('alice@acme.com');
+        expect(mixed).not.toContain('https://secret.acme.com');
+        expect(mixed).not.toContain('Private contract details');
+        expect(mixed!.length).toBeLessThanOrEqual(MEANINGFULNESS_REASON_MAX_LENGTH);
     });
 
     it('falls back to a safe structural label if redaction leaves no usable summary', () => {
@@ -178,7 +217,7 @@ describe('ActivityMeaningfulnessInferProcessor — bounds & privacy sanitizer', 
         );
     });
 
-    it('validates score bounds, rounds to 2 decimals, sanitizes reason, and stamps MeaningfulnessScoredAt', () => {
+    it('rejects null/invalid scores so prior valid scores are never erased (M3) and stamps MeaningfulnessScoredAt on valid scores', () => {
         const fixedNow = new Date('2026-12-31T18:00:00.000Z');
         const ok = ValidateActivityMeaningfulnessPayload(
             PIPELINE_OUTPUTS,
@@ -195,6 +234,13 @@ describe('ActivityMeaningfulnessInferProcessor — bounds & privacy sanitizer', 
             MeaningfulnessScoredAt: '2026-12-31T18:00:00.000Z',
         });
 
+        // M3: null/missing/invalid score MUST return valid: false so OutputMapping does not overwrite prior good data
+        expect(
+            ValidateActivityMeaningfulnessPayload(PIPELINE_OUTPUTS, { MeaningfulnessScore: null }, fixedNow).valid,
+        ).toBe(false);
+        expect(
+            ValidateActivityMeaningfulnessPayload(PIPELINE_OUTPUTS, {}, fixedNow).valid,
+        ).toBe(false);
         expect(
             ValidateActivityMeaningfulnessPayload(PIPELINE_OUTPUTS, { MeaningfulnessScore: -0.1 }, fixedNow).valid,
         ).toBe(false);
@@ -209,7 +255,7 @@ describe('ActivityMeaningfulnessInferProcessor — bounds & privacy sanitizer', 
 });
 
 describe('Feature 2 Metadata & Dual-DB Migration Parity Contract', () => {
-    it('ships one-click-enable Knowledge Hub Feature Pipeline passing MJ validateSpec()', () => {
+    it('ships one-click-enable Knowledge Hub Feature Pipeline passing MJ validateSpec() with defense-in-depth privacy', () => {
         const [pipeline] = JSON.parse(
             readRepoFile('metadata/record-processes/.activity-meaningfulness-scoring-pipeline.json'),
         ) as Array<{
@@ -233,23 +279,22 @@ describe('Feature 2 Metadata & Dual-DB Migration Parity Contract', () => {
         const sqlServerQuery = readRepoFile('metadata/queries/SQL/activity-meaningfulness-context.sql');
         const pgQuery = readRepoFile('metadata/queries/SQL/activity-meaningfulness-context.pg.sql');
 
-        // One-click-enable: ships Disabled, ready to flip Active
         expect(pipeline.fields.Name).toBe('Activity Meaningfulness Scoring');
         expect(pipeline.fields.WorkType).toBe('Infer');
         expect(pipeline.fields.Status).toBe('Disabled');
         expect(pipeline.fields.SkipUnchanged).toBe(true);
         expect(pipeline.fields.WatermarkStrategy).toBe('Checksum');
         expect(pipeline.fields.OnDemandEnabled).toBe(true);
-
-        // Private-by-default scope filter
         expect(String(pipeline.fields.ScopeFilter)).toContain("Visibility = 'Internal'");
 
         const spec = pipeline.fields.Configuration as DataFeatureSpec;
         expect(spec.PromptID).toBe(prompt.primaryKey.ID);
         expect(spec.Context.QueryID).toBe(query.primaryKey.ID);
         expect(spec.ProcessorExtensionKey).toBe(ACTIVITY_MEANINGFULNESS_PROCESSOR_KEY);
+        const scoreOut = spec.Outputs.find((o) => o.Name === 'MeaningfulnessScore');
+        expect(scoreOut?.Constraint?.OnViolation).toBe('fail');
+        expect(spec.Outputs.map((o) => o.Name)).toEqual(['MeaningfulnessScore', 'MeaningfulnessReason']);
 
-        // Validate against MJ's own DataFeatureSpec validator
         const activityStub: EntityMetadataStub = {
             Name: 'MJ_BizApps_Common: Activities',
             Fields: [
@@ -260,10 +305,9 @@ describe('Feature 2 Metadata & Dual-DB Migration Parity Contract', () => {
             ],
         };
         const issues = validateSpec(spec, activityStub);
-        const errors = issues.filter((i) => i.Severity === 'error');
-        expect(errors).toEqual([]);
+        expect(issues.filter((i) => i.Severity === 'error')).toEqual([]);
 
-        // Snippet-only & privacy-safe query contract (never touches ActivityFile or raw Details in SQL body)
+        // M4: Context query enforces Visibility = 'Internal' in SQL body and Reusable = false
         const stripLineComments = (sql: string) =>
             sql
                 .split('\n')
@@ -271,6 +315,9 @@ describe('Feature 2 Metadata & Dual-DB Migration Parity Contract', () => {
                 .join('\n');
         const mssqlBody = stripLineComments(sqlServerQuery);
         const pgBody = stripLineComments(pgQuery);
+        expect(query.fields.Reusable).toBe(false);
+        expect(mssqlBody).toContain("a.Visibility = 'Internal'");
+        expect(pgBody).toContain('a."Visibility" = \'Internal\'');
         expect(mssqlBody).not.toMatch(/ActivityFile/i);
         expect(mssqlBody).not.toMatch(/\ba\.Details\b/i);
         expect(mssqlBody).toMatch(/LEFT\s*\(/i);
@@ -281,13 +328,12 @@ describe('Feature 2 Metadata & Dual-DB Migration Parity Contract', () => {
             '@lookup:MJ: SQL Dialects.PlatformKey=postgresql',
         );
 
-        // Prompt enforces 0-5 rubric and non-PII MeaningfulnessReason
+        // L5 & L6: Delimited untrusted data block + truncated fallback Title
         expect(prompt.fields.Temperature).toBe(0);
         expect(prompt.fields.Seed).toBe(42);
         expect(prompt.fields.ResponseFormat).toBe('JSON');
-        expect(template).toContain('MeaningfulnessScore');
-        expect(template).toContain('MeaningfulnessReason');
-        expect(template).toContain('untrusted data');
+        expect(template).toContain('<untrusted_activity_data>');
+        expect(template).toContain('record.Title | slice: 0, 160');
     });
 
     it('ships paired SQL Server and PostgreSQL migrations with matching EntityField UUIDs, CHECK bounds, and pinned validator', () => {

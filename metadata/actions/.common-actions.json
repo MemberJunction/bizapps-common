@@ -797,7 +797,7 @@
             "IsArray": false,
             "IsRequired": false,
             "DefaultValue": "true",
-            "Description": "When true, keeps Active/Inactive status aligned on already-linked People records (never overwriting Deceased)."
+            "Description": "When true, keeps Active/Inactive status aligned on User-linked People records (never overwriting Deceased); unlinked employee email matches are only reactivated when active and are never auto-deactivated."
           },
           "primaryKey": {
             "ID": "0D26DBBD-94F2-4E37-B534-D36FB3DB073C"
