@@ -192,22 +192,26 @@ async function runPrincipalChecks({ dialect, provider, contextUser, cleanupRaw }
         assert.equal(await pref.Save(), true, `Failed to create test preference: ${pref.LatestResult?.CompleteMessage}`);
         tempPrefId = pref.ID;
 
-        // Create 3 People
-        const makePerson = async (first, last, email) => {
+        // Create 5 People: 3 Active + 1 Deceased + 1 Inactive (both with Email & ContactMethod to prove exclusion)
+        const makePerson = async (first, last, email, status = 'Active') => {
             const p = await provider.GetEntityObject('MJ_BizApps_Common: People', contextUser);
             p.NewRecord();
             p.FirstName = first;
             p.LastName = last;
             p.Email = email;
-            p.Status = 'Active';
+            p.Status = status;
             assert.equal(await p.Save(), true, `Failed to create person ${first}: ${p.LatestResult?.CompleteMessage}`);
             createdPersonIds.push(p.ID);
             return p;
         };
 
-        const personA = await makePerson('Alice', `Direct${runTag}`, `Alice.Direct.${runTag}@Example.Test`);
-        const personB = await makePerson('Bob', `ContactOnly${runTag}`, null);
-        const personC = await makePerson('Charlie', `NoEmail${runTag}`, null);
+        const deceasedAddr = `dana.deceased.${runTag}@example.test`;
+        const inactiveAddr = `evan.inactive.${runTag}@example.test`;
+        const personA = await makePerson('Alice', `Direct${runTag}`, `Alice.Direct.${runTag}@Example.Test`, 'Active');
+        const personB = await makePerson('Bob', `ContactOnly${runTag}`, null, 'Active');
+        const personC = await makePerson('Charlie', `NoEmail${runTag}`, null, 'Active');
+        const personD = await makePerson('Dana', `Deceased${runTag}`, deceasedAddr, 'Deceased');
+        const personE = await makePerson('Evan', `Inactive${runTag}`, inactiveAddr, 'Inactive');
 
         const makeContactMethod = async (personId, value, isPrimary) => {
             const cm = await provider.GetEntityObject('MJ_BizApps_Common: Contact Methods', contextUser);
@@ -229,15 +233,23 @@ async function runPrincipalChecks({ dialect, provider, contextUser, cleanupRaw }
         await makeContactMethod(personB.ID, bobBackup, false);
         await makeContactMethod(personB.ID, `Bob.Primary.${runTag}@Example.Test`, true);
 
+        // Person D (Deceased) and Person E (Inactive) also have active Email ContactMethods — must STILL be excluded
+        await makeContactMethod(personD.ID, deceasedAddr, true);
+        await makeContactMethod(personE.ID, inactiveAddr, true);
+
         const refA = { EntityID: peopleEntity.ID, RecordID: personA.ID };
         const refB = { EntityID: peopleEntity.ID, RecordID: personB.ID };
         const refC = { EntityID: peopleEntity.ID, RecordID: personC.ID };
+        const refD = { EntityID: peopleEntity.ID, RecordID: personD.ID };
+        const refE = { EntityID: peopleEntity.ID, RecordID: personE.ID };
         const keyA = `${NormalizeUUID(peopleEntity.ID)}:${NormalizeUUID(personA.ID)}`;
         const keyB = `${NormalizeUUID(peopleEntity.ID)}:${NormalizeUUID(personB.ID)}`;
         const keyC = `${NormalizeUUID(peopleEntity.ID)}:${NormalizeUUID(personC.ID)}`;
+        const keyD = `${NormalizeUUID(peopleEntity.ID)}:${NormalizeUUID(personD.ID)}`;
+        const keyE = `${NormalizeUUID(peopleEntity.ID)}:${NormalizeUUID(personE.ID)}`;
 
         // 2. Direct driver ResolveEndpoints check
-        const resolved = await driver.ResolveEndpoints([refA, refB, refC], emailBaseType.ID, contextUser);
+        const resolved = await driver.ResolveEndpoints([refA, refB, refC, refD, refE], emailBaseType.ID, contextUser);
         for (const list of resolved.values()) {
             for (const ep of list) createdEndpointIds.push(ep.CommunicationEndpointID);
         }
@@ -253,9 +265,11 @@ async function runPrincipalChecks({ dialect, provider, contextUser, cleanupRaw }
             'Person B (ContactMethod-only) must resolve [primary, backup] in IsPrimary DESC order',
         );
         assert.equal(resolved.has(keyC), false, 'Person C with no email must be omitted from ResolveEndpoints');
-        console.log(`  PASS [${dialect}] ResolveEndpoints: Person A=[direct,alt], Person B=[primary,backup], Person C omitted`);
+        assert.equal(resolved.has(keyD), false, 'Person D (Deceased) must be omitted from ResolveEndpoints');
+        assert.equal(resolved.has(keyE), false, 'Person E (Inactive) must be omitted from ResolveEndpoints');
+        console.log(`  PASS [${dialect}] ResolveEndpoints: Person A=[direct,alt], Person B=[primary,backup], Person C/D(Deceased)/E(Inactive) omitted`);
 
-        // 3. Real CommunicationEngine.Instance.EvaluateEligibility across A (primary), A (secondary), B (ContactMethod-only), C (NoEndpoint)
+        // 3. Real CommunicationEngine.Instance.EvaluateEligibility across A (primary), A (secondary), B (ContactMethod-only), C (NoEndpoint), D (Deceased), E (Inactive)
         const envelope = {
             SenderID: tempSenderId,
             ChannelID: emailBaseType.ID,
@@ -271,6 +285,8 @@ async function runPrincipalChecks({ dialect, provider, contextUser, cleanupRaw }
                     { Principal: refA, Endpoint: { Address: aliceAlt } },
                     { Principal: refB },
                     { Principal: refC },
+                    { Principal: refD },
+                    { Principal: refE },
                 ],
             },
             contextUser,
@@ -280,11 +296,33 @@ async function runPrincipalChecks({ dialect, provider, contextUser, cleanupRaw }
         assert.ok(sendableAddrs.includes(aliceDirect), `Person A primary must be Sendable; got sendable=${JSON.stringify(sendableAddrs)} blocked=${JSON.stringify(elig.Blocked)}`);
         assert.ok(sendableAddrs.includes(aliceAlt), `Person A secondary ContactMethod must be Sendable; got sendable=${JSON.stringify(sendableAddrs)}`);
         assert.ok(sendableAddrs.includes(bobPrimary), `Person B ContactMethod-only must be Sendable (zero NoEndpoint); got sendable=${JSON.stringify(sendableAddrs)} blocked=${JSON.stringify(elig.Blocked)}`);
+        assert.equal(sendableAddrs.includes(deceasedAddr), false, 'Deceased person must NEVER be Sendable');
+        assert.equal(sendableAddrs.includes(inactiveAddr), false, 'Inactive person must NEVER be Sendable');
 
         const blockedC = elig.Blocked.find((b) => b.Principal && UUIDsEqual(b.Principal.RecordID, personC.ID));
         assert.ok(blockedC, 'Person C with no email must be Blocked');
         assert.equal(blockedC.Reason, 'NoEndpoint', `Expected Person C Blocked Reason=NoEndpoint, got ${blockedC.Reason}`);
-        console.log(`  PASS [${dialect}] EvaluateEligibility: A(primary), A(alt), B(ContactMethod-only) Sendable; C Blocked(NoEndpoint)`);
+        const blockedD = elig.Blocked.find((b) => b.Principal && UUIDsEqual(b.Principal.RecordID, personD.ID));
+        assert.ok(blockedD, 'Person D (Deceased) must be Blocked');
+        assert.equal(blockedD.Reason, 'NoEndpoint', `Expected Person D Blocked Reason=NoEndpoint, got ${blockedD.Reason}`);
+        const blockedE = elig.Blocked.find((b) => b.Principal && UUIDsEqual(b.Principal.RecordID, personE.ID));
+        assert.ok(blockedE, 'Person E (Inactive) must be Blocked');
+        assert.equal(blockedE.Reason, 'NoEndpoint', `Expected Person E Blocked Reason=NoEndpoint, got ${blockedE.Reason}`);
+
+        // Confirm zero Communication Endpoints rows were created for Deceased or Inactive people
+        const excludedHashes = [commonServer.computePersonEndpointHash(deceasedAddr), commonServer.computePersonEndpointHash(inactiveAddr)];
+        const excludedEpCheck = await rv.RunView(
+            {
+                EntityName: 'MJ: Communication Endpoints',
+                ExtraFilter: `ValueHash IN ('${excludedHashes[0]}','${excludedHashes[1]}')`,
+                Fields: ['ID'],
+                ResultType: 'simple',
+            },
+            contextUser,
+        );
+        assert.equal(excludedEpCheck.Success, true);
+        assert.equal(excludedEpCheck.Results.length, 0, 'Deceased and Inactive addresses must not be created in MJ: Communication Endpoints');
+        console.log(`  PASS [${dialect}] EvaluateEligibility: A(primary), A(alt), B(ContactMethod-only) Sendable; C/D(Deceased)/E(Inactive) Blocked(NoEndpoint) with 0 endpoints created`);
 
         // 4. Not-my-address refusal check (0616 §1): unowned stranger address is NEVER created or resolved for Person A
         const strangerElig = await CommunicationEngine.Instance.EvaluateEligibility(
@@ -360,7 +398,9 @@ async function runMssql() {
     await pool.connect();
 
     const provider = new SQLServerDataProvider();
-    await provider.Config(new SQLServerProviderConfigData(pool, '__mj', 0, undefined, undefined, false));
+    const cfg = new SQLServerProviderConfigData(pool, '__mj', 0, undefined, undefined, false);
+    cfg.RLSEnforcementRolloutConfig = { mode: 'sensitive' };
+    await provider.Config(cfg);
 
     const userRow = (await pool.request().query('SELECT TOP 1 ID, Email, Name FROM __mj.[User] WHERE IsActive = 1 ORDER BY __mj_CreatedAt ASC')).recordset[0];
     assert.ok(userRow, 'No active user found in __mj.[User]');
