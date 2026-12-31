@@ -77,7 +77,7 @@ branch has been cut yet, `release-lines.json` allows a **single documented excep
 - While on `next`, `version.yml` runs on pushes to `next` and maintains `changeset-release/main -> main`.
   Dispatching **Cut the Release** (`release.yml`) merges that PR into `main`, `publish.yml` publishes
   under `latest`, and the back-merge PR carries the bump back into `next`.
-- **Published peers stay capped to the line's MJ minor** (`>=6.3.0-edge.4 <6.4.0`, never `^6.3.0-edge.4`),
+- **Published peers stay capped to the line's MJ minor** (`>=6.3.0-edge.7 <6.4.0`, never `^6.3.0-edge.7`),
   enforced by `check-mj-line.mjs` so hosts on MJ `6.4` can never accidentally install a `6.3`-line
   release.
 - While `branch === "next"`, `lines: record` allows `mjVersion` to graduate **strictly forward**

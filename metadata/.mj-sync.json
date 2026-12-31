@@ -39,7 +39,10 @@
     "seniority-levels",
     "prompts",
     "record-processes",
-    "chief-of-staff-skills"
+    "tests",
+    "chief-of-staff-skills",
+    "record-digest-types",
+    "record-digest-type-sources"
   ],
   "sqlLogging": {
     "enabled": true,

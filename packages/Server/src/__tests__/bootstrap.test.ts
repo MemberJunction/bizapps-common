@@ -30,9 +30,12 @@ const H = vi.hoisted(() => ({
     loadFactory: vi.fn(),
     loadPolicy: vi.fn(() => false),
     loadCipher: vi.fn(),
+    loadConsentBridge: vi.fn(),
     loadSandbox: vi.fn(() => null),
     loadInboxActions: vi.fn(),
     loadPersonPrincipal: vi.fn(),
+    loadJobFunctionProcessor: vi.fn(),
+    loadRecordDigests: vi.fn(),
 }));
 
 vi.mock('@mj-biz-apps/common-entities', () => ({}));
@@ -62,6 +65,12 @@ vi.mock('../custom/activity-content-cipher.js', () => ({
     MJActivityContentCipher: class {},
     LoadActivityContentCipher: H.loadCipher,
 }));
+vi.mock('../custom/consent-bridge.js', () => ({
+    BIZAPPS_COMMON_BRIDGE_KEY: 'bizapps-common',
+    BizAppsCommonConsentBridge: class {},
+    LoadBizAppsCommonConsentBridge: H.loadConsentBridge,
+    MapCoreConsentSource: vi.fn(),
+}));
 vi.mock('../custom/activity-sync-sandbox.js', () => ({
     ENV_SANDBOX_DIR: 'ACTIVITY_SYNC_SANDBOX_DIR',
     SANDBOX_REF_PREFIX: 'sandbox:',
@@ -83,6 +92,26 @@ vi.mock('../custom/person-communication-principal.js', () => ({
     computePersonEndpointHash: vi.fn(),
     normalizePersonEndpointAddress: vi.fn(),
 }));
+vi.mock('../custom/job-function-seniority.processor.js', () => ({
+    JobFunctionSeniorityInferProcessor: class {},
+    LoadJobFunctionSeniorityInferProcessor: H.loadJobFunctionProcessor,
+    ValidateJobFunctionSeniorityPayload: () => ({ Valid: true, NormalizedPayload: {} }),
+    JOB_FUNCTION_SENIORITY_PROCESSOR_KEY: 'JobFunctionSeniorityInferProcessor',
+    MIN_CLASSIFICATION_CONFIDENCE: 0.5,
+}));
+vi.mock('../custom/record-digest-providers.js', () => ({
+    COMMON_DIGEST_OWNER_APP: 'BizApps Common',
+    COMMON_DIGEST_TYPE_KEYS: {},
+    COMMON_DIGEST_PROVIDER_KEYS: {},
+    SanitizeDigestEvidenceText: (s: string) => s,
+    CommonPersonRelationshipsDigestProvider: class {},
+    CommonPartyActivitiesDigestProvider: class {},
+    CommonOrgPeopleDigestProvider: class {},
+    CommonOrgRelationshipsDigestProvider: class {},
+    CreateCommonRecordDigestProviders: () => [],
+    RegisterCommonRecordDigestProviders: () => [],
+    LoadCommonRecordDigestProviders: H.loadRecordDigests,
+}));
 vi.mock('../generated/generated.js', () => ({}));
 vi.mock('../generated/class-registrations-manifest.js', () => ({ CLASS_REGISTRATIONS: [] }));
 
@@ -94,9 +123,12 @@ describe('MJAPI startup wires the seams this package adds', () => {
         H.loadPolicy.mockClear();
         H.loadEngine.mockClear();
         H.loadCipher.mockClear();
+        H.loadConsentBridge.mockClear();
         H.loadSandbox.mockClear();
         H.loadInboxActions.mockClear();
         H.loadPersonPrincipal.mockClear();
+        H.loadJobFunctionProcessor.mockClear();
+        H.loadRecordDigests.mockClear();
     });
 
     it('wraps the factory for sandbox refs, after the factory and the live policy are loaded', () => {
@@ -131,6 +163,14 @@ describe('MJAPI startup wires the seams this package adds', () => {
         ).toHaveBeenCalled();
     });
 
+    it('registers the communication consent bridge', () => {
+        LoadBizAppsCommonServer();
+        expect(
+            H.loadConsentBridge,
+            'without this MJ Core communication compliance checks never see Common consent records',
+        ).toHaveBeenCalledTimes(1);
+    });
+
     it('still loads the engine and the actions it was already responsible for', () => {
         // Guards against a well-meaning reorder dropping one of the pre-existing calls while adding
         // the two new ones.
@@ -140,6 +180,8 @@ describe('MJAPI startup wires the seams this package adds', () => {
         expect(H.loadLog).toHaveBeenCalled();
         expect(H.loadInboxActions).toHaveBeenCalled();
         expect(H.loadPersonPrincipal).toHaveBeenCalled();
+        expect(H.loadJobFunctionProcessor).toHaveBeenCalled();
+        expect(H.loadRecordDigests).toHaveBeenCalled();
     });
 
     it('is idempotent enough to call twice', () => {

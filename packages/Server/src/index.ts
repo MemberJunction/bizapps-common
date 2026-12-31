@@ -21,8 +21,11 @@ import { LoadGraphTransportFactory } from './custom/graph-transport-factory.js';
 import { LoadLiveMailboxPolicyFromEnv } from './custom/live-mailbox-policy.js';
 import { LoadActivitySyncSandboxFromEnv } from './custom/activity-sync-sandbox.js';
 import { LoadActivityContentCipher } from './custom/activity-content-cipher.js';
+import { LoadBizAppsCommonConsentBridge } from './custom/consent-bridge.js';
 import { LoadBizAppsCommonInboxMessageActions } from './custom/inbox-message-actions.js';
 import { LoadCommonPersonCommunicationPrincipal } from './custom/person-communication-principal.js';
+import { LoadJobFunctionSeniorityInferProcessor } from './custom/job-function-seniority.processor.js';
+import { LoadCommonRecordDigestProviders } from './custom/record-digest-providers.js';
 
 // Import generated GraphQL resolvers
 import './generated/generated.js';
@@ -72,12 +75,20 @@ export function LoadBizAppsCommonServer(): void {
     // make the engine's refusal, when a policy DOES ask, be about the policy rather than about this
     // host being half-wired.
     LoadActivityContentCipher();
+    // Registers the communication consent bridge connecting Common's ContactPreferenceEngine
+    // to MemberJunction Core's BaseCommunicationConsentBridge seam.
+    LoadBizAppsCommonConsentBridge();
     // Registers BizApps Common's Axis 5 Inbox contextual message actions (link Person, link Organization,
     // log manual communication with explicit consent) with MJGlobal ClassFactory.
     LoadBizAppsCommonInboxMessageActions();
     // Registers MJ_BizApps_Common: People's communication principal driver so MJ Communications
     // resolves Person.Email + active ContactMethod endpoints without changing non-principal callers.
     LoadCommonPersonCommunicationPrincipal();
+    // Registers the pre-cache structural validator for the Job Function & Seniority Feature Pipelines.
+    LoadJobFunctionSeniorityInferProcessor();
+    // Registers BizApps Common's Record Digest source providers (`common.person.relationships`,
+    // `common.party.activities`, `common.org.people`, `common.org.relationships`).
+    LoadCommonRecordDigestProviders();
 }
 
 export { SyncActivitiesAction, LoadSyncActivitiesAction } from './custom/sync-activities.action.js';
@@ -109,6 +120,12 @@ export {
 } from './custom/activity-sync-sandbox.js';
 export { MJActivityContentCipher, LoadActivityContentCipher } from './custom/activity-content-cipher.js';
 export {
+    BIZAPPS_COMMON_BRIDGE_KEY,
+    BizAppsCommonConsentBridge,
+    LoadBizAppsCommonConsentBridge,
+    MapCoreConsentSource,
+} from './custom/consent-bridge.js';
+export {
     LoadLiveMailboxPolicyFromEnv,
     ENV_GROUP,
     ENV_ACCEPTED_RISK,
@@ -129,3 +146,81 @@ export {
     normalizePersonEndpointAddress,
     type NormalizedPersonEndpointAddress,
 } from './custom/person-communication-principal.js';
+export {
+    JobFunctionSeniorityInferProcessor,
+    LoadJobFunctionSeniorityInferProcessor,
+    ValidateJobFunctionSeniorityPayload,
+    JOB_FUNCTION_SENIORITY_PROCESSOR_KEY,
+    MIN_CLASSIFICATION_CONFIDENCE,
+    type ValidatedJobFunctionItem,
+    type JobFunctionSeniorityValidationOutcome,
+} from './custom/job-function-seniority.processor.js';
+export {
+    COMMON_DIGEST_OWNER_APP,
+    COMMON_DIGEST_TYPE_KEYS,
+    COMMON_DIGEST_PROVIDER_KEYS,
+    SanitizeDigestEvidenceText,
+    CommonPersonRelationshipsDigestProvider,
+    CommonPartyActivitiesDigestProvider,
+    CommonOrgPeopleDigestProvider,
+    CommonOrgRelationshipsDigestProvider,
+    CreateCommonRecordDigestProviders,
+    RegisterCommonRecordDigestProviders,
+    LoadCommonRecordDigestProviders,
+    type RecordDigestSourceKindLike,
+    type RecordDigestTrustTierLike,
+    type RecordDigestIdentityStatusLike,
+    type RecordDigestLimitReasonLike,
+    type RecordDigestEpochScopeKindLike,
+    type RecordDigestBuildLimitsLike,
+    type RecordDigestProfileInputLike,
+    type RecordDigestTypeSourceLike,
+    type RecordDigestTypeLike,
+    type RecordDigestEvidenceItemLike,
+    type RecordDigestDisambiguationCandidateLike,
+    type RecordDigestRevocationDependencyLike,
+    type RecordDigestSourceEstimateLike,
+    type RecordDigestSourceValidationResultLike,
+    type RecordDigestCollectionContextLike,
+    type RecordDigestCollectionResultLike,
+    type RecordDigestSourceProviderContract,
+    type RecordDigestSourceProviderRegistryLike,
+} from './custom/record-digest-providers.js';
+export {
+    COMMON_MOVER_ENTITIES,
+    COMMON_EMPLOYEE_RELATIONSHIP_TYPE_ID,
+    COMMON_EMAIL_CONTACT_TYPE_ID,
+    COMMON_LINKEDIN_CONTACT_TYPE_ID,
+    DEFAULT_MOVER_SYNC_PROVIDER,
+    CommonApolloMoverSyncAdapter,
+    CommonAmbiguousOrganizationError,
+    NormalizeEmailAddress,
+    NormalizeLinkedInProfilePath,
+    NormalizeOrganizationDomain,
+    type CommonPersonMatchChannel,
+    type CommonStoredEmploymentRelationship,
+    type CommonStoredPersonRecord,
+    type CommonStoredOrganizationRecord,
+    type CommonPersonFieldPatch,
+    type CommonOrganizationFieldPatch,
+    type CommonCreatePersonInput,
+    type CommonCreatePersonResult,
+    type CommonRotatePrimaryEmailInput,
+    type CommonEndEmploymentRelationshipsInput,
+    type CommonCreateEmploymentRelationshipInput,
+    type CommonRecentExternalMatchInfo,
+    type CommonRawPersonMoveEvent,
+    type EmployerMoveClassificationStatus,
+    type PersonEmployerMovedEvent,
+    type PersonEmployerMovedListener,
+    type RelationshipClassificationOverride,
+    type RelationshipClassificationCallback,
+    type RelationshipClassificationPreservationGuard,
+    type CommonSyncTransactionRunner,
+    type AmbiguousOrganizationErrorFactory,
+    type CommonExternalIdentityRecord,
+    type CommonExternalIdentityStore,
+    type CommonExternalIdentityMapping,
+    type CommonMoverSyncProvider,
+    type CommonApolloMoverSyncAdapterConfig,
+} from './custom/apollo-mover-sync-adapter.js';

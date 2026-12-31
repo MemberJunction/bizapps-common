@@ -76,6 +76,12 @@ export interface SetConsentArgs extends ConsentScope {
     Details?: string | null;
     /** When it took effect in the real world. Defaults to now. */
     At?: Date;
+    /**
+     * Optional override for `ContactMethodConsentHistory.RecordedByUserID`, used when a server
+     * bridge persists under a system write user while attributing the history row to the acting
+     * caller. Omitted keeps `RecordConsentChange`'s default (`ActiveUser.ID`).
+     */
+    RecordedByUserID?: string | null;
 }
 
 /** Why a channel decision came out the way it did. */
@@ -292,6 +298,9 @@ export class ContactPreferenceEngine extends BaseEngine<ContactPreferenceEngine>
         }
         const row = await consent.RecordConsentChange(args.Source ?? null, at, args.Details ?? null);
         row.NewConsentStatus = args.Status;
+        if (args.RecordedByUserID !== undefined) {
+            row.RecordedByUserID = args.RecordedByUserID;
+        }
         const saved = await consent.Save();
         return {
             Success: saved,
@@ -313,12 +322,21 @@ export class ContactPreferenceEngine extends BaseEngine<ContactPreferenceEngine>
         at: Date = new Date(),
         details: string | null = null,
         contextUser?: UserInfo,
+        recordedByUserID?: string | null,
     ): Promise<OptOutByValueResult> {
         const ids = await this.findContactMethodIDsByValue(value, contextUser);
         const result: OptOutByValueResult = { Matched: ids.length, Changed: 0, Errors: [] };
         for (const id of ids) {
             const change = await this.SetConsent(
-                { ...scope, ContactMethodID: id, Status: 'Opted Out', Source: source, Details: details, At: at },
+                {
+                    ...scope,
+                    ContactMethodID: id,
+                    Status: 'Opted Out',
+                    Source: source,
+                    Details: details,
+                    At: at,
+                    ...(recordedByUserID !== undefined ? { RecordedByUserID: recordedByUserID } : {}),
+                },
                 contextUser,
             );
             if (!change.Success) {

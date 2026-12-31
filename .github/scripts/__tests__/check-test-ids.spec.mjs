@@ -258,3 +258,28 @@ test('skips test-suites directories in both working tree and --base comparisons'
   assert.equal(res.baseCount, 1);
   assert.deepEqual(res.scannedFiles, ['metadata-optional/integration-test/tests/IT-COMMON-0001.json']);
 });
+
+test('skips golden fixture payload directories under metadata/tests while validating test records', (t) => {
+  const dir = makeRepo(t);
+  writeJson(dir, 'metadata/tests/.mj-sync.json', { entity: 'MJ: Tests', filePattern: '**/.*.json' });
+  writeJson(dir, 'metadata/tests/.job-title-golden-set-test.json',
+    testRecord({ id: 'EVAL-COMMON-0001', pk: '681DA1BF-7397-416E-99D1-89788FFCCB82' }));
+  writeJson(dir, 'metadata/tests/golden/job-title-golden-set.json', {
+    Cases: [{ ID: 'g01', Input: { CurrentJobTitle: 'Interim CEO' }, Expected: { SeniorityLevel: ['C-Level'] }, LabelSource: 'human' }],
+  });
+  commitAll(dir, 'add golden set test and payload');
+
+  const res = checkTestIds({ rootDir: dir, baseRef: 'HEAD' });
+  assert.equal(res.passed, true);
+  assert.equal(res.uniqueCount, 1);
+  assert.equal(res.baseCount, 1);
+  assert.deepEqual(res.scannedFiles, ['metadata/tests/.job-title-golden-set-test.json']);
+
+  // Unrelated golden/ subdirectories under integration-test or regression-test must still be validated.
+  writeJson(dir, 'metadata-optional/integration-test/tests/golden/bad.json', [
+    testRecord({ id: 'invalid-golden-id', pk: '99999999-9999-4999-8999-999999999999' }),
+  ]);
+  const resOtherGolden = checkTestIds({ rootDir: dir, baseRef: 'HEAD' });
+  assert.equal(resOtherGolden.passed, false);
+  assert.ok(resOtherGolden.errors.some((e) => e.code === 'INVALID_TEST_ID_FORMAT' && e.file === 'metadata-optional/integration-test/tests/golden/bad.json'));
+});

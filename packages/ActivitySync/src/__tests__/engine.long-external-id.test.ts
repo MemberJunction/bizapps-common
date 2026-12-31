@@ -22,7 +22,10 @@ let typeRow: Record<string, unknown> = {};
 const stored = new Map<string, string>();
 
 vi.mock('@memberjunction/core', () => ({
-    RunView: class {
+    RunView: class MockRunView {
+        public static FromMetadataProvider() {
+            return new MockRunView();
+        }
         public async RunView(params: { EntityName?: string; ExtraFilter?: string }) {
             const name = params.EntityName ?? '';
             const filter = params.ExtraFilter ?? '';
@@ -34,6 +37,9 @@ vi.mock('@memberjunction/core', () => ({
                 return { Success: true, Results: hit ? [{ ID: hit[1] }] : [] };
             }
             return { Success: true, Results: [] };
+        }
+        public async RunViews(requests: Array<{ EntityName?: string; ExtraFilter?: string }>) {
+            return Promise.all(requests.map((r) => this.RunView(r)));
         }
     },
     LogError: () => undefined,
