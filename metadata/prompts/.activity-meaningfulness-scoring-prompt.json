@@ -1,0 +1,41 @@
+[
+  {
+    "fields": {
+      "Name": "Activity Meaningfulness Scoring",
+      "Description": "Scores an activity from 0 (automated noise or scheduling email) to 5 (detailed project or strategic discussion) using snippet-only structural context and outputs a strictly non-PII structural reason.",
+      "TypeID": "@lookup:MJ: AI Prompt Types.Name=Chat",
+      "TemplateText": "@file:templates/activity-meaningfulness-scoring.template.md",
+      "Status": "Active",
+      "ResponseFormat": "JSON",
+      "SelectionStrategy": "Specific",
+      "PowerPreference": "Lowest",
+      "ParallelizationMode": "None",
+      "Temperature": 0,
+      "Seed": 42,
+      "MaxRetries": 3,
+      "RetryDelayMS": 3000,
+      "RetryStrategy": "Exponential",
+      "PromptRole": "System",
+      "PromptPosition": "First",
+      "CategoryID": "@lookup:MJ: AI Prompt Categories.Name=MJ: System"
+    },
+    "relatedEntities": {
+      "MJ: AI Prompt Models": [
+        {
+          "fields": {
+            "PromptID": "@parent:ID",
+            "ModelID": "@lookup:MJ: AI Models.Name=Gemini 3.1 Flash-Lite",
+            "VendorID": "@lookup:MJ: AI Vendors.Name=Google",
+            "Priority": 1
+          },
+          "primaryKey": {
+            "ID": "5CB107BB-95FB-4350-B010-B0955717221A"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "7920CD88-2864-4CCD-BEF5-6B23F7D60C09"
+    }
+  }
+]

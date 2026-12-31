@@ -170,6 +170,21 @@ export const mjBizAppsCommonActivitySchema = z.object({
         * * Display Name: iCal UID
         * * SQL Data Type: nvarchar(255)
         * * Description: Lowercase RFC 5545 iCalendar UID (or deterministic hash-keyed form when longer than 255 characters) for cross-mailbox calendar deduplication and meeting-to-activity timeline correlation. Null for non-calendar or withdrawn activities.`),
+    MeaningfulnessScore: z.number().min(0).max(5).nullable().describe(`
+        * * Field Name: MeaningfulnessScore
+        * * Display Name: Meaningfulness Score
+        * * SQL Data Type: decimal(3, 2)
+        * * Description: Derived meaningfulness score for this activity on a 0.00 to 5.00 scale (0 = automated noise or scheduling ping, 5 = deep project or strategic discussion). Null until scored by the Activity Meaningfulness Scoring feature pipeline.`),
+    MeaningfulnessScoredAt: z.date().nullable().describe(`
+        * * Field Name: MeaningfulnessScoredAt
+        * * Display Name: Meaningfulness Scored At
+        * * SQL Data Type: datetimeoffset
+        * * Description: UTC timestamp when MeaningfulnessScore was last computed by the Activity Meaningfulness Scoring feature pipeline (or explicitly assigned). Null when unscored.`),
+    MeaningfulnessReason: z.string().max(250).nullable().describe(`
+        * * Field Name: MeaningfulnessReason
+        * * Display Name: Meaningfulness Reason
+        * * SQL Data Type: nvarchar(250)
+        * * Description: Short, strictly non-PII, non-content structural summary explaining MeaningfulnessScore (e.g. "Project meeting with 4 participants" or "Automated scheduling confirmation"). Must never copy private message bodies, email addresses, or personal data.`),
     ActivityType: z.string().nullable().describe(`
         * * Field Name: ActivityType
         * * Display Name: Activity Type Name

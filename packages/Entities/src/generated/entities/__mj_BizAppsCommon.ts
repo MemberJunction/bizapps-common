@@ -101,6 +101,7 @@ export class mjBizAppsCommonActivityEntity extends BaseEntity<mjBizAppsCommonAct
     /**
     * Validate() method override for MJ_BizApps_Common: Activities entity. This is an auto-generated method that invokes the generated validators for this entity for the following fields:
     * * SentimentScore: The sentiment score must be a value between -1.000 and 1.000, or left empty.
+    * * MeaningfulnessScore: The meaningfulness score must be a value between 0.00 and 5.00, or left empty.
     * * Table-Level: The end date and time of an activity must be on or after its start date and time. This ensures that the duration of the activity is chronologically valid.
     * * Table-Level: Both External ID and Source System must be provided together, or both must be left empty. This ensures that external records are fully identified with both their identifier and their system of origin.
     * @public
@@ -110,6 +111,7 @@ export class mjBizAppsCommonActivityEntity extends BaseEntity<mjBizAppsCommonAct
     public override Validate(): ValidationResult {
         const result = super.Validate();
         this.ValidateSentimentScoreRange(result);
+        this.ValidateMeaningfulnessScoreRange(result);
         this.ValidateEndedAtAfterStartedAt(result);
         this.ValidateExternalIdAndSourceSystemCoexistence(result);
         result.Success = result.Success && (result.Errors.length === 0);
@@ -129,6 +131,23 @@ export class mjBizAppsCommonActivityEntity extends BaseEntity<mjBizAppsCommonAct
     				"SentimentScore",
     				"Sentiment score must be between -1.000 and 1.000.",
     				this.SentimentScore,
+    				ValidationErrorType.Failure
+    			));
+    		}
+    	}
+
+    /**
+    * The meaningfulness score must be a value between 0.00 and 5.00, or left empty.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    	public ValidateMeaningfulnessScoreRange(result: ValidationResult) {
+    		if (this.MeaningfulnessScore != null && (!Number.isFinite(this.MeaningfulnessScore) || this.MeaningfulnessScore < 0.0 || this.MeaningfulnessScore > 5.0)) {
+    			result.Errors.push(new ValidationErrorInfo(
+    				"MeaningfulnessScore",
+    				"Meaningfulness score must be between 0.00 and 5.00.",
+    				this.MeaningfulnessScore,
     				ValidationErrorType.Failure
     			));
     		}
@@ -540,6 +559,45 @@ export class mjBizAppsCommonActivityEntity extends BaseEntity<mjBizAppsCommonAct
     }
     set ICalUID(value: string | null) {
         this.Set('ICalUID', value);
+    }
+
+    /**
+    * * Field Name: MeaningfulnessScore
+    * * Display Name: Meaningfulness Score
+    * * SQL Data Type: decimal(3, 2)
+    * * Description: Derived meaningfulness score for this activity on a 0.00 to 5.00 scale (0 = automated noise or scheduling ping, 5 = deep project or strategic discussion). Null until scored by the Activity Meaningfulness Scoring feature pipeline.
+    */
+    get MeaningfulnessScore(): number | null {
+        return this.Get('MeaningfulnessScore');
+    }
+    set MeaningfulnessScore(value: number | null) {
+        this.Set('MeaningfulnessScore', value);
+    }
+
+    /**
+    * * Field Name: MeaningfulnessScoredAt
+    * * Display Name: Meaningfulness Scored At
+    * * SQL Data Type: datetimeoffset
+    * * Description: UTC timestamp when MeaningfulnessScore was last computed by the Activity Meaningfulness Scoring feature pipeline (or explicitly assigned). Null when unscored.
+    */
+    get MeaningfulnessScoredAt(): Date | null {
+        return this.Get('MeaningfulnessScoredAt');
+    }
+    set MeaningfulnessScoredAt(value: Date | null) {
+        this.Set('MeaningfulnessScoredAt', value);
+    }
+
+    /**
+    * * Field Name: MeaningfulnessReason
+    * * Display Name: Meaningfulness Reason
+    * * SQL Data Type: nvarchar(250)
+    * * Description: Short, strictly non-PII, non-content structural summary explaining MeaningfulnessScore (e.g. "Project meeting with 4 participants" or "Automated scheduling confirmation"). Must never copy private message bodies, email addresses, or personal data.
+    */
+    get MeaningfulnessReason(): string | null {
+        return this.Get('MeaningfulnessReason');
+    }
+    set MeaningfulnessReason(value: string | null) {
+        this.Set('MeaningfulnessReason', value);
     }
 
     /**
