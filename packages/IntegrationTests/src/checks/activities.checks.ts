@@ -528,6 +528,153 @@ const checks: NamedCheck[] = [
             }
         },
     },
+    {
+        Id: 'activities.A8',
+        Name: 'A8 — Activity.MeaningfulnessScore 0–5 bounds, CHECK refusal, ScoredAt/Reason normalization, vwActivities projection, and Scoring Pipeline metadata',
+        RequiresMutation: true,
+        Fn: async (ctx) => {
+            const typeIds = await ResolveActivityTypeIdMap(ctx);
+            const runStamp = `COM-MEANINGFUL-${Date.now()}`;
+            const createdActivities: mjBizAppsCommonActivityEntity[] = [];
+
+            try {
+                // 1. Default unscored Activity persists NULL across all 3 meaningfulness columns
+                const activity = await ctx.Provider.GetEntityObject<mjBizAppsCommonActivityEntity>(
+                    COMMON_ENTITIES.Activity,
+                    ctx.User,
+                );
+                activity.NewRecord();
+                activity.ActivityTypeID = typeIds.Meeting;
+                activity.StartedAt = new Date();
+                activity.Title = `${runStamp} Strategic Roadmap Review`;
+                activity.Description = 'Cross-functional roadmap alignment across four leads.';
+                activity.Direction = 'Internal';
+                activity.Status = 'Completed';
+                activity.Visibility = 'Internal';
+                activity.Source = 'Manual';
+                activity.LoggedByUserID = ctx.User.ID;
+                Assert(activity.MeaningfulnessScore === null, 'default MeaningfulnessScore must be null');
+                Assert(activity.MeaningfulnessScoredAt === null, 'default MeaningfulnessScoredAt must be null');
+                Assert(activity.MeaningfulnessReason === null, 'default MeaningfulnessReason must be null');
+                await RequireSave(activity, 'A8 unscored activity');
+                createdActivities.push(activity);
+
+                const unscoredRows = await FindRows<{
+                    ID: string;
+                    MeaningfulnessScore: number | null;
+                    MeaningfulnessScoredAt: string | Date | null;
+                    MeaningfulnessReason: string | null;
+                }>(
+                    ctx,
+                    COMMON_ENTITIES.Activity,
+                    `ID = '${Quote(activity.ID)}'`,
+                    ['ID', 'MeaningfulnessScore', 'MeaningfulnessScoredAt', 'MeaningfulnessReason'],
+                );
+                AssertEqual(unscoredRows.length, 1, 'unscored activity visible via vwActivities');
+                Assert(unscoredRows[0].MeaningfulnessScore === null, 'vwActivities MeaningfulnessScore is null');
+                Assert(unscoredRows[0].MeaningfulnessScoredAt === null, 'vwActivities MeaningfulnessScoredAt is null');
+                Assert(unscoredRows[0].MeaningfulnessReason === null, 'vwActivities MeaningfulnessReason is null');
+
+                // 2. Valid score rounds to 2 decimals, normalizes multi-line reason, and auto-stamps MeaningfulnessScoredAt
+                activity.MeaningfulnessScore = 4.256;
+                activity.MeaningfulnessReason = '  Strategic roadmap discussion\nwith\t4 participants  ';
+                await RequireSave(activity, 'A8 score update');
+
+                const scoredRows = await FindRows<{
+                    ID: string;
+                    MeaningfulnessScore: number | null;
+                    MeaningfulnessScoredAt: string | Date | null;
+                    MeaningfulnessReason: string | null;
+                }>(
+                    ctx,
+                    COMMON_ENTITIES.Activity,
+                    `ID = '${Quote(activity.ID)}'`,
+                    ['ID', 'MeaningfulnessScore', 'MeaningfulnessScoredAt', 'MeaningfulnessReason'],
+                );
+                AssertEqual(Number(scoredRows[0].MeaningfulnessScore), 4.26, 'MeaningfulnessScore rounded to 2 decimals');
+                AssertEqual(
+                    scoredRows[0].MeaningfulnessReason ?? '',
+                    'Strategic roadmap discussion with 4 participants',
+                    'MeaningfulnessReason whitespace collapsed to single line',
+                );
+                Assert(scoredRows[0].MeaningfulnessScoredAt !== null, 'MeaningfulnessScoredAt auto-stamped');
+
+                // 3. Inclusive boundary values 0 and 5 succeed
+                activity.MeaningfulnessScore = 0;
+                activity.MeaningfulnessReason = 'Automated scheduling notification';
+                await RequireSave(activity, 'A8 lower bound 0');
+
+                activity.MeaningfulnessScore = 5;
+                activity.MeaningfulnessReason = 'High-impact strategic decision meeting';
+                await RequireSave(activity, 'A8 upper bound 5');
+
+                // 4. Out-of-range scores (-0.01, 5.01) and >250-char reason are refused
+                for (const badScore of [-0.01, 5.01]) {
+                    const rejected = await ctx.Provider.GetEntityObject<mjBizAppsCommonActivityEntity>(
+                        COMMON_ENTITIES.Activity,
+                        ctx.User,
+                    );
+                    rejected.NewRecord();
+                    rejected.ActivityTypeID = typeIds.Note;
+                    rejected.StartedAt = new Date();
+                    rejected.Title = `${runStamp} Bad Score ${badScore}`;
+                    rejected.Direction = 'Internal';
+                    rejected.Status = 'Logged';
+                    rejected.Visibility = 'Internal';
+                    rejected.Source = 'Manual';
+                    rejected.LoggedByUserID = ctx.User.ID;
+                    rejected.MeaningfulnessScore = badScore;
+                    const saved = await rejected.Save();
+                    Assert(!saved, `MeaningfulnessScore=${badScore} must be refused`);
+                }
+
+                const longReason = await ctx.Provider.GetEntityObject<mjBizAppsCommonActivityEntity>(
+                    COMMON_ENTITIES.Activity,
+                    ctx.User,
+                );
+                longReason.NewRecord();
+                longReason.ActivityTypeID = typeIds.Note;
+                longReason.StartedAt = new Date();
+                longReason.Title = `${runStamp} Over-length Reason`;
+                longReason.Direction = 'Internal';
+                longReason.Status = 'Logged';
+                longReason.Visibility = 'Internal';
+                longReason.Source = 'Manual';
+                longReason.LoggedByUserID = ctx.User.ID;
+                longReason.MeaningfulnessScore = 3;
+                longReason.MeaningfulnessReason = 'r'.repeat(251);
+                const longSaved = await longReason.Save();
+                Assert(!longSaved, 'MeaningfulnessReason > 250 characters must be refused');
+
+                // 5. Verify synced Activity Meaningfulness Scoring pipeline metadata when present
+                if (ctx.Provider.EntityByName(COMMON_ENTITIES.RecordProcess)) {
+                    const pipelines = await FindRows<{
+                        ID: string;
+                        Name: string;
+                        WorkType: string;
+                        Status: string;
+                        ScopeFilter: string | null;
+                    }>(
+                        ctx,
+                        COMMON_ENTITIES.RecordProcess,
+                        `Name = 'Activity Meaningfulness Scoring'`,
+                        ['ID', 'Name', 'WorkType', 'Status', 'ScopeFilter'],
+                    );
+                    if (pipelines.length > 0) {
+                        AssertEqual(pipelines[0].WorkType, 'Infer', 'pipeline WorkType is Infer');
+                        Assert(
+                            (pipelines[0].ScopeFilter ?? '').includes("Visibility = 'Internal'"),
+                            'pipeline ScopeFilter restricts scoring to Internal visibility',
+                        );
+                    }
+                }
+            } finally {
+                for (const act of createdActivities.reverse()) {
+                    await act.Delete();
+                }
+            }
+        },
+    },
 ];
 
 for (const check of checks) {
