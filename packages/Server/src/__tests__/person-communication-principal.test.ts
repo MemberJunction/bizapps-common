@@ -166,9 +166,9 @@ describe('CommonPersonCommunicationPrincipal', () => {
                     return {
                         Success: true,
                         Results: [
-                            { ID: PERSON_A.toUpperCase(), Email: 'Alice@Example.com', Phone: null },
-                            { ID: PERSON_B.toLowerCase(), Email: null, Phone: null },
-                            { ID: PERSON_C, Email: null, Phone: '+1-555-0100' },
+                            { ID: PERSON_A.toUpperCase(), Email: 'Alice@Example.com', Phone: null, Status: 'Active' },
+                            { ID: PERSON_B.toLowerCase(), Email: null, Phone: null, Status: 'Active' },
+                            { ID: PERSON_C, Email: null, Phone: '+1-555-0100', Status: 'Active' },
                         ],
                     };
                 case 'MJ_BizApps_Common: Contact Types':
@@ -249,7 +249,7 @@ describe('CommonPersonCommunicationPrincipal', () => {
         runViewMock.mockImplementation(async (opts: { EntityName: string }) => {
             switch (opts.EntityName) {
                 case 'MJ_BizApps_Common: People':
-                    return { Success: true, Results: [{ ID: PERSON_A, Email: 'alice@example.com', Phone: null }] };
+                    return { Success: true, Results: [{ ID: PERSON_A, Email: 'alice@example.com', Phone: null, Status: 'Active' }] };
                 case 'MJ_BizApps_Common: Contact Types':
                     return { Success: true, Results: [] };
                 case 'MJ: Communication Endpoints':
@@ -293,6 +293,60 @@ describe('CommonPersonCommunicationPrincipal', () => {
         expect(savedEndpoints).toHaveLength(0);
         expect(savedLinks).toHaveLength(0);
         expect(staleSave).toHaveBeenCalledTimes(1);
+    });
+
+    it('excludes Deceased and Inactive people (only Active people resolve endpoints) and loads Status when RecordData omits it', async () => {
+        const { mdProvider, rvProvider, savedEndpoints, savedLinks } = makeHarness();
+
+        runViewMock.mockImplementation(async (opts: { EntityName: string; ExtraFilter?: string }) => {
+            switch (opts.EntityName) {
+                case 'MJ_BizApps_Common: People':
+                    return {
+                        Success: true,
+                        Results: [
+                            { ID: PERSON_A, Email: 'active@example.com', Phone: null, Status: 'Active' },
+                            { ID: PERSON_B, Email: 'inactive@example.com', Phone: null, Status: 'Inactive' },
+                            { ID: PERSON_C, Email: 'deceased@example.com', Phone: null, Status: 'Deceased' },
+                        ],
+                    };
+                case 'MJ_BizApps_Common: Contact Types':
+                    return {
+                        Success: true,
+                        Results: [
+                            { ID: EMAIL_CT_ID, Name: 'Email', IsActive: true, CommunicationBaseMessageTypeID: EMAIL_CHANNEL_ID },
+                        ],
+                    };
+                case 'MJ_BizApps_Common: Contact Methods':
+                    // Must only query Contact Methods for the Active person, never Inactive/Deceased
+                    expect(opts.ExtraFilter).toContain(PERSON_A.toLowerCase());
+                    expect(opts.ExtraFilter).not.toContain(PERSON_B.toLowerCase());
+                    expect(opts.ExtraFilter).not.toContain(PERSON_C.toLowerCase());
+                    return { Success: true, Results: [] };
+                case 'MJ: Communication Endpoints':
+                case 'MJ: Communication Endpoint Principals':
+                    return { Success: true, Results: [] };
+                default:
+                    throw new Error(`Unexpected RunView: ${opts.EntityName}`);
+            }
+        });
+
+        const driver = new CommonPersonCommunicationPrincipal(mdProvider, rvProvider);
+        const resolved = await driver.ResolveEndpoints(
+            [
+                // Partial RecordData without Status must still load Status from People table
+                { EntityID: ENTITY_ID, RecordID: PERSON_A, RecordData: { Email: 'active@example.com' } },
+                { EntityID: ENTITY_ID, RecordID: PERSON_B, RecordData: { Email: 'inactive@example.com' } },
+                { EntityID: ENTITY_ID, RecordID: PERSON_C, RecordData: { Email: 'deceased@example.com' } },
+            ],
+            EMAIL_CHANNEL_ID,
+            CONTEXT_USER,
+        );
+
+        expect(resolved.get(`${ENTITY_ID.toLowerCase()}:${PERSON_A.toLowerCase()}`)?.map((e) => e.NormalizedValue)).toEqual(['active@example.com']);
+        expect(resolved.has(`${ENTITY_ID.toLowerCase()}:${PERSON_B.toLowerCase()}`)).toBe(false);
+        expect(resolved.has(`${ENTITY_ID.toLowerCase()}:${PERSON_C.toLowerCase()}`)).toBe(false);
+        expect(savedEndpoints).toHaveLength(1);
+        expect(savedLinks).toHaveLength(1);
     });
 
     it('throws with context when People, Contact Types, or Contact Methods RunView fails', async () => {

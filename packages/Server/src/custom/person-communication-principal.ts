@@ -48,6 +48,7 @@ interface PersonAddressRow {
     ID: string;
     Email: string | null;
     Phone: string | null;
+    Status: string | null;
 }
 
 interface PersonAttributeRow {
@@ -189,7 +190,12 @@ function buildUuidSqlInList(ids: ReadonlyArray<string>): string {
 /**
  * Communication Principal driver for `MJ_BizApps_Common: People`.
  *
- * Resolves endpoints in strict priority order:
+ * Filters recipients strictly to `Person.Status === 'Active'`, excluding both `'Deceased'` and
+ * `'Inactive'` people (as well as deleted/missing rows) before loading `Contact Methods` or
+ * upserting `MJ: Communication Endpoints`. Matches MJ Core's inbox recipient picker active-user
+ * filter (`inbox-recipient-search.ts`).
+ *
+ * For active people, resolves endpoints in strict priority order:
  *   1. Direct `Person` column (`Person.Email` for Email, `Person.Phone` for Phone/SMS), matching
  *      BizApps Common's schema contract (`Person.Email` is the primary email address).
  *   2. Active `MJ_BizApps_Common: Contact Methods` rows whose `ContactType` is active and maps
@@ -223,15 +229,38 @@ export class CommonPersonCommunicationPrincipal extends BaseCommunicationPrincip
         const normalizedChannelType = channelType?.trim().toLowerCase();
 
         const peopleById = await this.loadPeopleAddresses(records, contextUser);
-        const contactMethodsByPerson = await this.loadChannelContactMethods(records, channelID, contextUser);
+
+        // Enforce Person.Status === 'Active' (excluding 'Deceased', 'Inactive', and missing rows)
+        // before querying Contact Methods or upserting communication endpoints.
+        const activeRecords: PrincipalRecordRef[] = [];
+        const resolvedRows = new Map<string, Record<string, unknown>>();
+        for (const ref of records) {
+            const personKey = canonicalUuidKey(ref.RecordID);
+            const dbRow = peopleById.get(personKey);
+            const mergedRow: Record<string, unknown> = {
+                ...(dbRow ?? {}),
+                ...(ref.RecordData ?? {}),
+            };
+            const rawStatus = mergedRow['Status'];
+            const isActive = typeof rawStatus === 'string' && rawStatus.trim().toLowerCase() === 'active';
+            if (!isActive) {
+                continue;
+            }
+            activeRecords.push(ref);
+            resolvedRows.set(personKey, mergedRow);
+        }
+
+        if (activeRecords.length === 0) return result;
+
+        const contactMethodsByPerson = await this.loadChannelContactMethods(activeRecords, channelID, contextUser);
 
         const extracted = new Map<string, NormalizedPersonEndpointAddress[]>();
         const allHashes = new Set<string>();
 
-        for (const ref of records) {
+        for (const ref of activeRecords) {
             const key = principalKey(ref);
             const personKey = canonicalUuidKey(ref.RecordID);
-            const row = ref.RecordData ?? peopleById.get(personKey) ?? {};
+            const row = resolvedRows.get(personKey) ?? {};
 
             const ordered: NormalizedPersonEndpointAddress[] = [];
             const seenHashes = new Set<string>();
@@ -247,9 +276,9 @@ export class CommonPersonCommunicationPrincipal extends BaseCommunicationPrincip
 
             // Priority 1: direct column on Person matching the channel.
             if (normalizedChannelType === 'email') {
-                pushAddress((row as Record<string, unknown>)['Email']);
+                pushAddress(row['Email']);
             } else if (normalizedChannelType === 'phone' || normalizedChannelType === 'sms') {
-                pushAddress((row as Record<string, unknown>)['Phone']);
+                pushAddress(row['Phone']);
             }
 
             // Priority 2+: active ContactMethods matching the channel's ContactType(s).
@@ -271,9 +300,9 @@ export class CommonPersonCommunicationPrincipal extends BaseCommunicationPrincip
             Array.from(allHashes),
             contextUser,
         );
-        await this.upsertEndpointPrincipals(records, extracted, endpointsByHash, contextUser);
+        await this.upsertEndpointPrincipals(activeRecords, extracted, endpointsByHash, contextUser);
 
-        for (const ref of records) {
+        for (const ref of activeRecords) {
             const key = principalKey(ref);
             const addrs = extracted.get(key) ?? [];
             const resolved: ResolvedEndpoint[] = [];
@@ -356,15 +385,18 @@ export class CommonPersonCommunicationPrincipal extends BaseCommunicationPrincip
         contextUser: UserInfo,
     ): Promise<Map<string, PersonAddressRow>> {
         const out = new Map<string, PersonAddressRow>();
-        const missing = records.filter((r) => !r.RecordData);
-        if (missing.length === 0) return out;
+        // Load from DB whenever RecordData is absent OR lacks Status (so partial RecordData can never bypass the Active check).
+        const needsLoad = records.filter(
+            (r) => !r.RecordData || typeof (r.RecordData as Record<string, unknown>)['Status'] !== 'string',
+        );
+        if (needsLoad.length === 0) return out;
 
-        const idList = buildUuidSqlInList(missing.map((r) => r.RecordID));
+        const idList = buildUuidSqlInList(needsLoad.map((r) => r.RecordID));
         const rv = this.getRunView();
         const res = await rv.RunView<PersonAddressRow>(
             {
                 EntityName: PEOPLE_ENTITY_NAME,
-                Fields: ['ID', 'Email', 'Phone'],
+                Fields: ['ID', 'Email', 'Phone', 'Status'],
                 ExtraFilter: `ID IN (${idList})`,
                 ResultType: 'simple',
             },
