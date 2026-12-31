@@ -26,12 +26,14 @@ import {
     ComplianceGate,
     ConsentBridgeDiscoveryCache,
     EvaluateConsentBridgesBatch,
+    NormalizeEndpointAddress,
 } from '@memberjunction/communication-engine';
 import { MJGlobal } from '@memberjunction/global';
 import { ContactPreferenceEngine } from '@mj-biz-apps/common-entities';
 import {
     BIZAPPS_COMMON_BRIDGE_KEY,
     BizAppsCommonConsentBridge,
+    IsPublicConsentSource,
     LoadBizAppsCommonConsentBridge,
     MapCoreConsentSource,
 } from '../custom/consent-bridge.js';
@@ -389,14 +391,14 @@ describe('BizAppsCommonConsentBridge', () => {
         const newer = new Date('2026-12-20T00:00:00Z');
         const bridge = new BizAppsCommonConsentBridge();
 
-        // Case A: Method 1 Opted In + Method 2 Opted Out -> Opted Out with max(At)
+        // Case A: Two Opted Out methods (older + newer) -> Opted Out with max(At) === newer
         const pMixedOptOut = makeMockProvider({
             methods: [
                 { ID: METHOD_1_ID, Value: 'work@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID },
                 { ID: METHOD_2_ID, Value: 'home@example.test', ContactTypeID: EMAIL_PERSONAL_TYPE_ID },
             ],
             consents: [
-                { ID: CONSENT_1_ID, ContactMethodID: METHOD_1_ID, ConsentPurposeID: MARKETING_PURPOSE_ID, RequestingOrganizationID: null, ConsentStatus: 'Opted In' },
+                { ID: CONSENT_1_ID, ContactMethodID: METHOD_1_ID, ConsentPurposeID: MARKETING_PURPOSE_ID, RequestingOrganizationID: null, ConsentStatus: 'Opted Out' },
                 { ID: CONSENT_2_ID, ContactMethodID: METHOD_2_ID, ConsentPurposeID: MARKETING_PURPOSE_ID, RequestingOrganizationID: null, ConsentStatus: 'Opted Out' },
             ],
             histories: [
@@ -417,7 +419,37 @@ describe('BizAppsCommonConsentBridge', () => {
             ACTING_USER,
         );
         expect(d1.State).toBe('Opted Out');
-        expect(d1.ConsentAt).toEqual(older);
+        expect(d1.ConsentAt).toEqual(newer);
+
+        // Case A2: One Opted In (newer) + one Opted Out (older) -> fail-closed Opted Out with opted-out timestamp
+        const pOneOptOutOneOptIn = makeMockProvider({
+            methods: [
+                { ID: METHOD_1_ID, Value: 'work@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID },
+                { ID: METHOD_2_ID, Value: 'home@example.test', ContactTypeID: EMAIL_PERSONAL_TYPE_ID },
+            ],
+            consents: [
+                { ID: CONSENT_1_ID, ContactMethodID: METHOD_1_ID, ConsentPurposeID: MARKETING_PURPOSE_ID, RequestingOrganizationID: null, ConsentStatus: 'Opted In' },
+                { ID: CONSENT_2_ID, ContactMethodID: METHOD_2_ID, ConsentPurposeID: MARKETING_PURPOSE_ID, RequestingOrganizationID: null, ConsentStatus: 'Opted Out' },
+            ],
+            histories: [
+                { ContactMethodConsentID: CONSENT_1_ID, ConsentStatusAt: newer },
+                { ContactMethodConsentID: CONSENT_2_ID, ConsentStatusAt: older },
+            ],
+        });
+        const d1b = await bridge.EvaluateExternalConsent(
+            {
+                Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                EntityName: 'MJ_BizApps_Common: People',
+                ChannelID: EMAIL_CHANNEL_ID,
+                SenderID: SENDER_ORG_A_ID,
+                MessageClass: 'Marketing',
+                Now: new Date('2026-12-22T00:00:00Z'),
+                Provider: pOneOptOutOneOptIn,
+            },
+            ACTING_USER,
+        );
+        expect(d1b.State).toBe('Opted Out');
+        expect(d1b.ConsentAt).toEqual(older);
 
         // Case B: Both Opted In -> Opted In with min(At)
         const pAllOptIn = makeMockProvider({
@@ -514,7 +546,7 @@ describe('BizAppsCommonConsentBridge', () => {
         const provider = makeMockProvider({});
         Metadata.Provider = provider;
         const setConsentSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'SetConsent').mockResolvedValue({ Success: true, StatusChanged: true });
-        const optOutSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'OptOutByValue').mockResolvedValue({ Matched: 1, Changed: 1, Errors: [] });
+        const optOutSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'OptOutByValue').mockResolvedValue({ Matched: 1, MatchedIDs: [METHOD_1_ID], Changed: 1, Errors: [] });
         const bridge = new BizAppsCommonConsentBridge();
 
         await bridge.OnConsentChanged(
@@ -543,18 +575,60 @@ describe('BizAppsCommonConsentBridge', () => {
         expect(optOutSpy).not.toHaveBeenCalled();
     });
 
-    it('OnConsentChanged Opted Out uses OptOutByValue with System user and records ActingUserID in ConsentDetails', async () => {
+    it('OnConsentChanged Opted Out uses OptOutByValue with System user, configures engine as caller, and passes RecordedByUserID explicitly', async () => {
         const provider = makeMockProvider({
+            methods: [{ ID: METHOD_1_ID, PersonID: PERSON_ID, Value: 'alice@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID }],
             commLogs: [{ ID: COMM_LOG_ID, RecipientAddress: 'alice@example.test' }],
         });
         Metadata.Provider = provider;
         vi.spyOn(WellKnownUserSource.Instance, 'GetSystemUser').mockResolvedValue(SYSTEM_USER);
-        vi.spyOn(ContactPreferenceEngine.Instance, 'Config').mockResolvedValue(undefined);
-        const optOutSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'OptOutByValue').mockResolvedValue({ Matched: 1, Changed: 1, Errors: [] });
+        const configSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'Config').mockResolvedValue(undefined);
+        const optOutSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'OptOutByValue').mockResolvedValue({
+            Matched: 1,
+            MatchedIDs: [METHOD_1_ID],
+            Changed: 1,
+            Errors: [],
+        });
         const setConsentSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'SetConsent').mockResolvedValue({ Success: true, StatusChanged: true });
 
         const at = new Date('2026-12-22T05:00:00Z');
         const bridge = new BizAppsCommonConsentBridge();
+        // Authenticated caller (ACTING_USER != SYSTEM_USER) -> RecordedByUserID = ACTING_USER.ID
+        await bridge.OnConsentChanged(
+            {
+                Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                EntityName: 'MJ_BizApps_Common: People',
+                PreferenceID: PREF_MARKETING_ID,
+                SenderID: SENDER_ORG_A_ID,
+                ChannelID: EMAIL_CHANNEL_ID,
+                CommunicationLogID: COMM_LOG_ID,
+                State: 'Opted Out',
+                ConsentAt: at,
+                Source: 'Admin',
+            },
+            ACTING_USER,
+        );
+
+        expect(configSpy).toHaveBeenCalledWith(false, ACTING_USER, provider);
+        expect(optOutSpy).toHaveBeenCalledTimes(1);
+        const [addr, scope, src, passedAt, details, writeUser, recordedByUserID] = optOutSpy.mock.calls[0];
+        expect(addr).toBe('alice@example.test');
+        expect(scope).toEqual({ Purpose: 'Marketing', RequestingOrganizationID: ORG_A_ID });
+        expect(src).toBe('Staff');
+        expect(passedAt).toEqual(at);
+        expect(writeUser).toBe(SYSTEM_USER);
+        expect(recordedByUserID).toBe(ACTING_USER.ID);
+        expect(JSON.parse(details as string)).toMatchObject({
+            CoreSource: 'Admin',
+            ActingUserID: ACTING_USER.ID,
+            CommunicationLogID: COMM_LOG_ID,
+            OptInMethod: null,
+            ExpiresAt: null,
+        });
+        expect(setConsentSpy).not.toHaveBeenCalled();
+
+        // Public One-Click Header under SYSTEM_USER -> RecordedByUserID = null
+        optOutSpy.mockClear();
         await bridge.OnConsentChanged(
             {
                 Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
@@ -567,22 +641,11 @@ describe('BizAppsCommonConsentBridge', () => {
                 ConsentAt: at,
                 Source: 'One-Click Header',
             },
-            ACTING_USER,
+            SYSTEM_USER,
         );
-
         expect(optOutSpy).toHaveBeenCalledTimes(1);
-        const [addr, scope, src, passedAt, details, writeUser] = optOutSpy.mock.calls[0];
-        expect(addr).toBe('alice@example.test');
-        expect(scope).toEqual({ Purpose: 'Marketing', RequestingOrganizationID: ORG_A_ID });
-        expect(src).toBe('Unsubscribe Link');
-        expect(passedAt).toEqual(at);
-        expect(writeUser).toBe(SYSTEM_USER);
-        expect(JSON.parse(details as string)).toMatchObject({
-            CoreSource: 'One-Click Header',
-            ActingUserID: ACTING_USER.ID,
-            CommunicationLogID: COMM_LOG_ID,
-        });
-        expect(setConsentSpy).not.toHaveBeenCalled();
+        expect(optOutSpy.mock.calls[0][5]).toBe(SYSTEM_USER);
+        expect(optOutSpy.mock.calls[0][6]).toBeNull();
     });
 
     it('OnConsentChanged Opted In updates ONLY matched contact method and never spreads when no address resolves', async () => {
@@ -700,18 +763,25 @@ describe('BizAppsCommonConsentBridge', () => {
         expect(operational.ConsentAt).toEqual(optOutAt);
     });
 
-    it('OnConsentChanged Opted Out falls back to principal channel methods when OptOutByValue matches 0 rows, and writes general scope for unmapped sender', async () => {
+    it('OnConsentChanged Opted Out falls back to principal channel methods when OptOutByValue matches 0 rows, filters by OrganizationID, and writes general scope for unmapped sender', async () => {
+        const OTHER_ORG_METHOD_ID = '10000088-8888-4888-8888-888888888888';
         const provider = makeMockProvider({
             methods: [
-                { ID: METHOD_1_ID, Value: 'work@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID },
-                { ID: METHOD_2_ID, Value: 'home@example.test', ContactTypeID: EMAIL_PERSONAL_TYPE_ID },
+                { ID: METHOD_1_ID, OrganizationID: ORG_A_ID, Value: 'work@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID },
+                { ID: METHOD_2_ID, OrganizationID: ORG_A_ID, Value: 'home@example.test', ContactTypeID: EMAIL_PERSONAL_TYPE_ID },
+                { ID: OTHER_ORG_METHOD_ID, OrganizationID: ORG_B_ID, Value: 'other-org@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID },
             ],
             commLogs: [{ ID: COMM_LOG_ID, RecipientAddress: 'old-alias@example.test' }],
         });
         Metadata.Provider = provider;
         vi.spyOn(WellKnownUserSource.Instance, 'GetSystemUser').mockResolvedValue(SYSTEM_USER);
         vi.spyOn(ContactPreferenceEngine.Instance, 'Config').mockResolvedValue(undefined);
-        const optOutSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'OptOutByValue').mockResolvedValue({ Matched: 0, Changed: 0, Errors: [] });
+        const optOutSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'OptOutByValue').mockResolvedValue({
+            Matched: 0,
+            MatchedIDs: [],
+            Changed: 0,
+            Errors: [],
+        });
         const setConsentSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'SetConsent').mockResolvedValue({ Success: true, StatusChanged: true });
 
         const at = new Date('2026-12-22T07:00:00Z');
@@ -731,7 +801,10 @@ describe('BizAppsCommonConsentBridge', () => {
         );
 
         expect(optOutSpy).toHaveBeenCalledTimes(1);
+        const methodCall = provider.recordedCalls.find((c) => c.entityName === 'MJ_BizApps_Common: Contact Methods');
+        expect(methodCall?.extraFilter).toContain(`OrganizationID = '${ORG_A_ID}'`);
         expect(setConsentSpy).toHaveBeenCalledTimes(2);
+        expect(setConsentSpy.mock.calls.map((c) => c[0].ContactMethodID)).toEqual([METHOD_1_ID, METHOD_2_ID]);
         expect(setConsentSpy.mock.calls[0][0]).toMatchObject({
             ContactMethodID: METHOD_1_ID,
             Purpose: null,
@@ -916,6 +989,7 @@ describe('BizAppsCommonConsentBridge', () => {
         vi.spyOn(ContactPreferenceEngine.Instance, 'Config').mockResolvedValue(undefined);
         const optOutSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'OptOutByValue').mockResolvedValue({
             Matched: 1,
+            MatchedIDs: [METHOD_1_ID],
             Changed: 0,
             Errors: [`${METHOD_1_ID}: db write error`],
         });
@@ -963,6 +1037,7 @@ describe('BizAppsCommonConsentBridge', () => {
         vi.spyOn(ContactPreferenceEngine.Instance, 'Config').mockResolvedValue(undefined);
         vi.spyOn(ContactPreferenceEngine.Instance, 'OptOutByValue').mockResolvedValue({
             Matched: 2,
+            MatchedIDs: [METHOD_1_ID, METHOD_2_ID],
             Changed: 1,
             Errors: [`${METHOD_2_ID}: lock timeout`],
         });
@@ -1175,6 +1250,7 @@ describe('BizAppsCommonConsentBridge', () => {
         vi.spyOn(ContactPreferenceEngine.Instance, 'Config').mockResolvedValue(undefined);
         const optOutSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'OptOutByValue').mockResolvedValue({
             Matched: 1,
+            MatchedIDs: [METHOD_1_ID],
             Changed: 1,
             Errors: [],
         });
@@ -1196,7 +1272,8 @@ describe('BizAppsCommonConsentBridge', () => {
 
         expect(optOutSpy).toHaveBeenCalledTimes(1);
         expect(optOutSpy.mock.calls[0][5]).toBe(ACTING_USER);
-        expect(optOutSpy.mock.calls[0][6]).toBe(ACTING_USER.ID);
+        // When System user is unavailable and falls back to contextUser, public source + UUIDsEqual(contextUser, writeUser) -> null
+        expect(optOutSpy.mock.calls[0][6]).toBeNull();
     });
 
     it('skips Opted In without widening to general scope when PreferenceID maps to an unconfigured purpose or returns no row', async () => {
@@ -1255,16 +1332,16 @@ describe('BizAppsCommonConsentBridge', () => {
         });
         const origRunView = baseProvider.RunView.bind(baseProvider);
         const origRunViews = baseProvider.RunViews.bind(baseProvider);
-        baseProvider.RunView = (async (params: { EntityName?: string }, user?: UserInfo) => {
+        baseProvider.RunView = (async <T = Record<string, unknown>>(params: RunViewParams, user?: UserInfo): Promise<RunViewResult<T>> => {
             recordedCalls.push({ entity: params.EntityName ?? '', userID: user?.ID });
-            return origRunView(params as never, user);
-        }) as typeof baseProvider.RunView;
-        baseProvider.RunViews = (async (paramsList: Array<{ EntityName?: string }>, user?: UserInfo) => {
+            return (await origRunView(params, user)) as RunViewResult<T>;
+        }) as IRunViewProvider['RunView'];
+        baseProvider.RunViews = (async <T = Record<string, unknown>>(paramsList: RunViewParams[], user?: UserInfo): Promise<RunViewResult<T>[]> => {
             for (const p of paramsList) {
                 recordedCalls.push({ entity: p.EntityName ?? '', userID: user?.ID });
             }
-            return origRunViews(paramsList as never, user);
-        }) as typeof baseProvider.RunViews;
+            return (await origRunViews(paramsList, user)) as RunViewResult<T>[];
+        }) as IRunViewProvider['RunViews'];
 
         Metadata.Provider = baseProvider;
         vi.spyOn(WellKnownUserSource.Instance, 'GetSystemUser').mockResolvedValue(SYSTEM_USER);
@@ -1296,5 +1373,664 @@ describe('BizAppsCommonConsentBridge', () => {
         expect(setConsentSpy).toHaveBeenCalledTimes(1);
         expect(setConsentSpy.mock.calls[0][0].RecordedByUserID).toBe(ACTING_USER.ID);
         expect(setConsentSpy.mock.calls[0][1]).toBe(SYSTEM_USER);
+    });
+
+    it('B1: skips Opted In without widening when SenderID is unmapped, deleted, or unreadable', async () => {
+        const provider = makeMockProvider({
+            methods: [{ ID: METHOD_1_ID, PersonID: PERSON_ID, Value: 'work@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID }],
+            commLogs: [{ ID: COMM_LOG_ID, RecipientAddress: 'work@example.test' }],
+        });
+        Metadata.Provider = provider;
+        vi.spyOn(WellKnownUserSource.Instance, 'GetSystemUser').mockResolvedValue(SYSTEM_USER);
+        vi.spyOn(ContactPreferenceEngine.Instance, 'Config').mockResolvedValue(undefined);
+        const setConsentSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'SetConsent').mockResolvedValue({ Success: true, StatusChanged: true });
+        const bridge = new BizAppsCommonConsentBridge();
+
+        // 1. Unmapped sender type (e.g., MJ: Users)
+        await bridge.OnConsentChanged(
+            {
+                Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                EntityName: 'MJ_BizApps_Common: People',
+                PreferenceID: PREF_MARKETING_ID,
+                SenderID: SENDER_UNMAPPED_ID,
+                ChannelID: EMAIL_CHANNEL_ID,
+                CommunicationLogID: COMM_LOG_ID,
+                State: 'Opted In',
+                ConsentAt: new Date('2026-12-22T12:00:00Z'),
+                Source: 'Preference Center',
+            },
+            ACTING_USER,
+        );
+
+        // 2. Deleted / caller-unreadable SenderID (returns 0 sender rows)
+        await bridge.OnConsentChanged(
+            {
+                Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                EntityName: 'MJ_BizApps_Common: People',
+                PreferenceID: PREF_MARKETING_ID,
+                SenderID: 'ffff9999-9999-4999-8999-999999999999',
+                ChannelID: EMAIL_CHANNEL_ID,
+                CommunicationLogID: COMM_LOG_ID,
+                State: 'Opted In',
+                ConsentAt: new Date('2026-12-22T12:00:00Z'),
+                Source: 'Preference Center',
+            },
+            ACTING_USER,
+        );
+
+        expect(setConsentSpy).not.toHaveBeenCalled();
+    });
+
+    it('E1-A: skips writing time-limited Opted In (ExpiresAt != null) and records OptInMethod + ExpiresAt in ConsentDetails when permanent', async () => {
+        const provider = makeMockProvider({
+            methods: [{ ID: METHOD_1_ID, PersonID: PERSON_ID, Value: 'work@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID }],
+            commLogs: [{ ID: COMM_LOG_ID, RecipientAddress: 'work@example.test' }],
+        });
+        Metadata.Provider = provider;
+        vi.spyOn(WellKnownUserSource.Instance, 'GetSystemUser').mockResolvedValue(SYSTEM_USER);
+        vi.spyOn(ContactPreferenceEngine.Instance, 'Config').mockResolvedValue(undefined);
+        const setConsentSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'SetConsent').mockResolvedValue({ Success: true, StatusChanged: true });
+        const bridge = new BizAppsCommonConsentBridge();
+
+        await bridge.OnConsentChanged(
+            {
+                Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                EntityName: 'MJ_BizApps_Common: People',
+                PreferenceID: PREF_MARKETING_ID,
+                SenderID: SENDER_ORG_A_ID,
+                ChannelID: EMAIL_CHANNEL_ID,
+                CommunicationLogID: COMM_LOG_ID,
+                State: 'Opted In',
+                ConsentAt: new Date('2026-12-22T12:00:00Z'),
+                ExpiresAt: new Date('2027-06-22T12:00:00Z'),
+                OptInMethod: 'Single',
+                Source: 'Signup Form',
+            },
+            SYSTEM_USER,
+        );
+        expect(setConsentSpy).not.toHaveBeenCalled();
+
+        await bridge.OnConsentChanged(
+            {
+                Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                EntityName: 'MJ_BizApps_Common: People',
+                PreferenceID: PREF_MARKETING_ID,
+                SenderID: SENDER_ORG_A_ID,
+                ChannelID: EMAIL_CHANNEL_ID,
+                CommunicationLogID: COMM_LOG_ID,
+                State: 'Opted In',
+                ConsentAt: new Date('2026-12-22T12:00:00Z'),
+                OptInMethod: 'Double',
+                Source: 'Preference Center',
+            },
+            SYSTEM_USER,
+        );
+        expect(setConsentSpy).toHaveBeenCalledTimes(1);
+        expect(setConsentSpy.mock.calls[0][0].RecordedByUserID).toBeNull();
+        expect(JSON.parse(setConsentSpy.mock.calls[0][0].Details as string)).toMatchObject({
+            OptInMethod: 'Double',
+            ExpiresAt: null,
+            CoreSource: 'Preference Center',
+        });
+    });
+
+    it('W1-A: classifies every MJ ConsentSource exhaustively and throws on missing or non-UUID RecordID', async () => {
+        expect(IsPublicConsentSource('One-Click Header')).toBe(true);
+        expect(IsPublicConsentSource('Provider Webhook')).toBe(true);
+        expect(IsPublicConsentSource('Preference Center')).toBe(true);
+        expect(IsPublicConsentSource('Signup Form')).toBe(true);
+        expect(IsPublicConsentSource('Policy')).toBe(true);
+        expect(IsPublicConsentSource('System')).toBe(true);
+        expect(IsPublicConsentSource('Admin')).toBe(false);
+        expect(IsPublicConsentSource('API')).toBe(false);
+        expect(IsPublicConsentSource('Import')).toBe(false);
+
+        const provider = makeMockProvider({});
+        Metadata.Provider = provider;
+        const bridge = new BizAppsCommonConsentBridge();
+        await expect(
+            bridge.OnConsentChanged(
+                {
+                    Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: 'not-a-uuid' },
+                    EntityName: 'MJ_BizApps_Common: People',
+                    State: 'Opted Out',
+                    ConsentAt: new Date('2026-12-22T12:00:00Z'),
+                    Source: 'One-Click Header',
+                },
+                SYSTEM_USER,
+            ),
+        ).rejects.toThrow(/invalid or missing RecordID/);
+    });
+
+    describe('Unmocked OnConsentChanged end-to-end against real ContactPreferenceEngine', () => {
+        beforeEach(() => {
+            // BaseEngine.SetProvider is first-wins on the process singleton; reset between isolated in-memory providers.
+            Reflect.set(ContactPreferenceEngine.Instance, '_provider', null);
+            Reflect.set(ContactPreferenceEngine.Instance, '_loaded', false);
+        });
+
+        interface StoredConsent {
+            ID: string;
+            ContactMethodID: string;
+            ConsentPurposeID: string | null;
+            RequestingOrganizationID: string | null;
+            ConsentStatus: 'Opted In' | 'Opted Out' | 'Not Specified';
+            history: Array<{
+                ContactMethodConsentID: string;
+                NewConsentStatus: string;
+                ConsentStatusAt: Date;
+                RecordedByUserID: string | null;
+                ConsentDetails: string | null;
+            }>;
+        }
+
+        function makeFullInMemoryProvider(opts: {
+            methods: Array<{ ID: string; PersonID?: string; OrganizationID?: string; Value: string; ContactTypeID: string }>;
+            commLogs: Array<{ ID: string; RecipientAddress: string }>;
+            initialConsents?: StoredConsent[];
+            caseSensitiveValueEquals?: boolean;
+            failFirstConsentSaveWith?: string;
+            injectRaceConsentOnFirstSave?: StoredConsent;
+        }) {
+            const consents: StoredConsent[] = (opts.initialConsents ?? []).map((c) => ({
+                ...c,
+                history: [...c.history],
+            }));
+            let seq = 1;
+            let consentSaveAttempts = 0;
+            let txBegins = 0;
+            let txCommits = 0;
+
+            const contactTypes = [
+                { ID: EMAIL_WORK_TYPE_ID, Name: 'Work Email', IsActive: true, CommunicationBaseMessageTypeID: EMAIL_CHANNEL_ID },
+                { ID: EMAIL_PERSONAL_TYPE_ID, Name: 'Personal Email', IsActive: true, CommunicationBaseMessageTypeID: EMAIL_CHANNEL_ID },
+                { ID: SMS_TYPE_ID, Name: 'Mobile', IsActive: true, CommunicationBaseMessageTypeID: SMS_CHANNEL_ID },
+            ];
+            const messageTypes = [
+                { ID: EMAIL_CHANNEL_ID, Type: 'Email' },
+                { ID: SMS_CHANNEL_ID, Type: 'SMS' },
+            ];
+            const purposes = [
+                { ID: MARKETING_PURPOSE_ID, Name: 'Marketing', IsActive: true, Sequence: 1 },
+                { ID: TRANSACTIONAL_PURPOSE_ID, Name: 'Transactional', IsActive: true, Sequence: 2 },
+            ];
+            const senders = [
+                { ID: SENDER_ORG_A_ID, CommunicationSenderTypeID: SENDER_TYPE_ORG_ID, RecordID: ORG_A_ID },
+                { ID: SENDER_ORG_B_ID, CommunicationSenderTypeID: SENDER_TYPE_ORG_ID, RecordID: ORG_B_ID },
+                { ID: SENDER_UNMAPPED_ID, CommunicationSenderTypeID: SENDER_TYPE_OTHER_ID, RecordID: '77777777-7777-4777-8777-777777777777' },
+            ];
+            const senderTypes = [
+                { ID: SENDER_TYPE_ORG_ID, EntityID: ORGS_ENTITY_ID },
+                { ID: SENDER_TYPE_OTHER_ID, EntityID: OTHER_ENTITY_ID },
+            ];
+            const preferences = [{ ID: PREF_MARKETING_ID, MessageClass: 'Marketing' }];
+
+            const wrapConsent = (rec: StoredConsent, isNew: boolean) => {
+                const pendingHistory: StoredConsent['history'] = [];
+                const entity = {
+                    get ID() { return rec.ID; },
+                    get ContactMethodID() { return rec.ContactMethodID; },
+                    set ContactMethodID(v: string) { rec.ContactMethodID = v; },
+                    get ConsentPurposeID() { return rec.ConsentPurposeID; },
+                    set ConsentPurposeID(v: string | null) { rec.ConsentPurposeID = v; },
+                    get RequestingOrganizationID() { return rec.RequestingOrganizationID; },
+                    set RequestingOrganizationID(v: string | null) { rec.RequestingOrganizationID = v; },
+                    get ConsentStatus() { return rec.ConsentStatus; },
+                    set ConsentStatus(v: 'Opted In' | 'Opted Out' | 'Not Specified') { rec.ConsentStatus = v; },
+                    History: { Load: vi.fn(async () => true) },
+                    NewRecord: vi.fn(() => undefined),
+                    IsLatestChange: vi.fn((at: Date) => {
+                        if (rec.history.length === 0) return true;
+                        const maxMs = Math.max(...rec.history.map((h) => h.ConsentStatusAt.getTime()));
+                        return at.getTime() >= maxMs;
+                    }),
+                    RecordConsentChange: vi.fn(async (_source: string | null, at: Date, details: string | null) => {
+                        const row = {
+                            ContactMethodConsentID: rec.ID,
+                            NewConsentStatus: rec.ConsentStatus,
+                            ConsentStatusAt: at,
+                            RecordedByUserID: SYSTEM_USER.ID as string | null,
+                            ConsentDetails: details,
+                        };
+                        pendingHistory.push(row);
+                        return row;
+                    }),
+                    LatestResult: undefined as { CompleteMessage?: string } | undefined,
+                    Save: vi.fn(async () => {
+                        consentSaveAttempts++;
+                        if (consentSaveAttempts === 1 && opts.failFirstConsentSaveWith) {
+                            if (opts.injectRaceConsentOnFirstSave) {
+                                consents.push({
+                                    ...opts.injectRaceConsentOnFirstSave,
+                                    history: [...opts.injectRaceConsentOnFirstSave.history],
+                                });
+                            }
+                            entity.LatestResult = { CompleteMessage: opts.failFirstConsentSaveWith };
+                            return false;
+                        }
+                        if (isNew) {
+                            consents.push(rec);
+                            isNew = false;
+                        }
+                        rec.history.push(...pendingHistory);
+                        pendingHistory.length = 0;
+                        return true;
+                    }),
+                };
+                return entity;
+            };
+
+            const extractQuoted = (clause: string): string[] => {
+                const vals: string[] = [];
+                const re = /'([^']*)'/g;
+                let m: RegExpExecArray | null;
+                while ((m = re.exec(clause)) !== null) {
+                    vals.push(m[1].toLowerCase());
+                }
+                return vals;
+            };
+
+            const runOne = (params: RunViewParams): RunViewResult<Record<string, unknown>> => {
+                const filter = typeof params.ExtraFilter === 'string' ? params.ExtraFilter : '';
+                const lower = filter.toLowerCase();
+                switch (params.EntityName) {
+                    case 'MJ: Communication Base Message Types':
+                        return { Success: true, Results: messageTypes } as unknown as RunViewResult<Record<string, unknown>>;
+                    case 'MJ_BizApps_Common: Contact Types':
+                        return { Success: true, Results: contactTypes } as unknown as RunViewResult<Record<string, unknown>>;
+                    case 'MJ_BizApps_Common: Consent Purposes':
+                        return { Success: true, Results: purposes } as unknown as RunViewResult<Record<string, unknown>>;
+                    case 'MJ: Communication Senders':
+                        return {
+                            Success: true,
+                            Results: senders.filter((s) => lower.includes(s.ID.toLowerCase())),
+                        } as unknown as RunViewResult<Record<string, unknown>>;
+                    case 'MJ: Communication Sender Types':
+                        return {
+                            Success: true,
+                            Results: senderTypes.filter((st) => lower.includes(st.ID.toLowerCase())),
+                        } as unknown as RunViewResult<Record<string, unknown>>;
+                    case 'MJ: Communication Preferences':
+                        return {
+                            Success: true,
+                            Results: preferences.filter((p) => lower.includes(p.ID.toLowerCase())),
+                        } as unknown as RunViewResult<Record<string, unknown>>;
+                    case 'MJ: Communication Logs':
+                        return {
+                            Success: true,
+                            Results: opts.commLogs.filter((l) => lower.includes(l.ID.toLowerCase())),
+                        } as unknown as RunViewResult<Record<string, unknown>>;
+                    case 'MJ_BizApps_Common: Contact Methods': {
+                        let out = [...opts.methods];
+                        const valueEq = filter.match(/Value\s*=\s*'([^']*)'/i);
+                        if (valueEq) {
+                            const want = valueEq[1];
+                            out = out.filter((m) =>
+                                opts.caseSensitiveValueEquals
+                                    ? m.Value === want
+                                    : m.Value.toLowerCase() === want.toLowerCase(),
+                            );
+                        }
+                        const personEq = filter.match(/PersonID\s*=\s*'([^']+)'/i);
+                        if (personEq) {
+                            out = out.filter((m) => (m.PersonID ?? '').toLowerCase() === personEq[1].toLowerCase());
+                        }
+                        const orgEq = filter.match(/OrganizationID\s*=\s*'([^']+)'/i);
+                        if (orgEq) {
+                            out = out.filter((m) => (m.OrganizationID ?? '').toLowerCase() === orgEq[1].toLowerCase());
+                        }
+                        const typeIn = filter.match(/ContactTypeID\s+IN\s*\(([^)]+)\)/i);
+                        if (typeIn) {
+                            const allowed = new Set(extractQuoted(typeIn[1]));
+                            out = out.filter((m) => allowed.has(m.ContactTypeID.toLowerCase()));
+                        }
+                        return { Success: true, Results: out } as unknown as RunViewResult<Record<string, unknown>>;
+                    }
+                    case 'MJ_BizApps_Common: Contact Method Consents': {
+                        let out = consents.filter((rec) => {
+                            const cmIn = filter.match(/ContactMethodID\s+IN\s*\(([^)]+)\)/i);
+                            if (cmIn && !new Set(extractQuoted(cmIn[1])).has(rec.ContactMethodID.toLowerCase())) {
+                                return false;
+                            }
+                            const cmEq = filter.match(/ContactMethodID\s*=\s*'([^']+)'/i);
+                            if (cmEq && rec.ContactMethodID.toLowerCase() !== cmEq[1].toLowerCase()) {
+                                return false;
+                            }
+                            if (/ConsentStatus\s*=\s*'Opted In'/i.test(filter) && rec.ConsentStatus !== 'Opted In') {
+                                return false;
+                            }
+                            if (/\(ConsentPurposeID IS NOT NULL OR RequestingOrganizationID IS NOT NULL\)/i.test(filter)) {
+                                if (rec.ConsentPurposeID === null && rec.RequestingOrganizationID === null) return false;
+                            } else {
+                                const purpOrNull = filter.match(/ConsentPurposeID\s*=\s*'([^']+)'\s+OR\s+ConsentPurposeID IS NULL/i);
+                                if (purpOrNull) {
+                                    if (rec.ConsentPurposeID !== null && rec.ConsentPurposeID.toLowerCase() !== purpOrNull[1].toLowerCase()) {
+                                        return false;
+                                    }
+                                } else {
+                                    if (/ConsentPurposeID IS NOT NULL/i.test(filter) && rec.ConsentPurposeID === null) return false;
+                                    if (/ConsentPurposeID IS NULL/i.test(filter) && rec.ConsentPurposeID !== null) return false;
+                                    const purpEq = filter.match(/ConsentPurposeID\s*=\s*'([^']+)'/i);
+                                    if (purpEq && (rec.ConsentPurposeID ?? '').toLowerCase() !== purpEq[1].toLowerCase()) return false;
+                                }
+                                if (/RequestingOrganizationID IS NOT NULL/i.test(filter) && rec.RequestingOrganizationID === null) return false;
+                                if (/RequestingOrganizationID IS NULL/i.test(filter) && rec.RequestingOrganizationID !== null) return false;
+                                const orgEq = filter.match(/RequestingOrganizationID\s*=\s*'([^']+)'/i);
+                                if (orgEq && (rec.RequestingOrganizationID ?? '').toLowerCase() !== orgEq[1].toLowerCase()) return false;
+                            }
+                            return true;
+                        });
+                        if (params.ResultType === 'entity_object') {
+                            return {
+                                Success: true,
+                                Results: out.map((c) => wrapConsent(c, false)),
+                            } as unknown as RunViewResult<Record<string, unknown>>;
+                        }
+                        return {
+                            Success: true,
+                            Results: out.map((c) => ({
+                                ID: c.ID,
+                                ContactMethodID: c.ContactMethodID,
+                                ConsentPurposeID: c.ConsentPurposeID,
+                                RequestingOrganizationID: c.RequestingOrganizationID,
+                                ConsentStatus: c.ConsentStatus,
+                            })),
+                        } as unknown as RunViewResult<Record<string, unknown>>;
+                    }
+                    case 'MJ_BizApps_Common: Contact Method Consent Histories': {
+                        const allHist = consents.flatMap((c) => c.history);
+                        const inMatch = filter.match(/ContactMethodConsentID\s+IN\s*\(([^)]+)\)/i);
+                        const filtered = inMatch
+                            ? allHist.filter((h) => new Set(extractQuoted(inMatch[1])).has(h.ContactMethodConsentID.toLowerCase()))
+                            : allHist;
+                        return { Success: true, Results: filtered } as unknown as RunViewResult<Record<string, unknown>>;
+                    }
+                    default:
+                        return { Success: true, Results: [] } as unknown as RunViewResult<Record<string, unknown>>;
+                }
+            };
+
+            const allowAllPerms = () => ({ CanRead: true, CanCreate: true, CanUpdate: true, CanDelete: true });
+            const entities = [
+                { ID: PEOPLE_ENTITY_ID, Name: 'MJ_BizApps_Common: People', GetUserPermisions: allowAllPerms },
+                { ID: ORGS_ENTITY_ID, Name: 'MJ_BizApps_Common: Organizations', GetUserPermisions: allowAllPerms },
+                { ID: COMPANIES_ENTITY_ID, Name: 'MJ: Companies', GetUserPermisions: allowAllPerms },
+                { ID: OTHER_ENTITY_ID, Name: 'MJ: Users', GetUserPermisions: allowAllPerms },
+                { ID: '88881111-1111-4111-8111-111111111111', Name: 'MJ: Communication Base Message Types', GetUserPermisions: allowAllPerms },
+                { ID: '88882222-2222-4222-8222-222222222222', Name: 'MJ_BizApps_Common: Contact Types', GetUserPermisions: allowAllPerms },
+                { ID: '88883333-3333-4333-8333-333333333333', Name: 'MJ_BizApps_Common: Consent Purposes', GetUserPermisions: allowAllPerms },
+            ];
+            const provider = {
+                Entities: entities,
+                EntityByName: (name: string) => entities.find((e) => e.Name.toLowerCase() === name.toLowerCase()) ?? null,
+                RunView: vi.fn(async (params: RunViewParams) => runOne(params)),
+                RunViews: vi.fn(async (list: RunViewParams[]) => list.map((p) => runOne(p))),
+                GetEntityObject: vi.fn(async () => {
+                    const fresh: StoredConsent = {
+                        ID: `20000000-0000-4000-8000-${String(seq++).padStart(12, '0')}`,
+                        ContactMethodID: '',
+                        ConsentPurposeID: null,
+                        RequestingOrganizationID: null,
+                        ConsentStatus: 'Not Specified',
+                        history: [],
+                    };
+                    return wrapConsent(fresh, true);
+                }),
+                SupportsEntityTransactions: true,
+                BeginEntityTransaction: vi.fn(async () => {
+                    txBegins++;
+                    return {
+                        Commit: vi.fn(async () => { txCommits++; }),
+                        Rollback: vi.fn(async () => undefined),
+                    };
+                }),
+            };
+
+            return {
+                provider: provider as unknown as IMetadataProvider & IRunViewProvider,
+                consents,
+                txStats: () => ({ txBegins, txCommits }),
+            };
+        }
+
+        it('B2-A unmocked: wide (null, Org A) opt-out closes older narrower (Marketing, Org A) Opted In and later narrower Opted In wins again', async () => {
+            const t1 = new Date('2026-12-10T00:00:00Z');
+            const t2 = new Date('2026-12-20T00:00:00Z');
+            const t3 = new Date('2026-12-25T00:00:00Z');
+            const { provider, consents, txStats } = makeFullInMemoryProvider({
+                methods: [{ ID: METHOD_1_ID, PersonID: PERSON_ID, Value: 'alice@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID }],
+                commLogs: [{ ID: COMM_LOG_ID, RecipientAddress: NormalizeEndpointAddress('alice@example.test', 'Email')!.NormalizedValue }],
+                initialConsents: [
+                    {
+                        ID: CONSENT_1_ID,
+                        ContactMethodID: METHOD_1_ID,
+                        ConsentPurposeID: MARKETING_PURPOSE_ID,
+                        RequestingOrganizationID: ORG_A_ID,
+                        ConsentStatus: 'Opted In',
+                        history: [
+                            {
+                                ContactMethodConsentID: CONSENT_1_ID,
+                                NewConsentStatus: 'Opted In',
+                                ConsentStatusAt: t1,
+                                RecordedByUserID: null,
+                                ConsentDetails: null,
+                            },
+                        ],
+                    },
+                ],
+            });
+            Metadata.Provider = provider;
+            vi.spyOn(WellKnownUserSource.Instance, 'GetSystemUser').mockResolvedValue(SYSTEM_USER);
+            await ContactPreferenceEngine.Instance.Config(true, ACTING_USER, provider);
+
+            const bridge = new BizAppsCommonConsentBridge();
+            // Wide unsubscribe-all for Org A (PreferenceID omitted -> Purpose = null)
+            await bridge.OnConsentChanged(
+                {
+                    Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                    EntityName: 'MJ_BizApps_Common: People',
+                    SenderID: SENDER_ORG_A_ID,
+                    ChannelID: EMAIL_CHANNEL_ID,
+                    CommunicationLogID: COMM_LOG_ID,
+                    State: 'Opted Out',
+                    ConsentAt: t2,
+                    Source: 'One-Click Header',
+                },
+                SYSTEM_USER,
+            );
+
+            expect(txStats()).toEqual({ txBegins: 1, txCommits: 1 });
+            expect(consents.find((c) => c.ID === CONSENT_1_ID)?.ConsentStatus).toBe('Opted Out');
+
+            const evalAfterWide = await bridge.EvaluateExternalConsent(
+                {
+                    Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                    EntityName: 'MJ_BizApps_Common: People',
+                    SenderID: SENDER_ORG_A_ID,
+                    ChannelID: EMAIL_CHANNEL_ID,
+                    MessageClass: 'Marketing',
+                    Now: t2,
+                    Provider: provider,
+                },
+                ACTING_USER,
+            );
+            expect(evalAfterWide.State).toBe('Opted Out');
+
+            // Later narrower Opted In at t3 > t2 wins again
+            await bridge.OnConsentChanged(
+                {
+                    Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                    EntityName: 'MJ_BizApps_Common: People',
+                    PreferenceID: PREF_MARKETING_ID,
+                    SenderID: SENDER_ORG_A_ID,
+                    ChannelID: EMAIL_CHANNEL_ID,
+                    CommunicationLogID: COMM_LOG_ID,
+                    State: 'Opted In',
+                    ConsentAt: t3,
+                    Source: 'Preference Center',
+                },
+                SYSTEM_USER,
+            );
+            const evalAfterReOptIn = await bridge.EvaluateExternalConsent(
+                {
+                    Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                    EntityName: 'MJ_BizApps_Common: People',
+                    SenderID: SENDER_ORG_A_ID,
+                    ChannelID: EMAIL_CHANNEL_ID,
+                    MessageClass: 'Marketing',
+                    Now: t3,
+                    Provider: provider,
+                },
+                ACTING_USER,
+            );
+            expect(evalAfterReOptIn.State).toBe('Opted In');
+        });
+
+        it('B3-A unmocked (PostgreSQL case-sensitive): Person A (John@X.org) + Person B (john@x.org) BOTH end up Opted Out via MJ NormalizeEndpointAddress', async () => {
+            const PERSON_B_ID = 'dddd2222-2222-4222-8222-222222222222';
+            const normalizedEmail = NormalizeEndpointAddress('John@X.org', 'Email')!.NormalizedValue;
+            expect(normalizedEmail).toBe('john@x.org');
+
+            const { provider, consents } = makeFullInMemoryProvider({
+                caseSensitiveValueEquals: true,
+                methods: [
+                    { ID: METHOD_1_ID, PersonID: PERSON_ID, Value: 'John@X.org', ContactTypeID: EMAIL_WORK_TYPE_ID },
+                    { ID: METHOD_2_ID, PersonID: PERSON_B_ID, Value: 'john@x.org', ContactTypeID: EMAIL_WORK_TYPE_ID },
+                ],
+                commLogs: [{ ID: COMM_LOG_ID, RecipientAddress: normalizedEmail }],
+            });
+            Metadata.Provider = provider;
+            vi.spyOn(WellKnownUserSource.Instance, 'GetSystemUser').mockResolvedValue(SYSTEM_USER);
+            await ContactPreferenceEngine.Instance.Config(true, ACTING_USER, provider);
+
+            const bridge = new BizAppsCommonConsentBridge();
+            await bridge.OnConsentChanged(
+                {
+                    Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                    EntityName: 'MJ_BizApps_Common: People',
+                    PreferenceID: PREF_MARKETING_ID,
+                    SenderID: SENDER_ORG_A_ID,
+                    ChannelID: EMAIL_CHANNEL_ID,
+                    CommunicationLogID: COMM_LOG_ID,
+                    State: 'Opted Out',
+                    ConsentAt: new Date('2026-12-22T12:00:00Z'),
+                    Source: 'One-Click Header',
+                },
+                SYSTEM_USER,
+            );
+
+            // Both Person A (mixed case) and Person B (lowercase) are Opted Out
+            expect(consents.find((c) => c.ContactMethodID === METHOD_1_ID)?.ConsentStatus).toBe('Opted Out');
+            expect(consents.find((c) => c.ContactMethodID === METHOD_2_ID)?.ConsentStatus).toBe('Opted Out');
+            // Public One-Click Header under SYSTEM_USER -> RecordedByUserID = null
+            expect(consents.find((c) => c.ContactMethodID === METHOD_1_ID)?.history[0]?.RecordedByUserID).toBeNull();
+        });
+
+        it('B3-A unmocked (Phone punctuation): (555) 123-4567 matches MJ NormalizeEndpointAddress digits on both Opted Out and Opted In', async () => {
+            const normalizedPhone = NormalizeEndpointAddress('(555) 123-4567', 'SMS')!.NormalizedValue;
+            expect(normalizedPhone).toBe('5551234567');
+
+            const { provider, consents } = makeFullInMemoryProvider({
+                caseSensitiveValueEquals: true,
+                methods: [
+                    { ID: METHOD_1_ID, PersonID: PERSON_ID, Value: '(555) 123-4567', ContactTypeID: SMS_TYPE_ID },
+                    { ID: METHOD_2_ID, PersonID: PERSON_ID, Value: '(555) 999-8888', ContactTypeID: SMS_TYPE_ID },
+                ],
+                commLogs: [{ ID: COMM_LOG_ID, RecipientAddress: normalizedPhone }],
+            });
+            Metadata.Provider = provider;
+            vi.spyOn(WellKnownUserSource.Instance, 'GetSystemUser').mockResolvedValue(SYSTEM_USER);
+            await ContactPreferenceEngine.Instance.Config(true, ACTING_USER, provider);
+
+            const bridge = new BizAppsCommonConsentBridge();
+            const t1 = new Date('2026-12-22T12:00:00Z');
+            const t2 = new Date('2026-12-22T13:00:00Z');
+
+            await bridge.OnConsentChanged(
+                {
+                    Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                    EntityName: 'MJ_BizApps_Common: People',
+                    PreferenceID: PREF_MARKETING_ID,
+                    SenderID: SENDER_ORG_A_ID,
+                    ChannelID: SMS_CHANNEL_ID,
+                    CommunicationLogID: COMM_LOG_ID,
+                    State: 'Opted Out',
+                    ConsentAt: t1,
+                    Source: 'Provider Webhook',
+                },
+                SYSTEM_USER,
+            );
+            expect(consents.find((c) => c.ContactMethodID === METHOD_1_ID)?.ConsentStatus).toBe('Opted Out');
+            // Unrelated phone METHOD_2_ID was NOT opted out because METHOD_1_ID matched
+            expect(consents.find((c) => c.ContactMethodID === METHOD_2_ID)).toBeUndefined();
+
+            // Opted In also matches ONLY formatted (555) 123-4567
+            await bridge.OnConsentChanged(
+                {
+                    Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                    EntityName: 'MJ_BizApps_Common: People',
+                    PreferenceID: PREF_MARKETING_ID,
+                    SenderID: SENDER_ORG_A_ID,
+                    ChannelID: SMS_CHANNEL_ID,
+                    CommunicationLogID: COMM_LOG_ID,
+                    State: 'Opted In',
+                    ConsentAt: t2,
+                    Source: 'Preference Center',
+                },
+                SYSTEM_USER,
+            );
+            expect(consents.find((c) => c.ContactMethodID === METHOD_1_ID)?.ConsentStatus).toBe('Opted In');
+            expect(consents.find((c) => c.ContactMethodID === METHOD_2_ID)).toBeUndefined();
+        });
+
+        it('Concurrency unmocked: Opted Out losing a unique-constraint insert race to Opted In retries and persists Opted Out', async () => {
+            const t1 = new Date('2026-12-22T12:00:00Z');
+            const t2 = new Date('2026-12-22T12:00:01Z');
+            const { provider, consents } = makeFullInMemoryProvider({
+                methods: [{ ID: METHOD_1_ID, PersonID: PERSON_ID, Value: 'race@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID }],
+                commLogs: [{ ID: COMM_LOG_ID, RecipientAddress: 'race@example.test' }],
+                failFirstConsentSaveWith: 'error: duplicate key value violates unique constraint uq_contactmethodconsent_method_purpose_organization (23505)',
+                injectRaceConsentOnFirstSave: {
+                    ID: CONSENT_1_ID,
+                    ContactMethodID: METHOD_1_ID,
+                    ConsentPurposeID: MARKETING_PURPOSE_ID,
+                    RequestingOrganizationID: ORG_A_ID,
+                    ConsentStatus: 'Opted In',
+                    history: [
+                        {
+                            ContactMethodConsentID: CONSENT_1_ID,
+                            NewConsentStatus: 'Opted In',
+                            ConsentStatusAt: t1,
+                            RecordedByUserID: null,
+                            ConsentDetails: null,
+                        },
+                    ],
+                },
+            });
+            Metadata.Provider = provider;
+            vi.spyOn(WellKnownUserSource.Instance, 'GetSystemUser').mockResolvedValue(SYSTEM_USER);
+            await ContactPreferenceEngine.Instance.Config(true, ACTING_USER, provider);
+
+            const bridge = new BizAppsCommonConsentBridge();
+            await bridge.OnConsentChanged(
+                {
+                    Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                    EntityName: 'MJ_BizApps_Common: People',
+                    PreferenceID: PREF_MARKETING_ID,
+                    SenderID: SENDER_ORG_A_ID,
+                    ChannelID: EMAIL_CHANNEL_ID,
+                    CommunicationLogID: COMM_LOG_ID,
+                    State: 'Opted Out',
+                    ConsentAt: t2,
+                    Source: 'Admin',
+                },
+                ACTING_USER,
+            );
+
+            expect(consents).toHaveLength(1);
+            expect(consents[0].ConsentStatus).toBe('Opted Out');
+            expect(consents[0].history).toHaveLength(2);
+            expect(consents[0].history[1].RecordedByUserID).toBe(ACTING_USER.ID);
+        });
     });
 });

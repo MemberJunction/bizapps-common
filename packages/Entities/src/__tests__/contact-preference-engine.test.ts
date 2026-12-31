@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { IRunViewProvider, RunViewParams } from '@memberjunction/core';
+import type { IMetadataProvider, IRunViewProvider, RunViewParams } from '@memberjunction/core';
 import { ConsentRow, ContactPreferenceEngine } from '../contact-preference-engine.js';
+import { IsUniqueConstraintError } from '../sql-error-utils.js';
 
 const METHOD = '11111111-1111-1111-1111-111111111111';
 const PURPOSE = '22222222-2222-2222-2222-222222222222';
@@ -177,6 +178,7 @@ describe('ContactPreferenceEngine.SetConsent and OptOutByValue RecordedByUserID 
         Object.defineProperty(engine, 'Purposes', { value: [{ ID: 'purpose-mkt', Name: 'Marketing', IsActive: true, Sequence: 10 }] });
         Object.defineProperty(engine, 'findOrCreateConsent', { value: vi.fn(async () => fakeConsent) });
         Object.defineProperty(engine, 'findContactMethodIDsByValue', { value: vi.fn(async () => methodIDs) });
+        Object.defineProperty(engine, 'loadNarrowerOptedInConsents', { value: vi.fn(async () => []) });
         return { engine, queuedRows, fakeConsent };
     }
 
@@ -219,6 +221,7 @@ describe('ContactPreferenceEngine.SetConsent and OptOutByValue RecordedByUserID 
             'acting-user-456',
         );
         expect(withActor.Matched).toBe(2);
+        expect(withActor.MatchedIDs).toEqual(['method-1', 'method-2']);
         expect(withActor.Changed).toBe(2);
         expect(queuedRows.map((r) => r.RecordedByUserID)).toEqual(['acting-user-456', 'acting-user-456']);
 
@@ -232,6 +235,370 @@ describe('ContactPreferenceEngine.SetConsent and OptOutByValue RecordedByUserID 
             undefined,
         );
         expect(sixArg.Matched).toBe(2);
+        expect(sixArg.MatchedIDs).toEqual(['method-1', 'method-2']);
         expect(queuedRows.map((r) => r.RecordedByUserID)).toEqual(['system-user-id', 'system-user-id']);
+    });
+});
+
+describe('IsUniqueConstraintError shared helper', () => {
+    it('matches SQL Server 2627/2601, PostgreSQL 23505, generic phrases, and named constraints', () => {
+        expect(IsUniqueConstraintError('Violation of UNIQUE KEY constraint UQ_ContactMethodConsent_Method_Purpose_Organization (2627)')).toBe(true);
+        expect(IsUniqueConstraintError('Cannot insert duplicate key row (2601)')).toBe(true);
+        expect(IsUniqueConstraintError('error: duplicate key value violates unique constraint (23505)')).toBe(true);
+        expect(
+            IsUniqueConstraintError('custom_constraint failed', ['custom_constraint']),
+        ).toBe(true);
+        expect(IsUniqueConstraintError('Connection timeout while reading table')).toBe(false);
+    });
+});
+
+describe('ContactPreferenceEngine unconditional wide opt-out cascade and concurrency retry', () => {
+    interface InMemoryConsentRecord {
+        ID: string;
+        ContactMethodID: string;
+        ConsentPurposeID: string | null;
+        RequestingOrganizationID: string | null;
+        ConsentStatus: 'Opted In' | 'Opted Out' | 'Not Specified';
+        history: Array<{ NewConsentStatus: string; ConsentStatusAt: Date; RecordedByUserID: string | null }>;
+    }
+
+    function makeInMemoryConsentEngine(options?: {
+        initial?: InMemoryConsentRecord[];
+        transactional?: boolean;
+        failFirstSaveWith?: string;
+        injectRaceRowOnFirstSave?: InMemoryConsentRecord;
+        failCascadeForID?: string;
+    }) {
+        const store: InMemoryConsentRecord[] = (options?.initial ?? []).map((r) => ({
+            ...r,
+            history: [...r.history],
+        }));
+        let nextId = 100;
+        let saveCount = 0;
+        let txBegins = 0;
+        let txCommits = 0;
+        let txRollbacks = 0;
+        let snapshot: InMemoryConsentRecord[] | null = null;
+        const runViewCalls: RunViewParams[] = [];
+
+        const wrapRecord = (rec: InMemoryConsentRecord, isNew: boolean) => {
+            const pendingHistory: Array<{ NewConsentStatus: string; ConsentStatusAt: Date; RecordedByUserID: string | null }> = [];
+            const entity = {
+                get ID() { return rec.ID; },
+                get ContactMethodID() { return rec.ContactMethodID; },
+                set ContactMethodID(v: string) { rec.ContactMethodID = v; },
+                get ConsentPurposeID() { return rec.ConsentPurposeID; },
+                set ConsentPurposeID(v: string | null) { rec.ConsentPurposeID = v; },
+                get RequestingOrganizationID() { return rec.RequestingOrganizationID; },
+                set RequestingOrganizationID(v: string | null) { rec.RequestingOrganizationID = v; },
+                get ConsentStatus() { return rec.ConsentStatus; },
+                set ConsentStatus(v: 'Opted In' | 'Opted Out' | 'Not Specified') { rec.ConsentStatus = v; },
+                History: { Load: vi.fn(async () => true) },
+                NewRecord: vi.fn(() => undefined),
+                IsLatestChange: vi.fn((at: Date) => {
+                    if (rec.history.length === 0) return true;
+                    const maxMs = Math.max(...rec.history.map((h) => h.ConsentStatusAt.getTime()));
+                    return at.getTime() >= maxMs;
+                }),
+                RecordConsentChange: vi.fn(async (_source: string | null, at: Date) => {
+                    const row = {
+                        NewConsentStatus: rec.ConsentStatus,
+                        ConsentStatusAt: at,
+                        RecordedByUserID: 'system-user-id' as string | null,
+                    };
+                    pendingHistory.push(row);
+                    return row;
+                }),
+                LatestResult: undefined as { CompleteMessage?: string } | undefined,
+                Save: vi.fn(async () => {
+                    saveCount++;
+                    if (saveCount === 1 && options?.failFirstSaveWith) {
+                        if (options.injectRaceRowOnFirstSave) {
+                            store.push({
+                                ...options.injectRaceRowOnFirstSave,
+                                history: [...options.injectRaceRowOnFirstSave.history],
+                            });
+                        }
+                        entity.LatestResult = { CompleteMessage: options.failFirstSaveWith };
+                        return false;
+                    }
+                    if (options?.failCascadeForID && rec.ID === options.failCascadeForID) {
+                        entity.LatestResult = { CompleteMessage: 'simulated cascade save failure' };
+                        return false;
+                    }
+                    if (isNew) {
+                        store.push(rec);
+                        isNew = false;
+                    }
+                    rec.history.push(...pendingHistory);
+                    pendingHistory.length = 0;
+                    return true;
+                }),
+            };
+            return entity;
+        };
+
+        const matchesFilter = (rec: InMemoryConsentRecord, filter: string): boolean => {
+            const cmMatch = filter.match(/ContactMethodID='([^']+)'/i);
+            if (cmMatch && rec.ContactMethodID.toLowerCase() !== cmMatch[1].toLowerCase()) return false;
+            if (/ConsentStatus='Opted In'/i.test(filter) && rec.ConsentStatus !== 'Opted In') return false;
+            if (/\(ConsentPurposeID IS NOT NULL OR RequestingOrganizationID IS NOT NULL\)/i.test(filter)) {
+                return rec.ConsentPurposeID !== null || rec.RequestingOrganizationID !== null;
+            }
+            if (/ConsentPurposeID IS NOT NULL/i.test(filter) && rec.ConsentPurposeID === null) return false;
+            if (/RequestingOrganizationID IS NOT NULL/i.test(filter) && rec.RequestingOrganizationID === null) return false;
+            if (/ConsentPurposeID IS NULL/i.test(filter) && rec.ConsentPurposeID !== null) return false;
+            if (/RequestingOrganizationID IS NULL/i.test(filter) && rec.RequestingOrganizationID !== null) return false;
+            const purpEq = filter.match(/ConsentPurposeID='([^']+)'/i);
+            if (purpEq && (rec.ConsentPurposeID ?? '').toLowerCase() !== purpEq[1].toLowerCase()) return false;
+            const orgEq = filter.match(/RequestingOrganizationID='([^']+)'/i);
+            if (orgEq && (rec.RequestingOrganizationID ?? '').toLowerCase() !== orgEq[1].toLowerCase()) return false;
+            return true;
+        };
+
+        const provider: Record<string, unknown> = {
+            RunView: vi.fn(async (params: RunViewParams) => {
+                runViewCalls.push(params);
+                const filter = typeof params.ExtraFilter === 'string' ? params.ExtraFilter : '';
+                const hits = store.filter((r) => matchesFilter(r, filter));
+                return {
+                    Success: true,
+                    Results: hits.map((r) => wrapRecord(r, false)),
+                };
+            }),
+            GetEntityObject: vi.fn(async () => {
+                const fresh: InMemoryConsentRecord = {
+                    ID: `consent-${++nextId}`,
+                    ContactMethodID: '',
+                    ConsentPurposeID: null,
+                    RequestingOrganizationID: null,
+                    ConsentStatus: 'Not Specified',
+                    history: [],
+                };
+                return wrapRecord(fresh, true);
+            }),
+        };
+
+        if (options?.transactional) {
+            provider.SupportsEntityTransactions = true;
+            provider.BeginEntityTransaction = vi.fn(async () => {
+                txBegins++;
+                snapshot = store.map((r) => ({ ...r, history: [...r.history] }));
+                return {
+                    Commit: vi.fn(async () => {
+                        txCommits++;
+                        snapshot = null;
+                    }),
+                    Rollback: vi.fn(async () => {
+                        txRollbacks++;
+                        if (snapshot) {
+                            store.length = 0;
+                            store.push(...snapshot);
+                            snapshot = null;
+                        }
+                    }),
+                };
+            });
+        }
+
+        const engine = Object.create(ContactPreferenceEngine.prototype) as ContactPreferenceEngine;
+        Object.defineProperty(engine, 'EnsureLoaded', { value: async () => undefined });
+        Object.defineProperty(engine, 'Purposes', {
+            value: [{ ID: PURPOSE, Name: 'Marketing', IsActive: true, Sequence: 10 }],
+        });
+        Object.defineProperty(engine, 'RunViewProviderToUse', { value: provider as unknown as IRunViewProvider });
+        Object.defineProperty(engine, 'ProviderToUse', { value: provider as unknown as IMetadataProvider });
+
+        return {
+            engine,
+            store,
+            runViewCalls,
+            txStats: () => ({ txBegins, txCommits, txRollbacks }),
+        };
+    }
+
+    it('unconditionally cascades wide (null, OrgA) opt-out to older narrower (Marketing, OrgA) Opted In inside a transaction while leaving OrgB untouched', async () => {
+        const t1 = new Date('2026-12-10T00:00:00Z');
+        const t2 = new Date('2026-12-20T00:00:00Z');
+        const { engine, store, txStats } = makeInMemoryConsentEngine({
+            transactional: true,
+            initial: [
+                {
+                    ID: 'c-mkt-orga',
+                    ContactMethodID: METHOD,
+                    ConsentPurposeID: PURPOSE,
+                    RequestingOrganizationID: ORG_A,
+                    ConsentStatus: 'Opted In',
+                    history: [{ NewConsentStatus: 'Opted In', ConsentStatusAt: t1, RecordedByUserID: null }],
+                },
+                {
+                    ID: 'c-mkt-orgb',
+                    ContactMethodID: METHOD,
+                    ConsentPurposeID: PURPOSE,
+                    RequestingOrganizationID: ORG_B,
+                    ConsentStatus: 'Opted In',
+                    history: [{ NewConsentStatus: 'Opted In', ConsentStatusAt: t1, RecordedByUserID: null }],
+                },
+            ],
+        });
+
+        const res = await engine.SetConsent({
+            ContactMethodID: METHOD,
+            Purpose: null,
+            RequestingOrganizationID: ORG_A,
+            Status: 'Opted Out',
+            Source: 'Unsubscribe Link',
+            At: t2,
+            RecordedByUserID: null,
+        });
+
+        expect(res.Success).toBe(true);
+        expect(res.StatusChanged).toBe(true);
+        expect(txStats()).toEqual({ txBegins: 1, txCommits: 1, txRollbacks: 0 });
+
+        expect(store.find((r) => r.ID === 'c-mkt-orga')?.ConsentStatus).toBe('Opted Out');
+        expect(store.find((r) => r.ID === 'c-mkt-orgb')?.ConsentStatus).toBe('Opted In');
+        expect(
+            ContactPreferenceEngine.ResolveConsentForScope(store, {
+                PurposeID: PURPOSE,
+                RequestingOrganizationID: ORG_A,
+            })?.ConsentStatus,
+        ).toBe('Opted Out');
+
+        // A later narrower Opted In (T3 > T2) still wins on the specificity ladder
+        const t3 = new Date('2026-12-25T00:00:00Z');
+        const reOptIn = await engine.SetConsent({
+            ContactMethodID: METHOD,
+            Purpose: 'Marketing',
+            RequestingOrganizationID: ORG_A,
+            Status: 'Opted In',
+            Source: 'Web Form',
+            At: t3,
+        });
+        expect(reOptIn.Success).toBe(true);
+        expect(
+            ContactPreferenceEngine.ResolveConsentForScope(store, {
+                PurposeID: PURPOSE,
+                RequestingOrganizationID: ORG_A,
+            })?.ConsentStatus,
+        ).toBe('Opted In');
+    });
+
+    it('cascades wide (Marketing, null) and (null, null) opt-outs while preserving a strictly newer narrower Opted In', async () => {
+        const t1 = new Date('2026-12-10T00:00:00Z');
+        const t2 = new Date('2026-12-20T00:00:00Z');
+        const t3 = new Date('2026-12-25T00:00:00Z');
+        const { engine, store } = makeInMemoryConsentEngine({
+            initial: [
+                {
+                    ID: 'c-older-orga',
+                    ContactMethodID: METHOD,
+                    ConsentPurposeID: PURPOSE,
+                    RequestingOrganizationID: ORG_A,
+                    ConsentStatus: 'Opted In',
+                    history: [{ NewConsentStatus: 'Opted In', ConsentStatusAt: t1, RecordedByUserID: null }],
+                },
+                {
+                    ID: 'c-newer-orgb',
+                    ContactMethodID: METHOD,
+                    ConsentPurposeID: PURPOSE,
+                    RequestingOrganizationID: ORG_B,
+                    ConsentStatus: 'Opted In',
+                    history: [{ NewConsentStatus: 'Opted In', ConsentStatusAt: t3, RecordedByUserID: null }],
+                },
+            ],
+        });
+
+        // Wide (Marketing, null) at t2 closes older (Marketing, OrgA) at t1, does NOT overwrite newer (Marketing, OrgB) at t3
+        const res = await engine.SetConsent({
+            ContactMethodID: METHOD,
+            Purpose: 'Marketing',
+            RequestingOrganizationID: null,
+            Status: 'Opted Out',
+            Source: 'Unsubscribe Link',
+            At: t2,
+        });
+        expect(res.Success).toBe(true);
+        expect(store.find((r) => r.ID === 'c-older-orga')?.ConsentStatus).toBe('Opted Out');
+        expect(store.find((r) => r.ID === 'c-newer-orgb')?.ConsentStatus).toBe('Opted In');
+
+        // Wide (null, null) at t3+1s closes remaining narrower (Marketing, OrgB) too
+        const t4 = new Date('2026-12-26T00:00:00Z');
+        const resAll = await engine.SetConsent({
+            ContactMethodID: METHOD,
+            Purpose: null,
+            RequestingOrganizationID: null,
+            Status: 'Opted Out',
+            Source: 'Unsubscribe Link',
+            At: t4,
+        });
+        expect(resAll.Success).toBe(true);
+        expect(store.find((r) => r.ID === 'c-newer-orgb')?.ConsentStatus).toBe('Opted Out');
+    });
+
+    it('rolls back the wide opt-out transaction if cascading a narrower Opted In row fails', async () => {
+        const t1 = new Date('2026-12-10T00:00:00Z');
+        const t2 = new Date('2026-12-20T00:00:00Z');
+        const { engine, store, txStats } = makeInMemoryConsentEngine({
+            transactional: true,
+            failCascadeForID: 'c-mkt-orga',
+            initial: [
+                {
+                    ID: 'c-mkt-orga',
+                    ContactMethodID: METHOD,
+                    ConsentPurposeID: PURPOSE,
+                    RequestingOrganizationID: ORG_A,
+                    ConsentStatus: 'Opted In',
+                    history: [{ NewConsentStatus: 'Opted In', ConsentStatusAt: t1, RecordedByUserID: null }],
+                },
+            ],
+        });
+
+        const res = await engine.SetConsent({
+            ContactMethodID: METHOD,
+            Purpose: null,
+            RequestingOrganizationID: ORG_A,
+            Status: 'Opted Out',
+            Source: 'Unsubscribe Link',
+            At: t2,
+        });
+        expect(res.Success).toBe(false);
+        expect(res.ErrorMessage).toContain('failed cascading wide opt-out');
+        expect(txStats()).toEqual({ txBegins: 1, txCommits: 0, txRollbacks: 1 });
+        expect(store).toHaveLength(1);
+        expect(store[0].ConsentStatus).toBe('Opted In');
+    });
+
+    it('retries on unique-constraint race (2627/23505) with CacheLocal: false so an Opted Out losing an insert race to Opted In still persists Opted Out', async () => {
+        const t1 = new Date('2026-12-20T00:00:00Z');
+        const t2 = new Date('2026-12-20T00:00:01Z');
+        const { engine, store, runViewCalls } = makeInMemoryConsentEngine({
+            failFirstSaveWith: 'Violation of UNIQUE KEY constraint UQ_ContactMethodConsent_Method_Purpose_Organization (2627)',
+            injectRaceRowOnFirstSave: {
+                ID: 'c-raced-optin',
+                ContactMethodID: METHOD,
+                ConsentPurposeID: PURPOSE,
+                RequestingOrganizationID: ORG_A,
+                ConsentStatus: 'Opted In',
+                history: [{ NewConsentStatus: 'Opted In', ConsentStatusAt: t1, RecordedByUserID: null }],
+            },
+        });
+
+        const res = await engine.SetConsent({
+            ContactMethodID: METHOD,
+            Purpose: 'Marketing',
+            RequestingOrganizationID: ORG_A,
+            Status: 'Opted Out',
+            Source: 'Unsubscribe Link',
+            At: t2,
+        });
+
+        expect(res.Success).toBe(true);
+        expect(res.StatusChanged).toBe(true);
+        expect(store).toHaveLength(1);
+        expect(store[0].ID).toBe('c-raced-optin');
+        expect(store[0].ConsentStatus).toBe('Opted Out');
+        expect(store[0].history).toHaveLength(2);
+        expect(runViewCalls.some((c) => c.CacheLocal === false)).toBe(true);
     });
 });

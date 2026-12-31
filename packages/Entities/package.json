@@ -5,6 +5,16 @@
   "description": "MJ BizApps Common Entity Subclasses",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./sql-error-utils": {
+      "types": "./dist/sql-error-utils.d.ts",
+      "default": "./dist/sql-error-utils.js"
+    }
+  },
   "publishConfig": {
     "access": "public"
   },

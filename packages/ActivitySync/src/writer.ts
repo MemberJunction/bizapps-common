@@ -26,6 +26,7 @@ import type {
     mjBizAppsCommonActivityEntity,
     mjBizAppsCommonActivityLinkEntity,
 } from '@mj-biz-apps/common-entities';
+import { IsUniqueConstraintError } from '@mj-biz-apps/common-entities/sql-error-utils';
 
 import { AcquireActivityRowLock, AcquireICalUIDTransactionLock, WithActivityKeyLock } from './activity-lock.js';
 import type { ResolvedParty, UnresolvedParty, ActivityWriteContext } from './BaseActivitySyncExtension.js';
@@ -190,17 +191,13 @@ export function FindDuplicateActivityCandidate(
     return null;
 }
 
+const ACTIVITY_UNIQUE_CONSTRAINTS = [
+    'uq_activity_icaluid_startedat',
+    'uq_activity_external',
+] as const;
+
 function isUniqueConstraintError(message: string): boolean {
-    const lower = message.toLowerCase();
-    return (
-        lower.includes('uq_activity_icaluid_startedat') ||
-        lower.includes('uq_activity_external') ||
-        lower.includes('duplicate key') ||
-        lower.includes('unique constraint') ||
-        lower.includes('23505') ||
-        lower.includes('2601') ||
-        lower.includes('2627')
-    );
+    return IsUniqueConstraintError(message, ACTIVITY_UNIQUE_CONSTRAINTS);
 }
 
 function buildWriteLockKey(dedupeKey: ActivityDedupeKey | null): string | null {
