@@ -1196,5 +1196,105 @@ describe('BizAppsCommonConsentBridge', () => {
 
         expect(optOutSpy).toHaveBeenCalledTimes(1);
         expect(optOutSpy.mock.calls[0][5]).toBe(ACTING_USER);
+        expect(optOutSpy.mock.calls[0][6]).toBe(ACTING_USER.ID);
+    });
+
+    it('skips Opted In without widening to general scope when PreferenceID maps to an unconfigured purpose or returns no row', async () => {
+        const provider = makeMockProvider({
+            methods: [{ ID: METHOD_1_ID, PersonID: PERSON_ID, Value: 'work@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID }],
+            commLogs: [{ ID: COMM_LOG_ID, RecipientAddress: 'work@example.test' }],
+            preferences: [{ ID: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', MessageClass: 'Operational' }],
+        });
+        Metadata.Provider = provider;
+        vi.spyOn(WellKnownUserSource.Instance, 'GetSystemUser').mockResolvedValue(SYSTEM_USER);
+        vi.spyOn(ContactPreferenceEngine.Instance, 'Config').mockResolvedValue(undefined);
+        const setConsentSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'SetConsent').mockResolvedValue({ Success: true, StatusChanged: true });
+
+        const bridge = new BizAppsCommonConsentBridge();
+        // 1. Operational preference not seeded in Common purposes -> write nothing
+        await bridge.OnConsentChanged(
+            {
+                Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                EntityName: 'MJ_BizApps_Common: People',
+                PreferenceID: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                SenderID: SENDER_ORG_A_ID,
+                ChannelID: EMAIL_CHANNEL_ID,
+                CommunicationLogID: COMM_LOG_ID,
+                State: 'Opted In',
+                ConsentAt: new Date('2026-12-22T12:00:00Z'),
+                Source: 'Preference Center',
+            },
+            ACTING_USER,
+        );
+        expect(setConsentSpy).not.toHaveBeenCalled();
+
+        // 2. Deleted or reader-hidden PreferenceID (0 rows returned) -> write nothing
+        await bridge.OnConsentChanged(
+            {
+                Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                EntityName: 'MJ_BizApps_Common: People',
+                PreferenceID: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+                SenderID: SENDER_ORG_A_ID,
+                ChannelID: EMAIL_CHANNEL_ID,
+                CommunicationLogID: COMM_LOG_ID,
+                State: 'Opted In',
+                ConsentAt: new Date('2026-12-22T12:00:00Z'),
+                Source: 'Preference Center',
+            },
+            ACTING_USER,
+        );
+        expect(setConsentSpy).not.toHaveBeenCalled();
+    });
+
+    it('reads catalogs, preference, and sender as contextUser while reading CommunicationLog as System user and passing RecordedByUserID', async () => {
+        const recordedCalls: Array<{ entity: string; userID?: string }> = [];
+        const baseProvider = makeMockProvider({
+            methods: [{ ID: METHOD_1_ID, PersonID: PERSON_ID, Value: 'work@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID }],
+            commLogs: [{ ID: COMM_LOG_ID, RecipientAddress: 'work@example.test' }],
+            preferences: [{ ID: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', MessageClass: 'Marketing' }],
+        });
+        const origRunView = baseProvider.RunView.bind(baseProvider);
+        const origRunViews = baseProvider.RunViews.bind(baseProvider);
+        baseProvider.RunView = (async (params: { EntityName?: string }, user?: UserInfo) => {
+            recordedCalls.push({ entity: params.EntityName ?? '', userID: user?.ID });
+            return origRunView(params as never, user);
+        }) as typeof baseProvider.RunView;
+        baseProvider.RunViews = (async (paramsList: Array<{ EntityName?: string }>, user?: UserInfo) => {
+            for (const p of paramsList) {
+                recordedCalls.push({ entity: p.EntityName ?? '', userID: user?.ID });
+            }
+            return origRunViews(paramsList as never, user);
+        }) as typeof baseProvider.RunViews;
+
+        Metadata.Provider = baseProvider;
+        vi.spyOn(WellKnownUserSource.Instance, 'GetSystemUser').mockResolvedValue(SYSTEM_USER);
+        vi.spyOn(ContactPreferenceEngine.Instance, 'Config').mockResolvedValue(undefined);
+        const setConsentSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'SetConsent').mockResolvedValue({ Success: true, StatusChanged: true });
+
+        const bridge = new BizAppsCommonConsentBridge();
+        await bridge.OnConsentChanged(
+            {
+                Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                EntityName: 'MJ_BizApps_Common: People',
+                PreferenceID: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+                SenderID: SENDER_ORG_A_ID,
+                ChannelID: EMAIL_CHANNEL_ID,
+                CommunicationLogID: COMM_LOG_ID,
+                State: 'Opted In',
+                ConsentAt: new Date('2026-12-22T12:00:00Z'),
+                Source: 'Preference Center',
+            },
+            ACTING_USER,
+        );
+
+        const byEntity = new Map(recordedCalls.map((c) => [c.entity, c.userID]));
+        expect(byEntity.get('MJ_BizApps_Common: Contact Types')).toBe(ACTING_USER.ID);
+        expect(byEntity.get('MJ_BizApps_Common: Consent Purposes')).toBe(ACTING_USER.ID);
+        expect(byEntity.get('MJ: Communication Preferences')).toBe(ACTING_USER.ID);
+        expect(byEntity.get('MJ: Communication Senders')).toBe(ACTING_USER.ID);
+        expect(byEntity.get('MJ: Communication Logs')).toBe(SYSTEM_USER.ID);
+        expect(setConsentSpy).toHaveBeenCalledTimes(1);
+        expect(setConsentSpy.mock.calls[0][0].RecordedByUserID).toBe(ACTING_USER.ID);
+        expect(setConsentSpy.mock.calls[0][1]).toBe(SYSTEM_USER);
     });
 });

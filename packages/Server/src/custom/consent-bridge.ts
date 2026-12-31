@@ -27,10 +27,23 @@
  *   - a caller who cannot read a principal's contact methods receives `{ State: 'Unknown' }`; and
  *   - a row filter hiding a purpose-specific `'Opted Out'` row can leave a visible general
  *     `'Opted In'` row, causing this bridge to answer `'Opted In'`.
- * - **`OnConsentChanged` (write path)** executes Common consent writes as
- *   `WellKnownUserSource.Instance.GetSystemUser()` because `UI` holds read-only permissions on
- *   `Contact Method Consents` and `Contact Method Consent Histories`, and records the acting
- *   `contextUser.ID` inside `ConsentDetails` JSON for auditability.
+ * - **`OnConsentChanged` (inbound sync)** splits reads and writes by least privilege:
+ *   1. Reference catalog, preference, and sender-to-organization reads (`Contact Types`,
+ *      `Consent Purposes`, `MJ: Communication Preferences`, `MJ: Communication Senders`,
+ *      `MJ: Communication Sender Types`, and mirrored `Organizations`) run as the caller's
+ *      `contextUser`. If the caller cannot read a catalog, the read fails, this bridge throws,
+ *      and Core records a bridge error.
+ *   2. Reading `MJ: Communication Logs` (`RecipientAddress`) uses `resolveCommunicationLogReadUser`
+ *      (`WellKnownUserSource.Instance.GetSystemUserOr`), matching MJ Core's `ResolveErasureLogUser`
+ *      in `CommsActivityWorker`, because the `UI: Own Communication Logs` policy hides send logs
+ *      from users who did not own the originating run.
+ *   3. Common consent writes (`OptOutByValue` / `SetConsent`, including their contact-method and
+ *      existing-consent/history upsert reads) run as `WellKnownUserSource.Instance.GetSystemUserOr`
+ *      because `UI` holds read-only permissions on `Contact Method Consents` and
+ *      `Contact Method Consent Histories` (Common ships no row filter on `Contact Methods`; using
+ *      the write user also ensures host-added filters or non-read callers do not silently drop an
+ *      unsubscribe). Every written history row records the acting `contextUser.ID` in
+ *      `RecordedByUserID` as well as in `ConsentDetails` JSON.
  *
  * ## Address Case-Sensitivity on PostgreSQL
  *
@@ -376,17 +389,31 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
 
         const writeUser = await this.resolveSystemWriteUser(provider, contextUser);
         const rv = RunView.FromMetadataProvider(provider);
-        const refData = await this.getReferenceData(provider, rv, writeUser);
+        // Rows 1-3 (catalogs, preference lookup, sender-to-organization mapping) run as the caller.
+        const refData = await this.getReferenceData(provider, rv, contextUser);
 
         // Configure ContactPreferenceEngine with writeUser + active provider so writes run cleanly under System user.
         const engine = ContactPreferenceEngine.Instance;
         await engine.Config(false, writeUser, provider);
 
-        // Resolve Purpose from event.PreferenceID -> MessageClass.
-        const purposeName = await this.resolvePurposeNameForEvent(event.PreferenceID ?? null, refData.purposes, rv, writeUser);
-        // Resolve RequestingOrganizationID from event.SenderID (null when unmapped -> general scope, fail-closed).
+        // Resolve Purpose from event.PreferenceID -> MessageClass (as caller).
+        const { purposeName, unmapped: purposeUnmapped } = await this.resolvePurposeNameForEvent(
+            event.PreferenceID ?? null,
+            refData.purposes,
+            rv,
+            contextUser,
+        );
+        // Never widen an unmapped or missing PreferenceID opt-in to general scope (Purpose = null).
+        if (event.State === 'Opted In' && purposeUnmapped) {
+            LogStatus(
+                `BizAppsCommonConsentBridge: skipping Opted In sync for ${entityName} ${event.Principal.RecordID} because PreferenceID ${event.PreferenceID} did not resolve to a configured Common consent purpose.`,
+            );
+            return;
+        }
+
+        // Resolve RequestingOrganizationID from event.SenderID (as caller; null when unmapped -> general scope, fail-closed).
         const requestingOrgID = event.SenderID
-            ? await this.resolveSenderOrganizationID(event.SenderID, provider, rv, refData, writeUser)
+            ? await this.resolveSenderOrganizationID(event.SenderID, provider, rv, refData, contextUser)
             : null;
 
         const consentSource = MapCoreConsentSource(event.Source, event.State);
@@ -397,11 +424,12 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
             ChannelID: event.ChannelID ?? null,
             CommunicationLogID: event.CommunicationLogID ?? null,
             OriginBridgeKey: event.OriginBridgeKey ?? null,
-            ActingUserID: contextUser?.ID ?? null,
+            ActingUserID: contextUser.ID,
         });
 
+        const logReadUser = await this.resolveCommunicationLogReadUser(provider, contextUser);
         const recipientAddress = event.CommunicationLogID
-            ? await this.loadCommunicationLogRecipientAddress(event.CommunicationLogID, rv, writeUser)
+            ? await this.loadCommunicationLogRecipientAddress(event.CommunicationLogID, rv, logReadUser)
             : null;
 
         const errors: string[] = [];
@@ -418,6 +446,7 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
                     event.ConsentAt,
                     consentDetails,
                     writeUser,
+                    contextUser.ID,
                 );
                 if (out.Errors.length > 0) {
                     for (const err of out.Errors) {
@@ -455,6 +484,7 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
                             Source: consentSource,
                             Details: consentDetails,
                             At: event.ConsentAt,
+                            RecordedByUserID: contextUser.ID,
                         },
                         writeUser,
                     );
@@ -509,6 +539,7 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
                     Source: consentSource,
                     Details: consentDetails,
                     At: event.ConsentAt,
+                    RecordedByUserID: contextUser.ID,
                 },
                 writeUser,
             );
@@ -526,16 +557,23 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
         }
     }
 
+    /**
+     * Resolves the System user for mirroring Core consent writes into Common's consent tables
+     * (where `UI` is read-only), falling back to `fallbackUser` when no System user is seeded.
+     */
     private async resolveSystemWriteUser(provider: IMetadataProvider, fallbackUser: UserInfo): Promise<UserInfo> {
-        try {
-            const sysUser = await WellKnownUserSource.Instance.GetSystemUser(provider);
-            if (sysUser) {
-                return sysUser;
-            }
-        } catch (err) {
-            LogError(`BizAppsCommonConsentBridge: WellKnownUserSource.GetSystemUser() failed, falling back to contextUser: ${err instanceof Error ? err.message : String(err)}`);
-        }
-        return fallbackUser;
+        return WellKnownUserSource.Instance.GetSystemUserOr(provider, fallbackUser);
+    }
+
+    /**
+     * Resolves the user for reading `MJ: Communication Logs.RecipientAddress` during inbound
+     * consent sync. MJ's sensitive policy `UI: Own Communication Logs` restricts `UI` readers to
+     * logs of communication runs they own, whereas the person recording an unsubscribe is normally
+     * not the owner of the run that sent the message. Mirrors MJ Core's `ResolveErasureLogUser` in
+     * `CommsActivityWorker` by reading through `WellKnownUserSource.Instance.GetSystemUserOr`.
+     */
+    private async resolveCommunicationLogReadUser(provider: IMetadataProvider, fallbackUser: UserInfo): Promise<UserInfo> {
+        return WellKnownUserSource.Instance.GetSystemUserOr(provider, fallbackUser);
     }
 
     private resolveEntityName(entityID: string, entityName: string | undefined, provider: IMetadataProvider | null | undefined): string | null {
@@ -604,9 +642,12 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
         purposes: ReadonlyArray<ConsentPurposeRow>,
         rv: RunView,
         user: UserInfo,
-    ): Promise<string | null> {
-        if (!preferenceID || !IsValidUUID(preferenceID)) {
-            return null;
+    ): Promise<{ purposeName: string | null; unmapped: boolean }> {
+        if (!preferenceID) {
+            return { purposeName: null, unmapped: false };
+        }
+        if (!IsValidUUID(preferenceID)) {
+            return { purposeName: null, unmapped: true };
         }
         const prefRes = await rv.RunView<PreferenceRow>(
             {
@@ -624,10 +665,10 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
         }
         const messageClass = prefRes.Results?.[0]?.MessageClass;
         if (!messageClass) {
-            return null;
+            return { purposeName: null, unmapped: true };
         }
         const match = purposes.find((p) => p.Name.trim().toLowerCase() === messageClass.toLowerCase());
-        return match ? match.Name : null;
+        return match ? { purposeName: match.Name, unmapped: false } : { purposeName: null, unmapped: true };
     }
 
     private async getReferenceData(

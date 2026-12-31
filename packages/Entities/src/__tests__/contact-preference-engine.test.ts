@@ -157,3 +157,81 @@ describe('ContactPreferenceEngine RLS-safe two-step consent reads', () => {
         expect(runView).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('ContactPreferenceEngine.SetConsent and OptOutByValue RecordedByUserID attribution', () => {
+    function makeWriteEngine(methodIDs: string[] = ['method-1']) {
+        const queuedRows: Array<{ NewConsentStatus: string; RecordedByUserID: string | null }> = [];
+        const fakeConsent = {
+            ConsentStatus: 'Not Specified',
+            IsLatestChange: vi.fn(() => true),
+            RecordConsentChange: vi.fn(async () => {
+                const row = { NewConsentStatus: 'Not Specified', RecordedByUserID: 'system-user-id' as string | null };
+                queuedRows.push(row);
+                return row;
+            }),
+            Save: vi.fn(async () => true),
+            LatestResult: undefined,
+        };
+        const engine = Object.create(ContactPreferenceEngine.prototype) as ContactPreferenceEngine;
+        Object.defineProperty(engine, 'EnsureLoaded', { value: async () => undefined });
+        Object.defineProperty(engine, 'Purposes', { value: [{ ID: 'purpose-mkt', Name: 'Marketing', IsActive: true, Sequence: 10 }] });
+        Object.defineProperty(engine, 'findOrCreateConsent', { value: vi.fn(async () => fakeConsent) });
+        Object.defineProperty(engine, 'findContactMethodIDsByValue', { value: vi.fn(async () => methodIDs) });
+        return { engine, queuedRows, fakeConsent };
+    }
+
+    it('overrides history RecordedByUserID when SetConsent receives RecordedByUserID', async () => {
+        const { engine, queuedRows } = makeWriteEngine();
+        const res = await engine.SetConsent({
+            ContactMethodID: 'method-1',
+            Purpose: 'Marketing',
+            Status: 'Opted In',
+            Source: 'Web Form',
+            RecordedByUserID: 'acting-user-123',
+        });
+        expect(res.Success).toBe(true);
+        expect(queuedRows).toHaveLength(1);
+        expect(queuedRows[0].RecordedByUserID).toBe('acting-user-123');
+    });
+
+    it('preserves RecordConsentChange default RecordedByUserID when RecordedByUserID is omitted', async () => {
+        const { engine, queuedRows } = makeWriteEngine();
+        const res = await engine.SetConsent({
+            ContactMethodID: 'method-1',
+            Purpose: 'Marketing',
+            Status: 'Opted Out',
+            Source: 'Staff',
+        });
+        expect(res.Success).toBe(true);
+        expect(queuedRows).toHaveLength(1);
+        expect(queuedRows[0].RecordedByUserID).toBe('system-user-id');
+    });
+
+    it('forwards optional 7th recordedByUserID argument through OptOutByValue while keeping 6-arg callers unchanged', async () => {
+        const { engine, queuedRows } = makeWriteEngine(['method-1', 'method-2']);
+        const withActor = await engine.OptOutByValue(
+            'alice@example.test',
+            { Purpose: 'Marketing' },
+            'Unsubscribe Link',
+            new Date('2026-12-31T00:00:00Z'),
+            null,
+            undefined,
+            'acting-user-456',
+        );
+        expect(withActor.Matched).toBe(2);
+        expect(withActor.Changed).toBe(2);
+        expect(queuedRows.map((r) => r.RecordedByUserID)).toEqual(['acting-user-456', 'acting-user-456']);
+
+        queuedRows.length = 0;
+        const sixArg = await engine.OptOutByValue(
+            'alice@example.test',
+            { Purpose: 'Marketing' },
+            'Unsubscribe Link',
+            new Date('2026-12-31T00:00:00Z'),
+            null,
+            undefined,
+        );
+        expect(sixArg.Matched).toBe(2);
+        expect(queuedRows.map((r) => r.RecordedByUserID)).toEqual(['system-user-id', 'system-user-id']);
+    });
+});
