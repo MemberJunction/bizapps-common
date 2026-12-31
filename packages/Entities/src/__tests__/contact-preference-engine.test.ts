@@ -241,14 +241,20 @@ describe('ContactPreferenceEngine.SetConsent and OptOutByValue RecordedByUserID 
 });
 
 describe('IsUniqueConstraintError shared helper', () => {
-    it('matches SQL Server 2627/2601, PostgreSQL 23505, generic phrases, and named constraints', () => {
+    it('matches SQL Server 2627/2601, PostgreSQL 23505, structured error fields, generic phrases, and named constraints without false-matching GUIDs', () => {
         expect(IsUniqueConstraintError('Violation of UNIQUE KEY constraint UQ_ContactMethodConsent_Method_Purpose_Organization (2627)')).toBe(true);
         expect(IsUniqueConstraintError('Cannot insert duplicate key row (2601)')).toBe(true);
         expect(IsUniqueConstraintError('error: duplicate key value violates unique constraint (23505)')).toBe(true);
+        expect(IsUniqueConstraintError('Msg 2627, Level 14, State 1')).toBe(true);
+        expect(IsUniqueConstraintError({ number: 2627, message: 'unique failure' })).toBe(true);
+        expect(IsUniqueConstraintError({ originalError: { number: 2601 }, message: 'outer' })).toBe(true);
+        expect(IsUniqueConstraintError({ code: '23505', message: 'pg failure' })).toBe(true);
         expect(
             IsUniqueConstraintError('custom_constraint failed', ['custom_constraint']),
         ).toBe(true);
         expect(IsUniqueConstraintError('Connection timeout while reading table')).toBe(false);
+        // Bare digits inside a UUID must NOT false-match SQL Server 2601/2627 or PG 23505
+        expect(IsUniqueConstraintError('FK error on record 11112627-2601-4111-8111-111123505111')).toBe(false);
     });
 });
 

@@ -118,6 +118,7 @@ export { MJActivityContentCipher, LoadActivityContentCipher } from './custom/act
 export {
     BIZAPPS_COMMON_BRIDGE_KEY,
     BizAppsCommonConsentBridge,
+    IsPublicConsentSource,
     LoadBizAppsCommonConsentBridge,
     MapCoreConsentSource,
 } from './custom/consent-bridge.js';

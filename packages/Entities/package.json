@@ -13,7 +13,8 @@
     "./sql-error-utils": {
       "types": "./dist/sql-error-utils.d.ts",
       "default": "./dist/sql-error-utils.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "publishConfig": {
     "access": "public"

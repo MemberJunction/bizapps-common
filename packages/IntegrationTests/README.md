@@ -48,6 +48,7 @@ Rows are keyed by `@com-world.test` emails so they are idempotent and easy to fi
 | `activities` | A1–A7 (types, regarding/xor/unresolved links, ExternalID, sync, `SaveReturnMode`, and A7 Category B Hybrid `Activity.ArtifactID` fast-path/link/unlink/FK refusal) |
 | `party-lookup` | PL1–PL4 |
 | `company-org-mirror` | CM1–CM4 (`MJ: Companies` → `Organization` auto-mirroring, update sync, `SyncCompaniesToOrganizations` RPC, `UQ_Organization_LinkedCompanyID` uniqueness) |
+| `consent-bridge` | CB1–CB2 (GraphQL-wire checks for `ContactPreferenceEngine` wide opt-out cascade, other-org isolation, newer narrower opt-in precedence, `OptOutByValue` `MatchedIDs`, and explicit `null` `RecordedByUserID` attribution — does not invoke the server-side bridge or server transactions directly) |
 | `activity-sync` | AS-D1–D4, AS-R1–R5, AS-S1–S3, AS-C1–C5 (needs a sandbox host, below; not in the default run, so name it) |
 
 ## Activity Sync sandbox (`activity-sync`)

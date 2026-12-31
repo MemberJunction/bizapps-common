@@ -4,6 +4,7 @@ import {
     IntegrationCheckRegistry,
     type NamedCheck,
 } from '@memberjunction/testing-integration/registry';
+import { BaseEntity, LogError } from '@memberjunction/core';
 import {
     ContactPreferenceEngine,
     mjBizAppsCommonContactMethodConsentEntity,
@@ -31,6 +32,16 @@ async function loadActiveEmailContactTypeID(
     return emailType!.ID;
 }
 
+async function deleteChecked(entity: BaseEntity | null, label: string): Promise<void> {
+    if (!entity || !entity.IsSaved) {
+        return;
+    }
+    const ok = await entity.Delete();
+    if (!ok) {
+        LogError(`consent-bridge check teardown failed deleting ${label}: ${entity.LatestResult?.CompleteMessage ?? 'unknown error'}`);
+    }
+}
+
 async function deleteConsentRowsForMethod(
     ctx: Parameters<NamedCheck['Fn']>[0],
     contactMethodID: string,
@@ -47,13 +58,14 @@ async function deleteConsentRowsForMethod(
             ctx.User,
         );
         await LoadById(entity, row.ID);
-        await entity.Delete();
+        await deleteChecked(entity, `ContactMethodConsent ${row.ID}`);
     }
 }
 
 /**
  * GraphQL-wire integration checks for `ContactPreferenceEngine` consent invariants used by
- * `BizAppsCommonConsentBridge`:
+ * `BizAppsCommonConsentBridge` (runs over `GraphQLDataProvider`; covers preference CRUD, cascade,
+ * and `OptOutByValue` attribution, not direct server-side bridge invocation or server transactions):
  * - CB1: wide opt-out `(null, OrgA)` unconditionally cascades to older narrower `(Marketing, OrgA)`
  *   `'Opted In'` rows on the same contact method while leaving `(Marketing, OrgB)` intact, and a
  *   strictly newer narrower `(Marketing, OrgA)` `'Opted In'` still wins afterwards.
@@ -67,46 +79,51 @@ const checks: NamedCheck[] = [
         RequiresMutation: true,
         Fn: async (ctx) => {
             const stamp = Date.now();
-            const emailTypeID = await loadActiveEmailContactTypeID(ctx);
-
-            const orgA = await ctx.Provider.GetEntityObject<mjBizAppsCommonOrganizationEntity>(
-                COMMON_ENTITIES.Organization,
-                ctx.User,
-            );
-            orgA.NewRecord();
-            orgA.Name = `IT Consent Org A ${stamp}`;
-            await RequireSave(orgA, 'create Org A');
-
-            const orgB = await ctx.Provider.GetEntityObject<mjBizAppsCommonOrganizationEntity>(
-                COMMON_ENTITIES.Organization,
-                ctx.User,
-            );
-            orgB.NewRecord();
-            orgB.Name = `IT Consent Org B ${stamp}`;
-            await RequireSave(orgB, 'create Org B');
-
-            const person = await ctx.Provider.GetEntityObject<mjBizAppsCommonPersonEntity>(
-                COMMON_ENTITIES.Person,
-                ctx.User,
-            );
-            person.NewRecord();
-            person.FirstName = 'Consent';
-            person.LastName = `Bridge ${stamp}`;
-            person.Email = `consent-cb1-${stamp}@example.test`;
-            await RequireSave(person, 'create Person');
-
-            const method = await ctx.Provider.GetEntityObject<mjBizAppsCommonContactMethodEntity>(
-                COMMON_ENTITIES.ContactMethod,
-                ctx.User,
-            );
-            method.NewRecord();
-            method.PersonID = person.ID;
-            method.ContactTypeID = emailTypeID;
-            method.Value = `consent-cb1-${stamp}@example.test`;
-            method.IsPrimary = true;
-            await RequireSave(method, 'create ContactMethod');
+            let orgA: mjBizAppsCommonOrganizationEntity | null = null;
+            let orgB: mjBizAppsCommonOrganizationEntity | null = null;
+            let person: mjBizAppsCommonPersonEntity | null = null;
+            let method: mjBizAppsCommonContactMethodEntity | null = null;
 
             try {
+                const emailTypeID = await loadActiveEmailContactTypeID(ctx);
+
+                orgA = await ctx.Provider.GetEntityObject<mjBizAppsCommonOrganizationEntity>(
+                    COMMON_ENTITIES.Organization,
+                    ctx.User,
+                );
+                orgA.NewRecord();
+                orgA.Name = `IT Consent Org A ${stamp}`;
+                await RequireSave(orgA, 'create Org A');
+
+                orgB = await ctx.Provider.GetEntityObject<mjBizAppsCommonOrganizationEntity>(
+                    COMMON_ENTITIES.Organization,
+                    ctx.User,
+                );
+                orgB.NewRecord();
+                orgB.Name = `IT Consent Org B ${stamp}`;
+                await RequireSave(orgB, 'create Org B');
+
+                person = await ctx.Provider.GetEntityObject<mjBizAppsCommonPersonEntity>(
+                    COMMON_ENTITIES.Person,
+                    ctx.User,
+                );
+                person.NewRecord();
+                person.FirstName = 'Consent';
+                person.LastName = `Bridge ${stamp}`;
+                person.Email = `consent-cb1-${stamp}@example.test`;
+                await RequireSave(person, 'create Person');
+
+                method = await ctx.Provider.GetEntityObject<mjBizAppsCommonContactMethodEntity>(
+                    COMMON_ENTITIES.ContactMethod,
+                    ctx.User,
+                );
+                method.NewRecord();
+                method.PersonID = person.ID;
+                method.ContactTypeID = emailTypeID;
+                method.Value = `consent-cb1-${stamp}@example.test`;
+                method.IsPrimary = true;
+                await RequireSave(method, 'create ContactMethod');
+
                 const engine = ContactPreferenceEngine.Instance;
                 await engine.Config(false, ctx.User, ctx.Provider);
 
@@ -197,11 +214,13 @@ const checks: NamedCheck[] = [
                 );
                 AssertEqual(decAfterReOptIn.Status, 'Opted In', 'newer narrower Opted In wins after wide opt-out');
             } finally {
-                await deleteConsentRowsForMethod(ctx, method.ID);
-                await method.Delete();
-                await person.Delete();
-                await orgB.Delete();
-                await orgA.Delete();
+                if (method?.IsSaved) {
+                    await deleteConsentRowsForMethod(ctx, method.ID);
+                }
+                await deleteChecked(method, 'ContactMethod');
+                await deleteChecked(person, 'Person');
+                await deleteChecked(orgB, 'Org B');
+                await deleteChecked(orgA, 'Org A');
             }
         },
     },
@@ -211,31 +230,34 @@ const checks: NamedCheck[] = [
         RequiresMutation: true,
         Fn: async (ctx) => {
             const stamp = Date.now();
-            const emailTypeID = await loadActiveEmailContactTypeID(ctx);
             const addr = `consent-cb2-${stamp}@example.test`;
-
-            const person = await ctx.Provider.GetEntityObject<mjBizAppsCommonPersonEntity>(
-                COMMON_ENTITIES.Person,
-                ctx.User,
-            );
-            person.NewRecord();
-            person.FirstName = 'OptOut';
-            person.LastName = `Value ${stamp}`;
-            person.Email = addr;
-            await RequireSave(person, 'create Person for CB2');
-
-            const method = await ctx.Provider.GetEntityObject<mjBizAppsCommonContactMethodEntity>(
-                COMMON_ENTITIES.ContactMethod,
-                ctx.User,
-            );
-            method.NewRecord();
-            method.PersonID = person.ID;
-            method.ContactTypeID = emailTypeID;
-            method.Value = addr;
-            method.IsPrimary = true;
-            await RequireSave(method, 'create ContactMethod for CB2');
+            let person: mjBizAppsCommonPersonEntity | null = null;
+            let method: mjBizAppsCommonContactMethodEntity | null = null;
 
             try {
+                const emailTypeID = await loadActiveEmailContactTypeID(ctx);
+
+                person = await ctx.Provider.GetEntityObject<mjBizAppsCommonPersonEntity>(
+                    COMMON_ENTITIES.Person,
+                    ctx.User,
+                );
+                person.NewRecord();
+                person.FirstName = 'OptOut';
+                person.LastName = `Value ${stamp}`;
+                person.Email = addr;
+                await RequireSave(person, 'create Person for CB2');
+
+                method = await ctx.Provider.GetEntityObject<mjBizAppsCommonContactMethodEntity>(
+                    COMMON_ENTITIES.ContactMethod,
+                    ctx.User,
+                );
+                method.NewRecord();
+                method.PersonID = person.ID;
+                method.ContactTypeID = emailTypeID;
+                method.Value = addr;
+                method.IsPrimary = true;
+                await RequireSave(method, 'create ContactMethod for CB2');
+
                 const engine = ContactPreferenceEngine.Instance;
                 await engine.Config(false, ctx.User, ctx.Provider);
 
@@ -275,9 +297,11 @@ const checks: NamedCheck[] = [
                 AssertEqual(historyRows[0].NewConsentStatus, 'Opted Out', 'history records Opted Out');
                 AssertEqual(historyRows[0].RecordedByUserID, null, 'public unsubscribe recorded null RecordedByUserID');
             } finally {
-                await deleteConsentRowsForMethod(ctx, method.ID);
-                await method.Delete();
-                await person.Delete();
+                if (method?.IsSaved) {
+                    await deleteConsentRowsForMethod(ctx, method.ID);
+                }
+                await deleteChecked(method, 'ContactMethod');
+                await deleteChecked(person, 'Person');
             }
         },
     },
