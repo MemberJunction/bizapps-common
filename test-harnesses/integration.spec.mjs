@@ -152,7 +152,7 @@ test('integration.yml: BOTH SQL Server and PostgreSQL jobs register common-serve
     assert.ok(block, `missing ${label} job`);
     const regIdx = block.indexOf("PackageName: '@mj-biz-apps/common-server'");
     const startupIdx = block.indexOf("StartupExport: 'LoadBizAppsCommonServer'");
-    const waitIdx = block.indexOf('wait-for-mjapi.sh');
+    const waitIdx = block.indexOf('/healthcheck');
     const preflightIdx = block.indexOf('Preflight passed: BizApps Common GraphQL types loaded');
     const worldIdx = block.indexOf('node test-harnesses/integration.mjs --world-only');
     const shard1Idx = block.indexOf('node test-harnesses/integration.mjs --shard=1/2');

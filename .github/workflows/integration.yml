@@ -186,7 +186,13 @@ jobs:
           EOF
           sed -i 's/^          //' ../MJ/packages/MJAPI/mj.config.cjs
           (cd ../MJ/packages/MJAPI && exec node dist/index.js > /tmp/mjapi-common-sql.log 2>&1) &
-          ../MJ/.github/scripts/wait-for-mjapi.sh http://127.0.0.1:4000 /tmp/mjapi-common-sql.log 36 5 "$!"
+          MJAPI_PID=$!
+          for i in $(seq 1 36); do
+            kill -0 "$MJAPI_PID" 2>/dev/null || { echo "MJAPI exited early"; tail -100 /tmp/mjapi-common-sql.log; exit 1; }
+            curl -fsS http://127.0.0.1:4000/healthcheck >/dev/null 2>&1 && break
+            sleep 5
+          done
+          curl -fsS http://127.0.0.1:4000/healthcheck >/dev/null 2>&1 || { echo "MJAPI healthcheck timed out"; tail -100 /tmp/mjapi-common-sql.log; exit 1; }
           # Preflight: verify @mj-biz-apps/common-server loaded and exposed BizApps Common schema types
           node --input-type=module -e "
             const res = await fetch('http://127.0.0.1:4000/', {
@@ -358,7 +364,13 @@ jobs:
           EOF
           sed -i 's/^          //' ../MJ/packages/MJAPI/mj.config.cjs
           (cd ../MJ/packages/MJAPI && exec node dist/index.js > /tmp/mjapi-common-pg.log 2>&1) &
-          ../MJ/.github/scripts/wait-for-mjapi.sh http://127.0.0.1:4000 /tmp/mjapi-common-pg.log 36 5 "$!"
+          MJAPI_PID=$!
+          for i in $(seq 1 36); do
+            kill -0 "$MJAPI_PID" 2>/dev/null || { echo "MJAPI exited early"; tail -100 /tmp/mjapi-common-pg.log; exit 1; }
+            curl -fsS http://127.0.0.1:4000/healthcheck >/dev/null 2>&1 && break
+            sleep 5
+          done
+          curl -fsS http://127.0.0.1:4000/healthcheck >/dev/null 2>&1 || { echo "MJAPI healthcheck timed out"; tail -100 /tmp/mjapi-common-pg.log; exit 1; }
           # Preflight: verify @mj-biz-apps/common-server loaded and exposed BizApps Common schema types
           node --input-type=module -e "
             const res = await fetch('http://127.0.0.1:4000/', {
