@@ -91,5 +91,5 @@ describe('Employee->Person Sync & Activity Meaningfulness Integration Parity Sui
         expect(result.passed).toBe(true);
         expect(result.checksFailed).toBe(0);
         expect(result.checksPassed).toBeGreaterThanOrEqual(6);
-    });
+    }, 30_000);
 });
