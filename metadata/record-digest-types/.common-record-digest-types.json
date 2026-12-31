@@ -1,0 +1,56 @@
+[
+  {
+    "fields": {
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: People",
+      "TypeKey": "common.person.professional",
+      "Name": "Person Professional Dossier",
+      "Description": "Canonical cross-app professional digest for a Person, aggregating directory profile, relationships, job functions, contact methods, activities, and downstream OpenApp signals under strict RLS/FLS and bounded budgets.",
+      "Purpose": "Professional relationship, activity, and cross-application briefing for a Person record",
+      "Instructions": "Synthesize a concise, dated professional profile for the target Person strictly from approved evidence items. Highlight current organization, role and seniority, verified relationships, recent activities, and any authorized commercial, contractual, operational, support, or opt-in engagement context contributed by installed apps. Cite every factual claim and preserve dated conflicts.",
+      "TargetWords": 500,
+      "RunAsUserID": "@lookup:MJ: Users.Name=System",
+      "ReaderRoleID": "@lookup:MJ: Roles.Name=UI",
+      "BuilderRoleID": "@lookup:MJ: Roles.Name=UI",
+      "OwnerApp": "BizApps Common",
+      "MaxCostUSD": 0.35,
+      "MaxDurationSeconds": 45,
+      "MaxDepth": 2,
+      "MaxRecords": 60,
+      "IdentityMatchThreshold": 0.85,
+      "AllowPartialResults": true,
+      "PolicyJSON": "{\"budgetProfile\":\"common-standard\",\"enforceFLS\":true,\"enforceRLS\":true,\"requireOptInForMarketing\":true}",
+      "Revision": 1,
+      "Status": "Active"
+    },
+    "primaryKey": {
+      "ID": "49A96E4D-F633-41F8-A0C3-ACA8FD58D679"
+    }
+  },
+  {
+    "fields": {
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Organizations",
+      "TypeKey": "common.organization.profile",
+      "Name": "Organization Profile Dossier",
+      "Description": "Canonical cross-app profile digest for an Organization, aggregating core org details, key people, organizational relationships, recent activities, and downstream OpenApp signals under strict RLS/FLS and bounded budgets.",
+      "Purpose": "Executive organization profile, key contacts, relationships, activity history, and cross-application context",
+      "Instructions": "Synthesize a concise, dated organizational dossier strictly from approved evidence items. Highlight organization identity, key affiliated people and leadership, parent/child and partner relationships, recent interaction history, and authorized deal, contract, task, support, or engagement signals contributed by installed apps. Cite every factual claim and preserve dated conflicts.",
+      "TargetWords": 600,
+      "RunAsUserID": "@lookup:MJ: Users.Name=System",
+      "ReaderRoleID": "@lookup:MJ: Roles.Name=UI",
+      "BuilderRoleID": "@lookup:MJ: Roles.Name=UI",
+      "OwnerApp": "BizApps Common",
+      "MaxCostUSD": 0.4,
+      "MaxDurationSeconds": 45,
+      "MaxDepth": 2,
+      "MaxRecords": 80,
+      "IdentityMatchThreshold": 0.85,
+      "AllowPartialResults": true,
+      "PolicyJSON": "{\"budgetProfile\":\"common-standard\",\"enforceFLS\":true,\"enforceRLS\":true,\"requireOptInForMarketing\":true}",
+      "Revision": 1,
+      "Status": "Active"
+    },
+    "primaryKey": {
+      "ID": "15E94300-9094-4DAF-9A46-7EA3B260782C"
+    }
+  }
+]

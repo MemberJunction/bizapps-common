@@ -32,6 +32,9 @@ const H = vi.hoisted(() => ({
     loadCipher: vi.fn(),
     loadConsentBridge: vi.fn(),
     loadSandbox: vi.fn(() => null),
+    loadInboxActions: vi.fn(),
+    loadJobFunctionProcessor: vi.fn(),
+    loadRecordDigests: vi.fn(),
 }));
 
 vi.mock('@mj-biz-apps/common-entities', () => ({}));
@@ -74,6 +77,33 @@ vi.mock('../custom/activity-sync-sandbox.js', () => ({
     SandboxAwareTransportFactory: () => () => null,
     LoadActivitySyncSandboxFromEnv: H.loadSandbox,
 }));
+vi.mock('../custom/inbox-message-actions.js', () => ({
+    BaseInboxMessageAction: class {},
+    LinkMessageToPersonAction: class {},
+    LinkMessageToOrganizationAction: class {},
+    LogPersonCommunicationAction: class {},
+    LoadBizAppsCommonInboxMessageActions: H.loadInboxActions,
+}));
+vi.mock('../custom/job-function-seniority.processor.js', () => ({
+    JobFunctionSeniorityInferProcessor: class {},
+    LoadJobFunctionSeniorityInferProcessor: H.loadJobFunctionProcessor,
+    ValidateJobFunctionSeniorityPayload: () => ({ Valid: true, NormalizedPayload: {} }),
+    JOB_FUNCTION_SENIORITY_PROCESSOR_KEY: 'JobFunctionSeniorityInferProcessor',
+    MIN_CLASSIFICATION_CONFIDENCE: 0.5,
+}));
+vi.mock('../custom/record-digest-providers.js', () => ({
+    COMMON_DIGEST_OWNER_APP: 'BizApps Common',
+    COMMON_DIGEST_TYPE_KEYS: {},
+    COMMON_DIGEST_PROVIDER_KEYS: {},
+    SanitizeDigestEvidenceText: (s: string) => s,
+    CommonPersonRelationshipsDigestProvider: class {},
+    CommonPartyActivitiesDigestProvider: class {},
+    CommonOrgPeopleDigestProvider: class {},
+    CommonOrgRelationshipsDigestProvider: class {},
+    CreateCommonRecordDigestProviders: () => [],
+    RegisterCommonRecordDigestProviders: () => [],
+    LoadCommonRecordDigestProviders: H.loadRecordDigests,
+}));
 vi.mock('../generated/generated.js', () => ({}));
 vi.mock('../generated/class-registrations-manifest.js', () => ({ CLASS_REGISTRATIONS: [] }));
 
@@ -87,6 +117,9 @@ describe('MJAPI startup wires the seams this package adds', () => {
         H.loadCipher.mockClear();
         H.loadConsentBridge.mockClear();
         H.loadSandbox.mockClear();
+        H.loadInboxActions.mockClear();
+        H.loadJobFunctionProcessor.mockClear();
+        H.loadRecordDigests.mockClear();
     });
 
     it('wraps the factory for sandbox refs, after the factory and the live policy are loaded', () => {
@@ -136,6 +169,9 @@ describe('MJAPI startup wires the seams this package adds', () => {
         expect(H.loadEngine).toHaveBeenCalled();
         expect(H.loadSync).toHaveBeenCalled();
         expect(H.loadLog).toHaveBeenCalled();
+        expect(H.loadInboxActions).toHaveBeenCalled();
+        expect(H.loadJobFunctionProcessor).toHaveBeenCalled();
+        expect(H.loadRecordDigests).toHaveBeenCalled();
     });
 
     it('is idempotent enough to call twice', () => {

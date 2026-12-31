@@ -27,15 +27,20 @@
     "action-filters",
     "agents",
     "entity-actions",
-    "user-views",
     "query-categories",
     "queries",
+    "user-views",
+    "dashboards",
+    "resource-permissions",
     "tags",
     "job-functions",
     "seniority-levels",
     "prompts",
     "record-processes",
-    "chief-of-staff-skills"
+    "tests",
+    "chief-of-staff-skills",
+    "record-digest-types",
+    "record-digest-type-sources"
   ],
   "sqlLogging": {
     "enabled": true,

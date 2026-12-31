@@ -1,4 +1,17 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, ViewEncapsulation } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import {
+    type AfterViewChecked,
+    ChangeDetectionStrategy,
+    Component,
+    Directive,
+    ElementRef,
+    EventEmitter,
+    Input,
+    Output,
+    Renderer2,
+    ViewEncapsulation,
+    inject,
+} from '@angular/core';
 import { MJStatTileComponent, MJStatTileFooterDirective } from '@memberjunction/ui-primitives-core/angular';
 import type { MetricTrend, PrimitiveTone, StatTileSize } from '@memberjunction/ui-primitives-core/core';
 
@@ -59,6 +72,38 @@ export function ResolveStatTilePrimitiveIcon(icon: string | null | undefined): s
 }
 
 /**
+ * Strips host `role` and `aria-label` from the inner `<mj-stat-tile>` when wrapped inside a native
+ * `<button type="button">` so the button computes its accessible name from all visible content
+ * (label, value, detail, and projected content) without nesting a `region` landmark inside a button.
+ */
+@Directive({
+    selector: '[bizappsStatPresentational]',
+    standalone: true,
+})
+export class StatTilePresentationalHostDirective implements AfterViewChecked {
+    private readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
+    private readonly renderer = inject(Renderer2);
+
+    @Input('bizappsStatPresentational') public Enabled = false;
+
+    public ngAfterViewChecked(): void {
+        if (!this.Enabled) {
+            return;
+        }
+        const el = this.elementRef.nativeElement;
+        if (typeof el.hasAttribute !== 'function') {
+            return;
+        }
+        if (el.hasAttribute('role')) {
+            this.renderer.removeAttribute(el, 'role');
+        }
+        if (el.hasAttribute('aria-label')) {
+            this.renderer.removeAttribute(el, 'aria-label');
+        }
+    }
+}
+
+/**
  * `bizapps-stat-tile` — one headline count, and optionally where clicking it goes.
  *
  * THE SHARED BIZAPPS DASHBOARD TILE. Composes `@memberjunction/ui-primitives-core/angular`'s
@@ -74,11 +119,13 @@ export function ResolveStatTilePrimitiveIcon(icon: string | null | undefined): s
  * mode a work-queue dashboard must not have. Pass `null` for "we could not read this" and the tile
  * says so.
  *
- * **A TILE THAT DOES NOTHING MUST NOT LOOK CLICKABLE.** One flag — {@link IsClickable} — drives the
- * cursor, the `role`, the `tabindex` and the keyboard handlers together, so they cannot drift apart.
- * It defaults to "is anything listening to `Clicked`", which is right for a row where every tile
- * navigates; a row with a mix of live and inert tiles must pass {@link Clickable} explicitly, because
- * a template binding counts as listening whatever its handler decides to do. See that input.
+ * **A TILE THAT DOES NOTHING MUST NOT LOOK CLICKABLE.** One flag — {@link IsClickable} — chooses
+ * between a native `<button type="button">` (getting focus, role, Enter, Space, and Space
+ * scroll-prevention from the browser) and an inert `<div>`, so visual affordance and interactivity
+ * cannot drift apart. It defaults to "is anything listening to `Clicked`", which is right for a row
+ * where every tile navigates; a row with a mix of live and inert tiles must pass {@link Clickable}
+ * explicitly, because a template binding counts as listening whatever its handler decides to do.
+ * See that input.
  *
  * ## Projected content
  *
@@ -101,49 +148,96 @@ export function ResolveStatTilePrimitiveIcon(icon: string | null | undefined): s
 @Component({
     selector: 'bizapps-stat-tile',
     standalone: true,
-    imports: [MJStatTileComponent, MJStatTileFooterDirective],
+    imports: [NgTemplateOutlet, MJStatTileComponent, MJStatTileFooterDirective, StatTilePresentationalHostDirective],
     encapsulation: ViewEncapsulation.None,
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
-        <mj-stat-tile
-            [class.bizapps-stat]="true"
-            [class.bizapps-stat--warn]="Tone === 'warn'"
-            [class.bizapps-stat--error]="Tone === 'error'"
-            [class.bizapps-stat--clickable]="IsClickable"
-            Level="base"
-            Elevation="none"
-            [Size]="Size"
-            [Label]="Label"
-            [Value]="DisplayValue"
-            [FormattedDelta]="FormattedDelta"
-            [Trend]="Trend"
-            [Unit]="Unit"
-            [Tone]="PrimitiveTone"
-            [IconName]="PrimitiveIconName"
-            [BadgeText]="BadgeText"
-            [BadgeTone]="BadgeTone ?? PrimitiveTone"
-            [Interactive]="IsClickable"
-            (AfterActivate)="OnPrimitiveActivate()"
-            (keydown.space)="OnSpaceKeydown($event)">
-            @if (HasFallbackFaIcon) {
-                <span mjStatTileFooter class="bizapps-stat__fa-icon" aria-hidden="true">
-                    <i [class]="Icon"></i>
-                </span>
-            }
-            @if (Detail) {
-                <span mjStatTileFooter class="bizapps-stat__detail">{{ Detail }}</span>
-            }
-            <div mjStatTileFooter class="bizapps-stat__projected">
-                <ng-content />
+        <ng-template #tileBody>
+            <mj-stat-tile
+                [bizappsStatPresentational]="IsClickable"
+                [class.bizapps-stat]="true"
+                [class.bizapps-stat--warn]="Tone === 'warn'"
+                [class.bizapps-stat--error]="Tone === 'error'"
+                [class.bizapps-stat--clickable]="IsClickable"
+                Level="base"
+                Elevation="none"
+                [Size]="Size"
+                [Label]="Label"
+                [Value]="DisplayValue"
+                [FormattedDelta]="FormattedDelta"
+                [Trend]="Trend"
+                [Unit]="Unit"
+                [Tone]="PrimitiveTone"
+                [IconName]="PrimitiveIconName"
+                [BadgeText]="BadgeText"
+                [BadgeTone]="BadgeTone ?? PrimitiveTone"
+                [Interactive]="false">
+                @if (HasFallbackFaIcon) {
+                    <span mjStatTileFooter class="bizapps-stat__fa-icon" aria-hidden="true">
+                        <i [class]="Icon"></i>
+                    </span>
+                }
+                @if (Detail) {
+                    <span mjStatTileFooter class="bizapps-stat__detail">{{ Detail }}</span>
+                }
+                <div mjStatTileFooter class="bizapps-stat__projected">
+                    <ng-content />
+                </div>
+            </mj-stat-tile>
+        </ng-template>
+        @if (IsClickable) {
+            <button
+                type="button"
+                class="bizapps-stat__shell bizapps-stat__shell--button"
+                (click)="OnActivate()">
+                <ng-container [ngTemplateOutlet]="tileBody" />
+            </button>
+        } @else {
+            <div class="bizapps-stat__shell">
+                <ng-container [ngTemplateOutlet]="tileBody" />
             </div>
-        </mj-stat-tile>
+        }
     `,
     styles: [
         `
             /* The grid item in a bizapps-stat-row is this host, which stretches to the row height
-               and passes that stretch down to <mj-stat-tile>. */
+               and passes that stretch down through the clickable button or inert div to
+               <mj-stat-tile>. */
             bizapps-stat-tile {
                 display: flex;
+            }
+            .bizapps-stat__shell {
+                display: flex;
+                flex: 1;
+                align-items: stretch;
+                min-width: 0;
+                width: 100%;
+                box-sizing: border-box;
+                text-align: left;
+            }
+            .bizapps-stat__shell--button {
+                appearance: none;
+                margin: 0;
+                padding: 0;
+                border: 0;
+                border-radius: var(--mj-radius-md);
+                background: transparent;
+                color: inherit;
+                font: inherit;
+                text-align: left;
+                cursor: pointer;
+            }
+            .bizapps-stat__shell--button:focus-visible {
+                outline: none;
+            }
+            .bizapps-stat__shell--button:focus-visible .bizapps-stat.mj-stat-tile {
+                outline: 2px solid var(--mj-border-focus, var(--mj-brand-primary));
+                outline-offset: 2px;
+                box-shadow: var(--mj-shadow-none);
+            }
+            .bizapps-stat__shell--button:hover .bizapps-stat.mj-stat-tile {
+                background: var(--mj-bg-surface);
+                border-color: var(--mj-brand-primary);
             }
             .bizapps-stat.mj-stat-tile {
                 display: flex;
@@ -201,19 +295,6 @@ export function ResolveStatTilePrimitiveIcon(icon: string | null | undefined): s
             }
             .bizapps-stat--error.mj-stat-tile .mj-metric-value {
                 color: var(--mj-status-error-text);
-            }
-
-            .bizapps-stat--clickable.mj-stat-tile {
-                cursor: pointer;
-            }
-            .bizapps-stat--clickable.mj-stat-tile:hover {
-                background: var(--mj-bg-surface);
-                border-color: var(--mj-brand-primary);
-            }
-            .bizapps-stat--clickable.mj-stat-tile:focus-visible {
-                outline: 2px solid var(--mj-border-focus, var(--mj-brand-primary));
-                outline-offset: 2px;
-                box-shadow: var(--mj-shadow-none);
             }
         `,
     ],
@@ -296,7 +377,8 @@ export class StatTileComponent {
     }
 
     /**
-     * One flag drives cursor, role, tabindex and the keyboard handlers, so they cannot disagree.
+     * One flag chooses between the native `<button type="button">` and the inert `<div>`, so visual
+     * affordance and interactivity cannot disagree.
      *
      * An explicit {@link Clickable} always wins; otherwise fall back to whether anything is
      * listening, which is right for the common case of a row where every tile navigates.
@@ -306,33 +388,13 @@ export class StatTileComponent {
     }
 
     /**
-     * Prevents default page scroll on Space keydown before `<mj-stat-tile>` activates on keyup.
+     * Emits {@link Clicked} when the native `<button type="button">` activates via click, Enter, or
+     * Space while honoring {@link IsClickable}.
      */
-    public OnSpaceKeydown(event: Event): void {
+    public OnActivate(): void {
         if (!this.IsClickable) {
             return;
         }
-        event.preventDefault();
-    }
-
-    /**
-     * Relays activation from `<mj-stat-tile>`'s `AfterActivate` event while honoring {@link IsClickable}.
-     */
-    public OnPrimitiveActivate(): void {
-        if (!this.IsClickable) {
-            return;
-        }
-        this.Clicked.emit();
-    }
-
-    /**
-     * @param event present for the Space binding — Space scrolls the page by default, and a tile that
-     *              scrolls the dashboard instead of opening the list is a keyboard-only bug nobody
-     *              reports.
-     */
-    public OnActivate(event?: Event): void {
-        if (!this.IsClickable) return;
-        event?.preventDefault();
         this.Clicked.emit();
     }
 }

@@ -1,0 +1,117 @@
+[
+  {
+    "fields": {
+      "RecordDigestTypeID": "49A96E4D-F633-41F8-A0C3-ACA8FD58D679",
+      "SourceKey": "common.person.relationships",
+      "OwnerApp": "BizApps Common",
+      "Kind": "Plugin",
+      "ProviderKey": "common.person.relationships",
+      "ProviderVersion": "1.0.0",
+      "SourceEntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Relationships",
+      "AllowedFieldsJSON": "[\"ID\",\"RelationshipType\",\"FromPersonID\",\"FromPerson\",\"FromOrganizationID\",\"FromOrganization\",\"ToPersonID\",\"ToPerson\",\"ToOrganizationID\",\"ToOrganization\",\"Title\",\"StartDate\",\"EndDate\",\"Status\",\"JobFunction\",\"SeniorityLevel\",\"DisplayName\",\"__mj_UpdatedAt\"]",
+      "Guidance": "Collect active and historical employment, governance, and professional relationships for the target Person along with verified job functions and primary non-sensitive contact methods under FLS.",
+      "Sequence": 10,
+      "TrustTier": "High",
+      "MaxRecords": 15,
+      "MaxDepth": 1,
+      "MaxCostUSD": 0,
+      "ConfigurationJSON": "{\"includeJobFunctions\":true,\"includePrimaryContactMethods\":true}",
+      "Enabled": true
+    },
+    "primaryKey": {
+      "ID": "758B6E19-7CB3-4DE7-8DD9-831F5EC4EC6E"
+    }
+  },
+  {
+    "fields": {
+      "RecordDigestTypeID": "49A96E4D-F633-41F8-A0C3-ACA8FD58D679",
+      "SourceKey": "common.party.activities",
+      "OwnerApp": "BizApps Common",
+      "Kind": "Plugin",
+      "ProviderKey": "common.party.activities",
+      "ProviderVersion": "1.0.0",
+      "SourceEntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activities",
+      "AllowedFieldsJSON": "[\"ID\",\"ActivityType\",\"StartedAt\",\"EndedAt\",\"Title\",\"Description\",\"Direction\",\"Status\",\"Outcome\",\"Visibility\",\"Source\",\"SentimentScore\",\"__mj_UpdatedAt\"]",
+      "Guidance": "Collect recent non-private activities linked to the target Person via Activity Links, ordered newest first within the bounded lookback window.",
+      "Sequence": 20,
+      "TrustTier": "High",
+      "MaxRecords": 15,
+      "MaxDepth": 1,
+      "MaxCostUSD": 0,
+      "ConfigurationJSON": "{\"partyEntityName\":\"MJ_BizApps_Common: People\",\"lookbackDays\":365,\"excludePrivateVisibility\":true}",
+      "Enabled": true
+    },
+    "primaryKey": {
+      "ID": "97320903-F416-41E3-A276-9CCC7D4CB91D"
+    }
+  },
+  {
+    "fields": {
+      "RecordDigestTypeID": "15E94300-9094-4DAF-9A46-7EA3B260782C",
+      "SourceKey": "common.org.people",
+      "OwnerApp": "BizApps Common",
+      "Kind": "Plugin",
+      "ProviderKey": "common.org.people",
+      "ProviderVersion": "1.0.0",
+      "SourceEntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Relationships",
+      "AllowedFieldsJSON": "[\"ID\",\"RelationshipType\",\"FromPersonID\",\"FromPerson\",\"ToPersonID\",\"ToPerson\",\"Title\",\"StartDate\",\"EndDate\",\"Status\",\"JobFunction\",\"SeniorityLevel\",\"DisplayName\",\"__mj_UpdatedAt\"]",
+      "Guidance": "Collect key people affiliated with the target Organization via active and recent Relationships, prioritizing leadership and primary contacts under FLS.",
+      "Sequence": 10,
+      "TrustTier": "High",
+      "MaxRecords": 20,
+      "MaxDepth": 1,
+      "MaxCostUSD": 0,
+      "ConfigurationJSON": "{\"activeFirst\":true}",
+      "Enabled": true
+    },
+    "primaryKey": {
+      "ID": "17DD4947-B25D-4DB9-8A9D-DE69EFB3D2E5"
+    }
+  },
+  {
+    "fields": {
+      "RecordDigestTypeID": "15E94300-9094-4DAF-9A46-7EA3B260782C",
+      "SourceKey": "common.org.relationships",
+      "OwnerApp": "BizApps Common",
+      "Kind": "Plugin",
+      "ProviderKey": "common.org.relationships",
+      "ProviderVersion": "1.0.0",
+      "SourceEntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Relationships",
+      "AllowedFieldsJSON": "[\"ID\",\"RelationshipType\",\"FromOrganizationID\",\"FromOrganization\",\"ToOrganizationID\",\"ToOrganization\",\"Title\",\"StartDate\",\"EndDate\",\"Status\",\"DisplayName\",\"__mj_UpdatedAt\"]",
+      "Guidance": "Collect organization-to-organization parent, subsidiary, partner, and vendor relationships for the target Organization under FLS.",
+      "Sequence": 20,
+      "TrustTier": "High",
+      "MaxRecords": 15,
+      "MaxDepth": 1,
+      "MaxCostUSD": 0,
+      "ConfigurationJSON": "{}",
+      "Enabled": true
+    },
+    "primaryKey": {
+      "ID": "D48C3ADA-7005-46F6-AD0E-EA02B62D9434"
+    }
+  },
+  {
+    "fields": {
+      "RecordDigestTypeID": "15E94300-9094-4DAF-9A46-7EA3B260782C",
+      "SourceKey": "common.party.activities",
+      "OwnerApp": "BizApps Common",
+      "Kind": "Plugin",
+      "ProviderKey": "common.party.activities",
+      "ProviderVersion": "1.0.0",
+      "SourceEntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Activities",
+      "AllowedFieldsJSON": "[\"ID\",\"ActivityType\",\"StartedAt\",\"EndedAt\",\"Title\",\"Description\",\"Direction\",\"Status\",\"Outcome\",\"Visibility\",\"Source\",\"SentimentScore\",\"__mj_UpdatedAt\"]",
+      "Guidance": "Collect recent non-private activities linked to the target Organization via Activity Links, ordered newest first within the bounded lookback window.",
+      "Sequence": 30,
+      "TrustTier": "High",
+      "MaxRecords": 15,
+      "MaxDepth": 1,
+      "MaxCostUSD": 0,
+      "ConfigurationJSON": "{\"partyEntityName\":\"MJ_BizApps_Common: Organizations\",\"lookbackDays\":365,\"excludePrivateVisibility\":true}",
+      "Enabled": true
+    },
+    "primaryKey": {
+      "ID": "AB4075B9-CD13-46ED-A9CE-D7D4D9033178"
+    }
+  }
+]
