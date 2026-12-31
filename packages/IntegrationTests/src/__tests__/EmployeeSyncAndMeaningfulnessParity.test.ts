@@ -7,13 +7,13 @@
  *   Feature 1 — Opt-in User/Employee -> Person Auto-Sync (`user-employee-person-sync` bundle)
  *   Feature 2 — `Activity.MeaningfulnessScore` 0–5 & Scoring Pipeline (`activities.A8`)
  */
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { IntegrationCheckRegistry } from '@memberjunction/testing-integration/registry';
 import {
-    RunOfflineSelfTest,
     VerifyMeaningfulnessMigrationParity,
 } from '../../checks/employee-sync-and-meaningfulness.check.mjs';
 import '../index.js';
@@ -86,10 +86,16 @@ describe('Employee->Person Sync & Activity Meaningfulness Integration Parity Sui
         expect(pipeline.fields.ScopeFilter).toContain("Visibility = 'Internal'");
     });
 
-    it('passes the offline dual-feature integration rehearsal (CHECK bounds, PII redaction, planner link/create/conflict)', async () => {
-        const result = await RunOfflineSelfTest();
+    it('passes the offline dual-feature integration rehearsal (CHECK bounds, PII redaction, planner link/create/conflict)', () => {
+        const scriptPath = resolve(REPO_ROOT, 'packages/IntegrationTests/checks/employee-sync-and-meaningfulness.check.mjs');
+        const stdout = execFileSync(process.execPath, [scriptPath, '--offline-self-test'], {
+            cwd: REPO_ROOT,
+            encoding: 'utf8',
+            timeout: 45_000,
+        });
+        const result = JSON.parse(stdout) as { passed: boolean; checksFailed: number; checksPassed: number };
         expect(result.passed).toBe(true);
         expect(result.checksFailed).toBe(0);
         expect(result.checksPassed).toBeGreaterThanOrEqual(6);
-    }, 30_000);
+    }, 60_000);
 });
