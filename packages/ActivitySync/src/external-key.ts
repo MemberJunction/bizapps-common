@@ -24,6 +24,10 @@ import type { NormalizedItem } from './types.js';
 /** The width of `ExternalID` and `ExternalThreadID` on `Activity` and `ActivitySyncRunDetail` (NVARCHAR(400)). */
 export const EXTERNAL_ID_MAX_LENGTH = 400;
 
+/** The width of `Activity.ICalUID` (NVARCHAR(255)). */
+// ProtocolLimit: Activity.ICalUID schema column width is NVARCHAR(255).
+export const ICAL_UID_MAX_LENGTH = 255;
+
 const HASH_MARK = '~sha256:';
 const HASH_HEX_LENGTH = 64;
 const HASHED_KEY = /~sha256:[0-9a-f]{64}>?$/;
@@ -57,12 +61,44 @@ export function IsHashedExternalKey(key: string): boolean {
 }
 
 /**
- * The item with both provider ids keyed to their columns: `ExternalID` and `ExternalThreadID`. Applied
+ * Deterministic, ASCII-lowercased key for `Activity.ICalUID` (`NVARCHAR(255)` / `VARCHAR(255)`).
+ *
+ * Trims ASCII whitespace (` `, `\t`, `\r`, `\n`) and folds ASCII `A-Z` to `a-z` so Node, SQL Server
+ * (`TRANSLATE(TRIM(...))`), and PostgreSQL (`translate(btrim(...))`) produce 100% identical keys and
+ * SHA-256 digests across every Unicode input (avoiding locale-specific Greek/Turkish case-folding
+ * divergence). Values at or below 255 UTF-16 code units are stored verbatim; longer RFC 5545 /
+ * Exchange wrapped UIDs become `<head>~sha256:<hex>` fitted to 255 UTF-16 code units.
+ */
+export function ICalUIDKey(iCalUID: string | null | undefined): string | null {
+    if (typeof iCalUID !== 'string') return null;
+    const normalized = iCalUID
+        .replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '')
+        .replace(/[A-Z]/g, (c) => c.toLowerCase());
+    if (!normalized) return null;
+    if (normalized.length <= ICAL_UID_MAX_LENGTH) return normalized;
+    const digest = createHash('sha256').update(normalized, 'utf8').digest('hex');
+    const room = ICAL_UID_MAX_LENGTH - HASH_MARK.length - HASH_HEX_LENGTH;
+    const head = FitToWidth(normalized, room);
+    return `${head}${HASH_MARK}${digest}`;
+}
+
+/**
+ * The item with provider ids keyed to their columns: `ExternalID`, `ExternalThreadID`, and `ICalUID`. Applied
  * where items enter the engine, in every consent mode, so the Activity and its run detail store the same
  * key. Code that compares ids inside one batch (the consent intake) sees the full ids, before this.
  */
 export function KeyedItem(item: NormalizedItem): NormalizedItem {
     const id = ExternalKey(item.ExternalID);
     const thread = item.ExternalThreadID === null ? null : ExternalKey(item.ExternalThreadID);
-    return id === item.ExternalID && thread === item.ExternalThreadID ? item : { ...item, ExternalID: id, ExternalThreadID: thread }; // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+    const rawICalUID =
+        item.ICalUID !== undefined
+            ? item.ICalUID
+            : typeof item.Raw?.['iCalUId'] === 'string'
+              ? item.Raw['iCalUId']
+              : null;
+    const keyedICalUID = ICalUIDKey(rawICalUID);
+    const sameICal = item.ICalUID === keyedICalUID || (item.ICalUID === undefined && keyedICalUID === null); // uuid-compare-ok: iCalendar UID, not a UUID
+    return id === item.ExternalID && thread === item.ExternalThreadID && sameICal
+        ? item
+        : { ...item, ExternalID: id, ExternalThreadID: thread, ICalUID: keyedICalUID }; // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
 }

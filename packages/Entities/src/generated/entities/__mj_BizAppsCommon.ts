@@ -530,6 +530,19 @@ export class mjBizAppsCommonActivityEntity extends BaseEntity<mjBizAppsCommonAct
     }
 
     /**
+    * * Field Name: ICalUID
+    * * Display Name: iCal UID
+    * * SQL Data Type: nvarchar(255)
+    * * Description: Lowercase RFC 5545 iCalendar UID (or deterministic hash-keyed form when longer than 255 characters) for cross-mailbox calendar deduplication and meeting-to-activity timeline correlation. Null for non-calendar or withdrawn activities.
+    */
+    get ICalUID(): string | null {
+        return this.Get('ICalUID');
+    }
+    set ICalUID(value: string | null) {
+        this.Set('ICalUID', value);
+    }
+
+    /**
     * * Field Name: ActivityType
     * * Display Name: Activity Type Name
     * * SQL Data Type: nvarchar(100)
@@ -3267,6 +3280,19 @@ export class mjBizAppsCommonActivitySyncRunDetailEntity extends BaseEntity<mjBiz
     }
     set EncryptionKeyID(value: string | null) {
         this.Set('EncryptionKeyID', value);
+    }
+
+    /**
+    * * Field Name: ICalUID
+    * * Display Name: ICal UID
+    * * SQL Data Type: nvarchar(255)
+    * * Description: Canonical lowercase RFC 5545 iCalendar UID (or deterministic hash-keyed form when longer than 255 UTF-16 code units) for cross-mailbox calendar consent correlation. Null for non-calendar items.
+    */
+    get ICalUID(): string | null {
+        return this.Get('ICalUID');
+    }
+    set ICalUID(value: string | null) {
+        this.Set('ICalUID', value);
     }
 
     /**

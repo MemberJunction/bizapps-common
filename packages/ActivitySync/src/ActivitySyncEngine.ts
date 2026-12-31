@@ -897,7 +897,11 @@ export class ActivitySyncEngine {
                     // ADs' mailboxes is one Activity; the second owner's tag is recorded here, on their own
                     // connection's run, or their consent would be invisible to proof and to withdrawal.
                     Stage: tagged ? verdict.StageName : 'Write',
-                    Reason: tagged ? verdict.Reason : 'SourceSystem+ExternalID already present',
+                    Reason: tagged
+                        ? verdict.Reason
+                        : written.DedupeMatch === 'ICalUID'
+                          ? 'ICalUID already present'
+                          : 'SourceSystem+ExternalID already present',
                     ActivityID: written.ActivityID,
                 });
                 continue;
@@ -1768,6 +1772,10 @@ export class ActivitySyncEngine {
                 row.ActivitySyncRunID = run.ID;
                 row.ExternalID = detail.Item.ExternalID;
                 row.ExternalThreadID = detail.Item.ExternalThreadID;
+                row.ICalUID =
+                    detail.Item.TypeCode.toLowerCase() === 'meeting'
+                        ? (detail.Item.ICalUID ?? null)
+                        : null;
                 row.OccurredAt = detail.Item.StartedAt;
                 row.Decision = options.DryRun ? AsDryRunDecision(detail.Decision) : detail.Decision;
                 row.DecidedByStage = detail.Stage;

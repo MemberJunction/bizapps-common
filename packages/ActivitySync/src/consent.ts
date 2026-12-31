@@ -436,6 +436,16 @@ export function IsSensitive(raw: Record<string, unknown>, kind: ActivitySourceKi
  */
 export function StableExternalId(item: NormalizedItem, kind: ActivitySourceKind): string {
     const stable = kind === 'Calendar' ? item.Raw['iCalUId'] : item.Raw['internetMessageId'];
+    // Recurring calendar occurrences in Exchange can share one iCalUId across weeks.
+    // Disambiguate recurring occurrences by StartedAt (when seriesMasterId is present on the
+    // calendar event) so tagged intake, consent store, and writer never collapse distinct
+    // weekly occurrences while two mailboxes syncing the same occurrence still share one key.
+    const seriesMaster = typeof item.Raw['seriesMasterId'] === 'string' ? item.Raw['seriesMasterId'].trim() : '';
+    if (kind === 'Calendar' && typeof stable === 'string' && stable.trim()) {
+        const trimmed = stable.trim();
+        const rawKey = seriesMaster ? `${trimmed}@${item.StartedAt.toISOString()}` : trimmed;
+        return ExternalKey(rawKey);
+    }
     // CUT TO THE COLUMN: an id longer than ExternalID's 400 characters is stored under a key that fits
     // (see external-key.ts); it used to fail every run and hold the surface's position forever.
     return ExternalKey(typeof stable === 'string' && stable.trim() ? stable.trim() : item.ExternalID);

@@ -18,12 +18,19 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 const { logStatus } = vi.hoisted(() => ({ logStatus: vi.fn() }));
 
-vi.mock('@memberjunction/core', () => ({
+vi.mock('@memberjunction/core', async (importOriginal) => ({
+    ...(await importOriginal<object>()),
     LogStatus: logStatus,
     LogError: () => undefined,
-    RunView: class {
+    RunView: class MockRunView {
+        public static FromMetadataProvider() {
+            return new MockRunView();
+        }
         public async RunView() {
             return { Success: true, Results: [] };
+        }
+        public async RunViews(requests: unknown[]) {
+            return requests.map(() => ({ Success: true, Results: [] }));
         }
     },
 }));
