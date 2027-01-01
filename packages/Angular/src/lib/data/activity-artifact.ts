@@ -352,6 +352,9 @@ export async function SaveQuickActivity(
 
     const activeProvider = provider ?? Metadata.Provider;
     const activeUser = contextUser ?? activeProvider?.CurrentUser;
+    if (!activeUser?.ID) {
+        return { Success: false, ErrorMessage: 'Sign in to log an activity.' };
+    }
 
     try {
         const activity = await activeProvider.GetEntityObject<mjBizAppsCommonActivityEntity>(
@@ -359,6 +362,7 @@ export async function SaveQuickActivity(
             activeUser,
         );
         activity.NewRecord();
+        activity.LoggedByUserID = activeUser.ID;
         activity.ActivityTypeID = input.ActivityTypeID.trim();
         activity.Title = title;
         activity.Description = input.Description ?? null;
