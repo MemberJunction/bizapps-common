@@ -54,7 +54,7 @@ const MAX_NOTIFICATION_LOOKUP_ROWS = 100;
 const MAX_NOTIFICATION_ERROR_SUMMARY_CHARS = 400;
 
 /** Unified Inbox notification priority values (MJ 6.3.0-edge.10+). */
-export type NotificationPriority = 'Low' | 'Normal' | 'High' | 'Urgent';
+export type NotificationPriority = 'Low' | 'Normal' | 'High';
 
 /**
  * Forward-compatible extension of `@memberjunction/notifications`'s `SendNotificationParams`.
