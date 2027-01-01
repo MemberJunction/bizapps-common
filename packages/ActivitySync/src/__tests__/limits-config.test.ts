@@ -68,17 +68,19 @@ describe('ActivitySync Limits Configuration Resolver', () => {
         expect(resolved.Tuning.BodySnippetChars).toBe(500);
     });
 
-    it('carries inline ProtocolLimit rationale comments at all 5 ProtocolLimit sites', () => {
+    it('carries inline ProtocolLimit rationale comments at all 8 ProtocolLimit sites', () => {
         const consentIntake = readFileSync(resolve(SRC_ROOT, 'consent-intake.ts'), 'utf8');
         const mailTransport = readFileSync(resolve(SRC_ROOT, 'providers/GraphCommunicationTransport.ts'), 'utf8');
         const writer = readFileSync(resolve(SRC_ROOT, 'writer.ts'), 'utf8');
+        const columnWidth = readFileSync(resolve(SRC_ROOT, 'column-width.ts'), 'utf8');
         const resolver = readFileSync(resolve(SRC_ROOT, 'limits.config.ts'), 'utf8')
             .replace(/\/\*[\s\S]*?\*\//g, '')
             .replace(/\/\/.*$/gm, '');
 
         expect((consentIntake.match(/\/\/ ProtocolLimit:/g) ?? []).length).toBe(2);
-        expect((mailTransport.match(/\/\/ ProtocolLimit:/g) ?? []).length).toBe(1);
+        expect((mailTransport.match(/\/\/ ProtocolLimit:/g) ?? []).length).toBe(2);
         expect((writer.match(/\/\/ ProtocolLimit:/g) ?? []).length).toBe(2);
+        expect((columnWidth.match(/\/\/ ProtocolLimit:/g) ?? []).length).toBe(2);
         expect(resolver).not.toMatch(/:\s*any\b|\bas\s+any\b|<any>|\bunknown\b/);
     });
 

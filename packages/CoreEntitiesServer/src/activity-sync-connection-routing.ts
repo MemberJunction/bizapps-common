@@ -39,6 +39,19 @@ export const CONNECTION_ROUTING_FIELDS: readonly ConnectionField[] = [
 export const CALENDAR_WATERMARK_KEY = 'CalendarLastSyncAt';
 
 /**
+ * The other positions the engine records inside `Settings` blocks an administrator configures: how far
+ * the calendar backfill read (`CalendarBackfill.Progress`) and how far the late-tag sweep read
+ * (`Consent.SweptThrough`). Like the watermark they say where the next run starts, never whose mail it
+ * reads, and refusing them stopped a sync that runs as an ordinary user from ever recording either. Only
+ * these keys are ignored: the rest of each block (the backfill's start, the consent mode and tag) is
+ * still an administrator's. Pinned to the engine's own merges by a unit test.
+ */
+export const ENGINE_POSITION_KEYS: ReadonlyArray<readonly [block: string, key: string]> = [
+    ['CalendarBackfill', 'Progress'],
+    ['Consent', 'SweptThrough'],
+];
+
+/**
  * A JSON value rebuilt with every object's keys sorted, at every depth, so two values that differ
  * only in key order serialize to the same text and any nested difference shows up in it.
  */
@@ -52,8 +65,9 @@ function canonical(value: unknown): unknown {
 }
 
 /**
- * `Settings` with the top-level calendar watermark removed, as stable text for comparison. Nested
- * objects and arrays are compared in full: only key order is ignored.
+ * `Settings` with the engine's positions removed (the top-level calendar watermark and
+ * {@link ENGINE_POSITION_KEYS}), as stable text for comparison. Everything else, nested objects and
+ * arrays included, is compared in full: only key order is ignored.
  */
 export function SettingsWithoutWatermark(settings: unknown): string | null {
     const text = NormalizeStored(settings);
@@ -68,6 +82,13 @@ export function SettingsWithoutWatermark(settings: unknown): string | null {
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return text;
     const bag: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
     delete bag[CALENDAR_WATERMARK_KEY];
+    for (const [blockKey, key] of ENGINE_POSITION_KEYS) {
+        const block = bag[blockKey];
+        if (block === null || typeof block !== 'object' || Array.isArray(block)) continue;
+        const rest: Record<string, unknown> = { ...(block as Record<string, unknown>) };
+        delete rest[key];
+        bag[blockKey] = rest;
+    }
     return Object.keys(bag).length === 0 ? null : JSON.stringify(canonical(bag));
 }
 

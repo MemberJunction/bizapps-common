@@ -148,12 +148,14 @@
 /* Content */
 .rel-timeline-content {
     flex: 1;
+    min-width: 0;
 }
 
 .rel-timeline-sentence {
     font-size: 14px;
     color: var(--mj-text-primary);
     line-height: 1.4;
+    overflow-wrap: anywhere;
 }
 
 .rel-timeline-label {
@@ -623,4 +625,59 @@ span.rel-timeline-target {
     grid-template-columns: 1fr 1fr;
     gap: 12px;
     margin-top: 8px;
+}
+
+@media (max-width: 640px) {
+    .section-header {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .rel-form-header {
+        padding: 12px 14px;
+        gap: 8px;
+    }
+
+    .rel-form-body {
+        padding: 14px;
+        gap: 12px;
+    }
+
+    .rel-form-footer {
+        padding: 12px 14px;
+        flex-wrap: wrap;
+    }
+
+    .form-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+    }
+
+    .form-field.type-field,
+    .form-field.category-field,
+    .form-field.status-field,
+    .form-field.date-field,
+    .form-field.title-field {
+        min-width: 0;
+        max-width: none;
+        width: 100%;
+        flex: none;
+    }
+
+    .form-row--classification {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .rel-timeline-item {
+        padding: 12px;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    .rel-timeline-actions {
+        position: static;
+        opacity: 1;
+        margin-left: auto;
+    }
 }

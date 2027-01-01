@@ -36,10 +36,11 @@
  *
  * @module @mj-biz-apps/common-activity-sync
  */
+import { ExternalKey } from './external-key.js';
 import { DomainOf } from './participants.js';
 import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from './limits.config.js';
 import type { ActivitySourceKind, NormalizedItem } from './types.js';
-import { ParseConnectionSettings } from './watermark.js';
+import { ConnectionSettingsForWrite, ParseConnectionSettings } from './watermark.js';
 
 export type ConsentMode = 'KnownContact' | 'Tagged';
 
@@ -55,6 +56,24 @@ export interface ConsentPolicy {
     SkipTag: string | null;
     /** `BaseActivityConsentSource` keys that grant standing consent. Empty: the tag is the only consent. */
     Sources: string[];
+    /**
+     * Standing consent captures an item even when it is marked Personal/Private/Confidential, and does
+     * not need that mark to be readable. Tagged mode only; default false.
+     *
+     * WHAT STILL KEEPS AN ITEM OUT: `BlockReason` (drafts, meeting messages, bounces, receipts,
+     * automatic replies; on MJ 6.2 the probe's ORDINARY answer, which is still asked and still required),
+     * the skip tag, exclusions and Exclude rules. A tag grant is unchanged.
+     *
+     * WHAT IT DOES NOT COVER: continuation. A reply or ancestor granted by a proven chain still yields to
+     * its own Private mark, because the owner's decision was about their accounts' domains, not about
+     * every message that answers one.
+     *
+     * CONSEQUENCE FOR WITHDRAWAL: only when a tag is removed. A Private item whose tag is removed stays
+     * captured while a standing source still covers it (without the opt-in it is withdrawn). Marking a
+     * captured item Private never withdrew it, with or without the opt-in. The skip tag is how the owner
+     * takes a single item back.
+     */
+    StandingIgnoresSensitivity: boolean;
 }
 
 /** The key under `ActivitySyncConnection.Settings`. */
@@ -65,6 +84,9 @@ export const DEFAULT_WITHDRAW_WINDOW_DAYS = DEFAULT_ACTIVITY_SYNC_LIMITS.Tuning.
 export const MAX_WITHDRAW_CHECKS = DEFAULT_ACTIVITY_SYNC_LIMITS.ResourceGuards.MaxWithdrawChecks;
 
 /** A withdrawn activity keeps its row (deal links, notes, holds) but gives up its dedupe key. */
+// Intentional copy of ACTIVITY_WITHDRAWN_* in common-entities, which the readers (the Angular feed)
+// use. This package imports common-entities for types only, so it keeps its own value;
+// withdrawal-marker.test.ts fails if the two drift.
 export const WITHDRAWN_PREFIX = 'withdrawn:';
 export const WITHDRAWN_TITLE = '(withdrawn by the mailbox owner)';
 
@@ -96,7 +118,9 @@ export function ConsentPolicyFromSettings(settings: string | null | undefined): 
     const block = bag[CONSENT_SETTING];
     if (block === undefined) {
         const defaultWindowDays = ResolveActivitySyncLimits().Tuning.WithdrawWindowDays;
-        return { Policy: { Mode: 'KnownContact', Tag: null, SweptThrough: null, WithdrawWindowDays: defaultWindowDays, SkipTag: null, Sources: [] } };
+        return {
+            Policy: { Mode: 'KnownContact', Tag: null, SweptThrough: null, WithdrawWindowDays: defaultWindowDays, SkipTag: null, Sources: [], StandingIgnoresSensitivity: false },
+        };
     }
     if (block === null || typeof block !== 'object' || Array.isArray(block)) {
         return { Error: `Settings.${CONSENT_SETTING} must be an object like {"Mode":"Tagged","Tag":"AIDP"}.` };
@@ -130,26 +154,29 @@ function policyFromBlock(block: Record<string, unknown>): ConsentPolicyResult {
             WithdrawWindowDays: window,
             SkipTag: extras.SkipTag,
             Sources: extras.Sources,
+            StandingIgnoresSensitivity: extras.StandingIgnoresSensitivity,
         },
     };
 }
 
+type StandingSettings = { SkipTag: string | null; Sources: string[]; StandingIgnoresSensitivity: boolean };
+
 /**
- * `SkipTag` and `Sources`. Both belong to Tagged mode only, and a block that sets either on a
- * KnownContact connection is refused: it reads as "automatic capture, with an opt-out" while the
- * connection would go on capturing every known contact and honouring no skip tag.
+ * `SkipTag`, `Sources` and `StandingIgnoresSensitivity`. All belong to Tagged mode only, and a block that
+ * sets any of them on a KnownContact connection is refused: it reads as "automatic capture, with an
+ * opt-out" while the connection would go on capturing every known contact and honouring none of them.
  */
-function standingFromBlock(
-    block: Record<string, unknown>,
-    mode: ConsentMode,
-    tag: string,
-): { SkipTag: string | null; Sources: string[]; Error?: undefined } | { Error: string } {
+function standingFromBlock(block: Record<string, unknown>, mode: ConsentMode, tag: string): (StandingSettings & { Error?: undefined }) | { Error: string } {
     const rawSkip = block['SkipTag'];
     const rawSources = block['Sources'];
+    const rawIgnores = block['StandingIgnoresSensitivity'];
     if (mode !== 'Tagged') {
-        return rawSkip === undefined && rawSources === undefined
-            ? { SkipTag: null, Sources: [] }
-            : { Error: `Settings.${CONSENT_SETTING}.SkipTag and .Sources need "Mode":"Tagged".` };
+        return rawSkip === undefined && rawSources === undefined && rawIgnores === undefined
+            ? { SkipTag: null, Sources: [], StandingIgnoresSensitivity: false }
+            : { Error: `Settings.${CONSENT_SETTING}.SkipTag, .Sources and .StandingIgnoresSensitivity need "Mode":"Tagged".` };
+    }
+    if (rawIgnores !== undefined && typeof rawIgnores !== 'boolean') {
+        return { Error: `Settings.${CONSENT_SETTING}.StandingIgnoresSensitivity is ${JSON.stringify(rawIgnores)}; use true or false.` };
     }
     const skip = typeof rawSkip === 'string' ? rawSkip.trim() : '';
     if (rawSkip !== undefined && !skip) {
@@ -167,12 +194,13 @@ function standingFromBlock(
         if (!key) return { Error: `Settings.${CONSENT_SETTING}.Sources holds ${JSON.stringify(entry)}; every entry must be a source key.` };
         if (!sources.includes(key)) sources.push(key);
     }
-    return { SkipTag: skip || null, Sources: sources };
+    return { SkipTag: skip || null, Sources: sources, StandingIgnoresSensitivity: rawIgnores === true };
 }
 
 /** Record how far the late-tag sweep read, keeping every other Settings key. */
-export function MergeConsentSweptThrough(settings: string | null | undefined, at: Date): string {
-    const bag = ParseConnectionSettings(settings);
+export function MergeConsentSweptThrough(settings: string | null | undefined, at: Date): string | null {
+    const bag = ConnectionSettingsForWrite(settings);
+    if (bag === null) return null;
     const block = bag[CONSENT_SETTING];
     const consent: Record<string, unknown> = block !== null && typeof block === 'object' && !Array.isArray(block) ? { ...(block as Record<string, unknown>) } : {};
     // NEVER BACKWARDS. Two overlapping runs can finish out of order; the later save must not undo the
@@ -196,6 +224,91 @@ export const CONSENT_MESSAGE_EXPAND =
     'singleValueExtendedProperties($filter=' +
     [PROP_IN_REPLY_TO, PROP_REFERENCES, PROP_SENSITIVITY, PROP_MESSAGE_CLASS].map((id) => `id eq '${id}'`).join(' or ') +
     ')';
+
+/**
+ * The Private mark of a message, as the transport learned it by ASKING Graph rather than reading it.
+ *
+ * WHY IT EXISTS. On an MJ build whose `GetMessages` drops `ContextData.Expand` (the 6.2 line; MJ#6728
+ * is on `next` only), mail arrives with no `singleValueExtendedProperties`, so PidTagSensitivity cannot
+ * be read and every standing grant on mail fails closed. The same build DOES pass `ContextData.Filter`
+ * through, so the transport asks about the same window with {@link SENSITIVE_MAIL_FILTER} (one of three
+ * requests; see `GraphCommunicationTransport.readPrivateMarks`) and writes the answer under this key.
+ *
+ * Written ONLY by a transport, ONLY onto a payload that has no extended properties, and ONLY when the
+ * whole probe came back complete (together with {@link PROBED_ORDINARY}). Any other value, or no value,
+ * reads as "could not be read", so a failed or partial probe keeps failing closed. It stays on the payload (and so in `Activity.Details`)
+ * as the record of how the mark was read.
+ */
+export const PROBED_SENSITIVITY = '@mj.probedSensitivity';
+
+export type ProbedSensitivity = 'Sensitive' | 'Normal';
+
+/**
+ * Graph `$filter`: messages whose PidTagSensitivity is set and not 0 (Personal 1, Private 2,
+ * Confidential 3), the same test {@link IsSensitive} applies to an expanded property. A message marked
+ * Normal usually has no such property at all, so `any(...)` leaves it out, which is the answer wanted.
+ * The `cast` is required: Graph stores every single-value extended property as a string.
+ */
+export const SENSITIVE_MAIL_FILTER =
+    `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_SENSITIVITY}' and cast(ep/value, Edm.Int32) ne 0)`;
+
+/**
+ * Graph `$filter` used as a POSITIVE CONTROL for {@link SENSITIVE_MAIL_FILTER}: every message carrying a
+ * message class (PidTagMessageClass, on every message), written in the same padded id form.
+ *
+ * WHY IT IS NEEDED. The sensitivity answer is read by ABSENCE: a message not returned is Normal. An
+ * answer that is empty because Graph did not evaluate the extended-property filter as written (an id
+ * form it does not match, a lambda it ignores) would therefore mark Private mail Normal: a fail-open.
+ * Run on the same scope, this filter must return every message the read returned; only then is the
+ * sensitivity answer trusted. ({@link ORDINARY_MAIL_FILTER} is read by PRESENCE and needs no control.)
+ */
+export const EXTENDED_PROPERTY_CONTROL_FILTER =
+    `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_MESSAGE_CLASS}' and ep/value ne '')`;
+
+/**
+ * Whether a message is ORDINARY EMAIL (message class exactly `IPM.Note`), as the transport learned it by
+ * asking Graph: the message-class counterpart of {@link PROBED_SENSITIVITY}, for the same MJ builds and
+ * for the same reason. On those builds the class never arrives, so {@link BlockReason} cannot see a
+ * bounce, a receipt or an automatic reply, and standing consent would capture them.
+ *
+ * READ BY PRESENCE, SO IT FAILS CLOSED. Graph refuses `startswith` and `or` inside an extended-property
+ * filter (live, 2026-12-01; its error says only `and` and `eq` are allowed, although the `ne` and `cast`
+ * the other two filters use were accepted in the same run), so "which messages are automatic?" cannot
+ * be asked as a prefix, and a list of exact automatic classes would let an unlisted one through.
+ * The question is turned around: only a message Graph names as `IPM.Note` is `Ordinary`; anything else
+ * (a bounce, a receipt, an automatic reply, a class not foreseen, a message that moved between the
+ * queries) is `Other`, and {@link StandingRefusal} refuses it. A tag still captures it: the owner chose.
+ *
+ * THE TRANSPORT WRITES BOTH ANSWERS OR NEITHER, so {@link StandingRefusal} accepts a probed reading only
+ * when both are present: one without the other means the payload was altered. The one exception is a
+ * connection whose standing consent ignores the Private mark (`ConsentPolicy.StandingIgnoresSensitivity`):
+ * the transport is not asked for the sensitivity, writes this answer alone, and only this one is required.
+ */
+export const PROBED_ORDINARY = '@mj.probedOrdinaryMail';
+
+export type ProbedOrdinary = 'Ordinary' | 'Other';
+
+/** Graph `$filter`: messages whose class is exactly `IPM.Note`. See {@link PROBED_ORDINARY}. */
+export const ORDINARY_MAIL_FILTER =
+    `singleValueExtendedProperties/any(ep: ep/id eq '${PROP_MESSAGE_CLASS}' and ep/value eq 'IPM.Note')`;
+
+/** What an expanded message class says about who wrote the message; null for a person. */
+function automaticClass(messageClass: string): string | null {
+    const c = messageClass.toLowerCase();
+    if (c.startsWith('report.')) return 'an automatic delivery or read report';
+    if (c.startsWith('ipm.note.rules.ooftemplate') || c.startsWith('ipm.note.rules.replytemplate')) return 'an automatic reply';
+    return null;
+}
+
+function probedSensitivity(raw: Record<string, unknown>): ProbedSensitivity | null {
+    const value = raw[PROBED_SENSITIVITY];
+    return value === 'Sensitive' || value === 'Normal' ? value : null;
+}
+
+function probedOrdinary(raw: Record<string, unknown>): ProbedOrdinary | null {
+    const value = raw[PROBED_ORDINARY];
+    return value === 'Ordinary' || value === 'Other' ? value : null;
+}
 
 /**
  * Whether two MAPI property ids name the same property.
@@ -239,12 +352,22 @@ export function HasTag(raw: Record<string, unknown>, tag: string): boolean {
  * Outlook categories SEPARATELY (seen live: one copy tagged, the other not). Whichever copy is read first
  * must not decide; the item counts as tagged when ANY copy carries the tag.
  */
-export function PreferTaggedCopy(current: NormalizedItem | undefined, incoming: NormalizedItem, tag: string, skipTag?: string | null): NormalizedItem {
+export function PreferTaggedCopy(
+    current: NormalizedItem | undefined,
+    incoming: NormalizedItem,
+    tag: string,
+    skipTag?: string | null,
+    standingIgnoresSensitivity = false,
+): NormalizedItem {
     if (!current) return incoming;
     // The skip tag is "never log this" and wins over the tag, so the copy carrying it is the one kept.
     if (skipTag && HasTag(current.Raw, skipTag)) return current;
     if (skipTag && HasTag(incoming.Raw, skipTag)) return incoming;
-    return !HasTag(current.Raw, tag) && HasTag(incoming.Raw, tag) ? incoming : current;
+    if (HasTag(current.Raw, tag) !== HasTag(incoming.Raw, tag)) return HasTag(incoming.Raw, tag) ? incoming : current;
+    // Tied on tags: the copy whose Private mark can be read is the one that can be judged. Keeping an
+    // unread copy (a probe that failed for one read) would turn a passing failure into a decision.
+    const unreadable = (i: NormalizedItem) => MarkUnreadable(i.Raw, 'Message', standingIgnoresSensitivity) !== null;
+    return unreadable(current) && !unreadable(incoming) ? incoming : current;
 }
 
 /** How many Message-IDs of a tagged message's `References` are followed back. A real chain is short. */
@@ -275,7 +398,10 @@ export function IsForward(raw: Record<string, unknown>): boolean {
  * Why an item can never be captured, whoever consented. Null when nothing blocks it.
  *
  * Drafts were never sent. A meeting invitation arrives in the mailbox as a message and is captured
- * as the meeting, on the calendar surface. An out-of-office reply is a machine talking.
+ * as the meeting, on the calendar surface. An out-of-office reply, a bounce, and a read receipt are a
+ * machine talking; a bounce also quotes the message it bounced, Private or not, under its own normal
+ * sensitivity. Mail read without its extended properties has no class to read here; standing consent
+ * refuses it unless the transport's probe named it ordinary email ({@link PROBED_ORDINARY}).
  */
 export function BlockReason(raw: Record<string, unknown>, kind: ActivitySourceKind): string | null {
     if (kind !== 'Message') return null;
@@ -284,18 +410,20 @@ export function BlockReason(raw: Record<string, unknown>, kind: ActivitySourceKi
     if (odataType.includes('eventmessage') || typeof raw['meetingMessageType'] === 'string') {
         return 'a meeting invitation; the meeting is captured from the calendar';
     }
-    const messageClass = (ExtendedProperty(raw, PROP_MESSAGE_CLASS) ?? '').toLowerCase();
-    if (messageClass.startsWith('ipm.note.rules.ooftemplate') || messageClass.startsWith('ipm.note.rules.replytemplate')) {
-        return 'an automatic reply';
-    }
-    return null;
+    return automaticClass(ExtendedProperty(raw, PROP_MESSAGE_CLASS) ?? '');
 }
 
-/** Outlook marked it Personal, Private or Confidential. Events carry it directly; mail as MAPI 0x0036. */
+/**
+ * Outlook marked it Personal, Private or Confidential. Events carry it directly; mail as MAPI 0x0036,
+ * or, when that could not be expanded, as the transport's probed answer ({@link PROBED_SENSITIVITY}).
+ */
 export function IsSensitive(raw: Record<string, unknown>, kind: ActivitySourceKind): boolean {
     if (kind === 'Calendar') {
         const s = typeof raw['sensitivity'] === 'string' ? raw['sensitivity'].toLowerCase() : 'normal';
         return s !== 'normal';
+    }
+    if (!Array.isArray(raw['singleValueExtendedProperties'])) {
+        return probedSensitivity(raw) === 'Sensitive';
     }
     const value = ExtendedProperty(raw, PROP_SENSITIVITY);
     return value !== null && value.trim() !== '' && value.trim() !== '0';
@@ -308,7 +436,19 @@ export function IsSensitive(raw: Record<string, unknown>, kind: ActivitySourceKi
  */
 export function StableExternalId(item: NormalizedItem, kind: ActivitySourceKind): string {
     const stable = kind === 'Calendar' ? item.Raw['iCalUId'] : item.Raw['internetMessageId'];
-    return typeof stable === 'string' && stable.trim() ? stable.trim() : item.ExternalID;
+    // Recurring calendar occurrences in Exchange can share one iCalUId across weeks.
+    // Disambiguate recurring occurrences by StartedAt (when seriesMasterId is present on the
+    // calendar event) so tagged intake, consent store, and writer never collapse distinct
+    // weekly occurrences while two mailboxes syncing the same occurrence still share one key.
+    const seriesMaster = typeof item.Raw['seriesMasterId'] === 'string' ? item.Raw['seriesMasterId'].trim() : '';
+    if (kind === 'Calendar' && typeof stable === 'string' && stable.trim()) {
+        const trimmed = stable.trim();
+        const rawKey = seriesMaster ? `${trimmed}@${item.StartedAt.toISOString()}` : trimmed;
+        return ExternalKey(rawKey);
+    }
+    // CUT TO THE COLUMN: an id longer than ExternalID's 400 characters is stored under a key that fits
+    // (see external-key.ts); it used to fail every run and hold the surface's position forever.
+    return ExternalKey(typeof stable === 'string' && stable.trim() ? stable.trim() : item.ExternalID);
 }
 
 /**
@@ -361,19 +501,52 @@ export function StandingMatch(item: NormalizedItem, standing: StandingDomains): 
  * overrides it. FAIL CLOSED WHEN THE MARK CANNOT BE READ: mail carries it only as an extended property,
  * and an MJ Graph provider that does not forward `$expand` (6.2.1) returns none. "No properties" is then
  * not "not Private", and treating it so would file Private mail from every owned account. Message class
- * 0x001A is on every message, so a message read WITH the expand always has the list.
+ * 0x001A is on every message, so a message read WITH the expand always has the list. On such a build
+ * the transport asks Graph which messages are sensitive and which are ordinary email instead, and
+ * records both answers ({@link PROBED_SENSITIVITY}, {@link PROBED_ORDINARY}). A message carrying both has
+ * a readable mark; one that is not ordinary email (it may be a bounce quoting Private mail) is refused.
  *
  * The same holds for an event with no `sensitivity`. Graph sends it on every event, so its absence
  * means the payload was trimmed somewhere, and `IsSensitive` reads an absent value as "normal".
+ *
+ * `ignoresSensitivity` is the connection's `ConsentPolicy.StandingIgnoresSensitivity`. Required, so no
+ * caller can apply the rule without deciding which one: with it, the mark is neither read nor needed,
+ * and only whether mail is ordinary email still decides.
  */
-export function StandingRefusal(raw: Record<string, unknown>, kind: ActivitySourceKind): string | null {
-    if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties'])) {
-        return 'its Private mark could not be read (the mail provider returned no extended properties)';
+export function StandingRefusal(raw: Record<string, unknown>, kind: ActivitySourceKind, ignoresSensitivity: boolean): string | null {
+    const unreadable = MarkUnreadable(raw, kind, ignoresSensitivity);
+    if (unreadable) return unreadable;
+    if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties']) && probedOrdinary(raw) === 'Other') {
+        return 'it is not an ordinary email (it may be a bounce, a receipt or an automatic reply)';
     }
-    if (kind === 'Calendar' && typeof raw['sensitivity'] !== 'string') {
+    if (ignoresSensitivity) return null;
+    return IsSensitive(raw, kind) ? 'it is marked Personal/Private/Confidential' : null;
+}
+
+/**
+ * Why this item's Private mark (and, for mail, its class) cannot be judged, or null when it can.
+ *
+ * The part of {@link StandingRefusal} that is NOT A DECISION. A refusal for a mark that was read is
+ * final; a refusal because the mark could not be read only says "not yet". Callers that would act on
+ * the difference (the Consent stage, which must not let the watermark pass the item; withdrawal, which
+ * must not purge it) test this first. Every other caller keeps failing closed through StandingRefusal.
+ *
+ * With `ignoresSensitivity` the sensitivity answer is not needed, but mail read without its extended
+ * properties still needs the probe's ORDINARY answer: on MJ 6.2 it is the only bounce/receipt guard.
+ */
+export function MarkUnreadable(raw: Record<string, unknown>, kind: ActivitySourceKind, ignoresSensitivity: boolean): string | null {
+    if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties'])) {
+        if (!ignoresSensitivity && (probedSensitivity(raw) === null || probedOrdinary(raw) === null)) {
+            return 'its Private mark could not be read (the mail provider returned no extended properties)';
+        }
+        if (ignoresSensitivity && probedOrdinary(raw) === null) {
+            return 'its message class could not be read (the mail provider returned no extended properties)';
+        }
+    }
+    if (kind === 'Calendar' && !ignoresSensitivity && typeof raw['sensitivity'] !== 'string') {
         return 'its Private mark could not be read (the calendar provider returned no sensitivity)';
     }
-    return IsSensitive(raw, kind) ? 'it is marked Personal/Private/Confidential' : null;
+    return null;
 }
 
 /**
@@ -394,6 +567,8 @@ export function ResolveConsent(
     kind: ActivitySourceKind,
     eligible?: ReadonlySet<string>,
     standing?: StandingDomains,
+    /** `ConsentPolicy.StandingIgnoresSensitivity`. Absent: false, the stricter rule. */
+    standingIgnoresSensitivity = false,
 ): Map<string, ConsentGrant> {
     // ONLY ITEMS THE CASCADE WILL NOT BLOCK OR EXCLUDE TAKE PART. A tagged draft, a tagged thread with
     // a never-log address on it, an internal-only tagged message: none of them is captured, so none of
@@ -414,7 +589,7 @@ export function ResolveConsent(
     // A standing grant the Consent stage will refuse (Private, or unreadable) captures nothing, so it proves nothing.
     const captured = (i: NormalizedItem): boolean => {
         const grant = grants.get(i.ExternalID); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
-        return grant?.Kind === 'Tag' || (grant?.Kind === 'Standing' && StandingRefusal(i.Raw, kind) === null);
+        return grant?.Kind === 'Tag' || (grant?.Kind === 'Standing' && StandingRefusal(i.Raw, kind, standingIgnoresSensitivity) === null);
     };
     for (const item of items.filter(captured)) consented.set(messageIdOf(item), consentedFrom(item));
 

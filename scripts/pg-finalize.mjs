@@ -265,17 +265,35 @@ function deferBizappsSprocSeedBlocks(sql) {
 
 /**
  * Patch 10: normalize the bizapps schema identifier to UNQUOTED, so PostgreSQL folds it to lowercase
- * consistently. This matches how `mj codegen` (and the MJServer runtime) generate schema references
- * on PostgreSQL — they emit the schema UNQUOTED (e.g. `__mj_BizAppsCommon."AddressType"`), which
- * folds to `__mj_bizappscommon`. If the migration created a mixed-case quoted schema, codegen's
- * regenerated views/sprocs would look for the lowercased schema and fail with "relation does not
- * exist". Table/column identifiers stay quoted (mixed case); only the SCHEMA identifier is unquoted.
- * Single-quoted string literals (`'__mj_BizAppsCommon'`, e.g. the `SchemaName` value and PL/pgSQL
- * `format('%I', ...)` constants) are untouched — those carry the canonical name in metadata and are
- * quoted correctly at runtime by `%I`.
+ * consistently. Table/column identifiers stay quoted (mixed case); only the SCHEMA identifier in
+ * DDL/DML object references is unquoted so PostgreSQL resolves it to `__mj_bizappscommon`.
+ * Single-quoted string literals outside `INSERT INTO ... "Entity"` (such as `SchemaInfo` canonical
+ * names and PL/pgSQL `format('%I', ...)` constants) are left untouched here; Patch 11 handles
+ * `Entity.SchemaName` string literals specifically.
  */
 function normalizeBizappsSchemaUnquoted(sql) {
   return sql.replace(/"__mj_BizAppsCommon"/g, '__mj_BizAppsCommon');
+}
+
+const GRANDFATHERED_ENTITY_SCHEMANAME_FILES = new Set([
+  'V202611061600__v5.61.x__Contact_Method_Consent.pg.sql',
+]);
+
+/**
+ * Patch 11: lowercase `'__mj_BizAppsCommon'` in `INSERT INTO ... "Entity"` statements.
+ * Starting in MJ v6.1.0 (commit 4c14b3f6723), `PostgreSQLDialect.QuoteSchema` double-quotes both
+ * schema and object identifiers (`"__mj_bizappscommon"."vw..."`). Leaving mixed-case
+ * `'__mj_BizAppsCommon'` in `__mj."Entity"."SchemaName"` causes runtime `relation does not exist`
+ * errors and causes `R__RefreshMetadata.pg-only.sql` (`spDeleteUnneededEntityFields`) to prune
+ * the entity's `EntityField` rows. `SchemaInfo`, other tables, and the already-shipped
+ * checksum-immutable `V202611061600__v5.61.x__Contact_Method_Consent.pg.sql` are left untouched.
+ */
+function lowercaseEntitySchemaNameLiterals(sql, filename = '') {
+  if (GRANDFATHERED_ENTITY_SCHEMANAME_FILES.has(filename)) return sql;
+  return sql.replace(
+    /(INSERT\s+INTO\s+(?:(?:"?__mj"?|\$\{mjSchema\})\.)?(?:"Entity"|Entity)\s*\([\s\S]*?\)\s*VALUES\s*\([\s\S]*?\);)/gi,
+    (stmt) => stmt.replace(/'__mj_BizAppsCommon'/g, "'__mj_bizappscommon'"),
+  );
 }
 
 const PATCHES = [
@@ -288,6 +306,7 @@ const PATCHES = [
   ['cast _Clear flag args', castClearFlagArgs],
   ['defer bizapps sproc seed blocks', deferBizappsSprocSeedBlocks],
   ['normalize bizapps schema unquoted', normalizeBizappsSchemaUnquoted],
+  ['lowercase Entity.SchemaName literals', lowercaseEntitySchemaNameLiterals],
 ];
 
 function main() {
@@ -306,7 +325,7 @@ function main() {
     const p = join(PG_DIR, f);
     const before = readFileSync(p, 'utf8');
     let after = before;
-    for (const [, fn] of PATCHES) after = fn(after);
+    for (const [, fn] of PATCHES) after = fn(after, f);
     if (after !== before) {
       writeFileSync(p, after);
       changed++;

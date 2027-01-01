@@ -14,7 +14,7 @@
     <mj-collapsible-panel
         SectionKey="jobFunctionDetails"
         SectionName="Job Function Details"
-        Icon="fa fa-briefcase"
+        Icon="fa-solid fa-briefcase"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
@@ -56,7 +56,7 @@
     <mj-collapsible-panel
         SectionKey="systemMetadata"
         SectionName="System Metadata"
-        Icon="fa fa-cog"
+        Icon="fa-solid fa-gear"
         [Form]="this"
         [FormContext]="formContext">
         <mj-form-field 
@@ -88,7 +88,7 @@
     <mj-collapsible-panel
         SectionKey="mJBizAppsCommonPersonJobFunctions"
         SectionName="Person Job Functions"
-        Icon="fa fa-id-card"
+        Icon="fa-solid fa-id-card"
         Variant="related-entity"
         [Form]="this"
         [FormContext]="formContext"
@@ -113,7 +113,7 @@
     <mj-collapsible-panel
         SectionKey="mJBizAppsCommonRelationships"
         SectionName="Relationships"
-        Icon="fa fa-handshake"
+        Icon="fa-solid fa-handshake"
         Variant="related-entity"
         [Form]="this"
         [FormContext]="formContext"
@@ -128,6 +128,31 @@
                 [ShowToolbar]="true"
                 (Navigate)="OnFormNavigate($event)"
                 (AfterDataLoad)="SetSectionRowCount('mJBizAppsCommonRelationships', $event.totalRowCount)"
+                >
+            </mj-explorer-entity-data-grid>
+        </div>
+        }
+    </mj-collapsible-panel>
+
+    <!-- Organization Job Postings Section -->
+    <mj-collapsible-panel
+        SectionKey="mJBizAppsCommonOrganizationJobPostings"
+        SectionName="Organization Job Postings"
+        Icon="fa-solid fa-table"
+        Variant="related-entity"
+        [Form]="this"
+        [FormContext]="formContext"
+        [BadgeCount]="GetSectionRowCount('mJBizAppsCommonOrganizationJobPostings')"
+        [DefaultExpanded]="false">
+        @if (record.IsSaved) {
+        <div>
+            <mj-explorer-entity-data-grid
+                [Params]="BuildRelationshipViewParamsByEntityName('MJ_BizApps_Common: Organization Job Postings','JobFunctionID')"
+                [NewRecordValues]="NewRecordValues('MJ_BizApps_Common: Organization Job Postings','JobFunctionID')"
+                [AllowLoad]="IsSectionExpanded('mJBizAppsCommonOrganizationJobPostings')"
+                [ShowToolbar]="true"
+                (Navigate)="OnFormNavigate($event)"
+                (AfterDataLoad)="SetSectionRowCount('mJBizAppsCommonOrganizationJobPostings', $event.totalRowCount)"
                 >
             </mj-explorer-entity-data-grid>
         </div>

@@ -92,6 +92,7 @@ export abstract class BaseActivitySyncProvider {
                 HighWatermark: highWatermark,
                 Issues: raw.Issues,
                 Capped: raw.Capped === true,
+                BackfillThrough: raw.BackfillThrough,
             };
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);

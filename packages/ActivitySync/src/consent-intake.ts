@@ -34,17 +34,21 @@ import {
     MAX_WITHDRAW_CHECKS,
     PreferTaggedCopy,
     ReplyReferences,
+    StableExternalId,
     StableItem,
     StandingMatch,
+    MarkUnreadable,
     StandingRefusal,
     type ConsentPolicy,
     type ConsentedMessage,
     type StandingDomains,
 } from './consent.js';
+import { ExternalKey, ICalUIDKey, IsHashedExternalKey } from './external-key.js';
 import { REASON_PROVEN, REASON_TAGGED } from './consent-stages.js';
-import type { ConsentRecord, ConsentStore } from './consent-store.js';
+import { ExtractRawICalUIdFromDetails, VerifyRawUidMatchesDetailKeyDetailed, type ConsentRecord, type ConsentStore } from './consent-store.js';
 import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from './limits.config.js';
 import type { ActivitySourceKind, ActivitySourceQuery, NormalizedItem } from './types.js';
+import { ICAL_OCCURRENCE_TOLERANCE_MS } from './writer.js';
 
 /** The Activity type code each surface writes (GraphMessageMapper / MSGraphCalendarSyncProvider). */
 export const SURFACE_TYPE_CODE: Record<ActivitySourceKind, string> = {
@@ -119,7 +123,7 @@ export class ConsentIntake {
         const add = (batch: readonly NormalizedItem[]): void => {
             for (const item of batch) {
                 const stable = StableItem(item, plugin.Kind);
-                items.set(stable.ExternalID, PreferTaggedCopy(items.get(stable.ExternalID), stable, policy.Tag, policy.SkipTag)); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+                items.set(stable.ExternalID, PreferTaggedCopy(items.get(stable.ExternalID), stable, policy.Tag, policy.SkipTag, policy.StandingIgnoresSensitivity)); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
             }
         };
         add(windowItems);
@@ -139,6 +143,7 @@ export class ConsentIntake {
             const conversations = await plugin.Fetch({ ...query, Lookup: { Kind: 'Conversations', ConversationIds: threads } });
             if (conversations.Failed) return failed(`Conversation lookup failed: ${conversations.Issues.join(' | ')}`);
             if (conversations.Capped) issues.push('A late-tagged conversation held more messages than one read returns; later replies may be missing.');
+            issues.push(...conversations.Issues);
             add(conversations.Items);
         }
 
@@ -146,14 +151,15 @@ export class ConsentIntake {
         if (missing.length > 0) {
             const ancestors = await plugin.Fetch({ ...query, Lookup: { Kind: 'MessageIds', MessageIds: missing } });
             if (ancestors.Failed) return failed(`Ancestor lookup failed: ${ancestors.Issues.join(' | ')}`);
+            issues.push(...ancestors.Issues);
             add(ancestors.Items);
         }
 
         const all = [...items.values()];
         if (all.length > 0 && !all.some((i) => Array.isArray(i.Raw['singleValueExtendedProperties']))) {
             issues.push(
-                'No reply headers came back with these messages, so no reply could be proven: only tagged items ' +
-                    'are captured. The MJ Graph provider must forward ContextData.Expand.',
+                'No reply headers came back with these messages, so no reply could be proven: replies are captured ' +
+                    'only when tagged or covered by standing consent. The MJ Graph provider must forward ContextData.Expand.',
             );
         }
         const prior = await loadPrior(all, connectionID, SURFACE_TYPE_CODE[plugin.Kind], store);
@@ -197,6 +203,7 @@ export class ConsentIntake {
         for (let request = 0; request < limits.ResourceGuards.MaxSweepRequests; request++) {
             const page = await plugin.Fetch({ ...query, Limit: limit, Lookup: { Kind: 'Tagged', Tag: policy.Tag, ModifiedSince: from, ModifiedBefore: to } });
             if (page.Failed) return { Items: [], Issues: [], SweptThrough: null, Failure: `Late-tag sweep failed: ${page.Issues.join(' | ')}` };
+            issues.push(...page.Issues);
             if (page.Capped && limit < SWEEP_WIDE_PAGE) {
                 limit = SWEEP_WIDE_PAGE;
                 continue;
@@ -235,10 +242,55 @@ export class ConsentIntake {
         const maxWithdrawChecks = limits.ResourceGuards.MaxWithdrawChecks;
         const result: WithdrawResult = { Withdrawn: 0, Unknown: 0, Issues: [], Revoked: [] };
         const since = new Date(this.Now().getTime() - policy.WithdrawWindowDays * 86_400_000);
+        // THE CALENDAR IS NOT RE-READ PER CANDIDATE: this run's read is all it has, so a meeting it did
+        // not read (one a calendar backfill passed, or one that left the rolling window) cannot be judged.
+        // Only the meetings it read are asked for, by their stable ids: loading the rest filled the cap
+        // ahead of meetings that could be judged, loaded every backfilled consent each run for a month,
+        // and reported each unread tagged one as missing. Mail re-reads every candidate it loads.
+        const readOnly = plugin.Kind !== 'Message';
+        if (readOnly && present.length === 0) return result;
+        const legacyCalendarIDs =
+            plugin.Kind === 'Calendar'
+                ? [
+                      ...new Set(
+                          present.flatMap((i) => {
+                              if (typeof i.Raw['seriesMasterId'] !== 'string' || !i.Raw['seriesMasterId']) return [];
+                              const rawUid =
+                                  typeof i.Raw['iCalUId'] === 'string' && i.Raw['iCalUId'].trim()
+                                      ? i.Raw['iCalUId'].trim()
+                                      : i.ICalUID?.trim() || i.ExternalID;
+                              const legacy = ExternalKey(rawUid);
+                              return legacy !== StableExternalId(i, plugin.Kind) ? [legacy] : []; // uuid-compare-ok: external string key
+                          }),
+                      ),
+                  ]
+                : [];
+        const occurredAtByExternalID = new Map<string, Date>();
+        const canonicalICalByExternalID = new Map<string, string>();
+        if (plugin.Kind === 'Calendar') {
+            for (const i of present) {
+                const stableId = StableExternalId(i, plugin.Kind);
+                if (i.StartedAt instanceof Date && !Number.isNaN(i.StartedAt.getTime())) {
+                    occurredAtByExternalID.set(stableId, i.StartedAt); // uuid-compare-ok: external string key
+                }
+                const rawUid =
+                    typeof i.Raw['iCalUId'] === 'string' && i.Raw['iCalUId'].trim()
+                        ? i.Raw['iCalUId'].trim()
+                        : i.ICalUID?.trim() || null;
+                const canonical = rawUid ? ICalUIDKey(rawUid) : null;
+                if (canonical) {
+                    canonicalICalByExternalID.set(stableId, canonical); // uuid-compare-ok: external string key
+                }
+            }
+        }
         const loaded = await store.ConsentedActivities({
             ConnectionID: connectionID,
             TypeCode: SURFACE_TYPE_CODE[plugin.Kind],
             ConsentedSince: since,
+            ExternalIDs: readOnly ? [...new Set(present.map((i) => StableExternalId(i, plugin.Kind)))] : undefined,
+            LegacyExternalIDs: legacyCalendarIDs.length > 0 ? legacyCalendarIDs : undefined,
+            OccurredAtByExternalID: occurredAtByExternalID.size > 0 ? occurredAtByExternalID : undefined,
+            CanonicalICalUIDByExternalID: canonicalICalByExternalID.size > 0 ? canonicalICalByExternalID : undefined,
             MaxRows: maxWithdrawChecks + 1,
         });
         if (loaded.Failed) {
@@ -256,19 +308,91 @@ export class ConsentIntake {
             result.Issues.push(seen.Issue);
             return result;
         }
-        const chosen = ChooseWithdrawals(candidates, seen.Items, policy.Tag, { SkipTag: policy.SkipTag, Standing: standing, Kind: plugin.Kind });
+        result.Issues.push(...seen.Issues);
+        const chosen = ChooseWithdrawals(candidates, seen.Items, policy.Tag, {
+            SkipTag: policy.SkipTag,
+            Standing: standing,
+            Kind: plugin.Kind,
+            StandingIgnoresSensitivity: policy.StandingIgnoresSensitivity,
+        });
         result.Unknown = chosen.Unknown;
-        const elsewhere = await store.ConsentedElsewhere(chosen.Rows.map((r) => r.ExternalID), connectionID);
-        if (elsewhere.Failed) {
-            result.Issues.push(`Withdrawal skipped: ${elsewhere.Issue}`);
-            return result;
+
+        // H1 + H2 + H3 + M6: Carry per-occurrence identity (OccurredAt, raw iCalUId, and non-recurring flag)
+        // into ConsentedElsewhere in parallel across disjoint batches so non-recurring reschedules match
+        // another mailbox's consent/exclusion while recurring occurrences remain strictly date-isolated.
+        const keptCandidateKeys = new Set<string>();
+        const batches: ConsentRecord[][] = [];
+        for (const row of chosen.Rows) {
+            let placed = false;
+            for (const batch of batches) {
+                if (!batch.some((b) => b.ExternalID === row.ExternalID)) { // uuid-compare-ok: external string key
+                    batch.push(row);
+                    placed = true;
+                    break;
+                }
+            }
+            if (!placed) batches.push([row]);
+        }
+        const elsewhereResults = await Promise.all(
+            batches.map(async (batch) => {
+                const occurredAtByExternalID = new Map<string, Date>();
+                const rawUidByExternalID = new Map<string, string>();
+                const nonRecurringExternalIDs = new Set<string>();
+                for (const row of batch) {
+                    const cKey = withdrawalCandidateKey(row, plugin.Kind);
+                    const matchedItem = seen.Items.get(cKey) ?? seen.Items.get(row.ExternalID); // uuid-compare-ok: external string key
+                    const isRecurring =
+                        Boolean(row.ExternalThreadID?.trim()) ||
+                        (typeof matchedItem?.Raw['seriesMasterId'] === 'string' && Boolean(matchedItem.Raw['seriesMasterId'])) ||
+                        /@\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(row.ExternalID);
+                    if (plugin.Kind === 'Calendar' && !isRecurring) {
+                        nonRecurringExternalIDs.add(row.ExternalID); // uuid-compare-ok: external string key
+                    }
+                    // For non-recurring meetings that moved, prefer current item's StartedAt; for recurring
+                    // occurrences, preserve the occurrence timestamp.
+                    if (!isRecurring && matchedItem?.StartedAt instanceof Date && !Number.isNaN(matchedItem.StartedAt.getTime())) {
+                        occurredAtByExternalID.set(row.ExternalID, matchedItem.StartedAt); // uuid-compare-ok: external string key
+                    } else if (row.OccurredAt instanceof Date && !Number.isNaN(row.OccurredAt.getTime())) {
+                        occurredAtByExternalID.set(row.ExternalID, row.OccurredAt); // uuid-compare-ok: external string key
+                    } else if (matchedItem?.StartedAt instanceof Date && !Number.isNaN(matchedItem.StartedAt.getTime())) {
+                        occurredAtByExternalID.set(row.ExternalID, matchedItem.StartedAt); // uuid-compare-ok: external string key
+                    }
+                    const rawUid =
+                        (typeof matchedItem?.Raw['iCalUId'] === 'string' && matchedItem.Raw['iCalUId'].trim()
+                            ? matchedItem.Raw['iCalUId'].trim()
+                            : matchedItem?.ICalUID?.trim()) ||
+                        ExtractRawICalUIdFromDetails(row.Details);
+                    if (rawUid) {
+                        rawUidByExternalID.set(row.ExternalID, rawUid); // uuid-compare-ok: external string key
+                    }
+                }
+                const res = await store.ConsentedElsewhere(
+                    batch.map((r) => r.ExternalID),
+                    connectionID,
+                    occurredAtByExternalID.size > 0 ? occurredAtByExternalID : undefined,
+                    rawUidByExternalID.size > 0 ? rawUidByExternalID : undefined,
+                    nonRecurringExternalIDs.size > 0 ? nonRecurringExternalIDs : undefined,
+                );
+                return { batch, res };
+            }),
+        );
+        for (const { batch, res: elsewhere } of elsewhereResults) {
+            if (elsewhere.Failed) {
+                result.Issues.push(`Withdrawal skipped: ${elsewhere.Issue}`);
+                return result;
+            }
+            for (const row of batch) {
+                if (elsewhere.Value.has(row.ExternalID)) { // uuid-compare-ok: external string key
+                    keptCandidateKeys.add(withdrawalCandidateKey(row, plugin.Kind));
+                }
+            }
         }
         result.Revoked = chosen.Rows.flatMap((r) => {
-            const item = seen.Items.get(r.ExternalID); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+            const item = seen.Items.get(withdrawalCandidateKey(r, plugin.Kind)) ?? seen.Items.get(r.ExternalID); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
             return item ? [item] : [];
         });
-        const kept = chosen.Rows.filter((r) => elsewhere.Value.has(r.ExternalID)); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
-        for (const row of chosen.Rows.filter((r) => !elsewhere.Value.has(r.ExternalID))) { // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+        const kept = chosen.Rows.filter((r) => keptCandidateKeys.has(withdrawalCandidateKey(r, plugin.Kind)));
+        for (const row of chosen.Rows.filter((r) => !keptCandidateKeys.has(withdrawalCandidateKey(r, plugin.Kind)))) {
             const issue = dryRun ? null : await store.Withdraw(row.ActivityID);
             if (issue) result.Issues.push(issue);
             else result.Withdrawn++;
@@ -279,7 +403,10 @@ export class ConsentIntake {
         }
         if (kept.length > 0) result.Issues.push(`${kept.length} untagged item(s) were kept because another mailbox also consented to them.`);
         if (result.Unknown > 0) {
-            result.Issues.push(`${result.Unknown} tagged item(s) could not be found in the mailbox and were kept, not withdrawn.`);
+            result.Issues.push(
+                `${result.Unknown} tagged item(s) could not be found in the mailbox, or now rest on standing consent whose ` +
+                    `${policy.StandingIgnoresSensitivity ? 'message class' : 'Private mark'} could not be read, and were kept, not withdrawn.`,
+            );
         }
         return result;
     }
@@ -291,23 +418,73 @@ export class ConsentIntake {
         present: readonly NormalizedItem[],
         candidates: readonly ConsentRecord[],
         policy: TaggedPolicy,
-    ): Promise<{ Items: Map<string, NormalizedItem> } | { Issue: string }> {
+    ): Promise<{ Items: Map<string, NormalizedItem>; Issues: string[] } | { Issue: string }> {
         const seen = new Map<string, NormalizedItem>();
         const keep = (item: NormalizedItem): void => {
             const stable = StableItem(item, plugin.Kind);
-            seen.set(stable.ExternalID, PreferTaggedCopy(seen.get(stable.ExternalID), stable, policy.Tag, policy.SkipTag)); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+            seen.set(stable.ExternalID, PreferTaggedCopy(seen.get(stable.ExternalID), stable, policy.Tag, policy.SkipTag, policy.StandingIgnoresSensitivity)); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
         };
         present.forEach(keep);
-        if (plugin.Kind !== 'Message') return { Items: seen };
+        if (plugin.Kind !== 'Message') {
+            // H1 + H3: Index each Calendar candidate under its occurrence-scoped key (`ExternalID\0OccurredAtMs`)
+            // matching case-insensitively and across ±60s timestamp drift so 30s shifts or UID casing changes
+            // never prevent withdrawal while keeping recurring occurrences strictly isolated.
+            if (plugin.Kind === 'Calendar') {
+                for (const candidate of candidates) {
+                    const cKey = withdrawalCandidateKey(candidate, plugin.Kind);
+                    const candidateMs = candidate.OccurredAt instanceof Date && !Number.isNaN(candidate.OccurredAt.getTime())
+                        ? candidate.OccurredAt.getTime()
+                        : null;
+                    const candidateIsRecurring =
+                        Boolean(candidate.ExternalThreadID?.trim()) ||
+                        /@\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(candidate.ExternalID);
+                    const asciiLower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+                    const candidateCanonical =
+                        ICalUIDKey(candidate.ICalUID) ??
+                        ICalUIDKey(ExtractRawICalUIdFromDetails(candidate.Details));
+                    const matching = present.filter((item) => {
+                        const stableId = StableExternalId(item, plugin.Kind);
+                        const rawUid = typeof item.Raw['iCalUId'] === 'string' && item.Raw['iCalUId'].trim()
+                            ? item.Raw['iCalUId'].trim()
+                            : item.ICalUID?.trim() || item.ExternalID;
+                        const itemIsRecurring =
+                            typeof item.Raw['seriesMasterId'] === 'string' && Boolean(item.Raw['seriesMasterId']);
+                        const isDirect = asciiLower(stableId) === asciiLower(candidate.ExternalID); // uuid-compare-ok: ASCII case-insensitive external string key
+                        const itemCanonical = ICalUIDKey(rawUid);
+                        const canonicalMatched = Boolean(
+                            itemCanonical && candidateCanonical && itemCanonical === candidateCanonical,
+                        ); // uuid-compare-ok: canonical ICalUID
+                        const timestamps: number[] = [item.StartedAt.getTime()];
+                        if (candidateMs !== null && !timestamps.includes(candidateMs)) timestamps.push(candidateMs);
+                        const uidCheck = VerifyRawUidMatchesDetailKeyDetailed(rawUid, candidate.ExternalID, timestamps);
+                        if (!isDirect && !uidCheck.Matched && !canonicalMatched) return false;
+                        // H6: Hash truncation alone (>400 chars) does NOT establish recurrence!
+                        const requiresOccurrenceMatch =
+                            candidateIsRecurring || itemIsRecurring || uidCheck.MatchedRecurring;
+                        if (requiresOccurrenceMatch && candidateMs !== null) {
+                            return Math.abs(item.StartedAt.getTime() - candidateMs) <= ICAL_OCCURRENCE_TOLERANCE_MS;
+                        }
+                        return true;
+                    });
+                    if (matching.length === 1) {
+                        const stable = StableItem(matching[0], plugin.Kind);
+                        seen.set(cKey, { ...stable, ExternalID: candidate.ExternalID }); // uuid-compare-ok: external string key
+                    }
+                }
+            }
+            return { Items: seen, Issues: [] };
+        }
+        const issues: string[] = [];
         const rereadBatch = ResolveActivitySyncLimits().Tuning.RereadBatchSize;
-        const ids = candidates.map((c) => c.ExternalID);
+        const ids = candidates.map(RereadMessageId);
         for (let i = 0; i < ids.length; i += rereadBatch) {
             const reread = await plugin.Fetch({ ...query, Lookup: { Kind: 'MessageIds', MessageIds: ids.slice(i, i + rereadBatch) } });
             if (reread.Failed) return { Issue: `Could not re-read consented items, so none were withdrawn: ${reread.Issues.join(' | ')}` };
             if (reread.Capped) return { Issue: 'A re-read of consented items came back cut off, so none were withdrawn this run.' };
+            issues.push(...reread.Issues);
             reread.Items.forEach(keep);
         }
-        return { Items: seen };
+        return { Items: seen, Issues: [...new Set(issues)] };
     }
 }
 
@@ -318,6 +495,11 @@ export interface WithdrawalRules {
     /** This run's standing domains. An item they cover keeps its consent when its tag is removed. */
     Standing?: StandingDomains;
     Kind?: ActivitySourceKind;
+    /**
+     * `ConsentPolicy.StandingIgnoresSensitivity`: standing consent still holds for an item now marked
+     * Private, so removing its tag does not withdraw it. Absent: false, the stricter rule.
+     */
+    StandingIgnoresSensitivity?: boolean;
 }
 
 /**
@@ -338,30 +520,90 @@ export function ChooseWithdrawals(
     rules: WithdrawalRules = {},
 ): { Rows: ConsentRecord[]; Unknown: number } {
     const kind = rules.Kind ?? 'Message';
-    const read = (r: ConsentRecord): NormalizedItem | undefined => seen.get(r.ExternalID); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
-    const consentedNow = (r: ConsentRecord): boolean => {
+    const read = (r: ConsentRecord): NormalizedItem | undefined => {
+        const cKey = withdrawalCandidateKey(r, kind);
+        const exact = seen.get(cKey);
+        if (exact !== undefined) return exact;
+        const fallback = seen.get(r.ExternalID); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+        if (!fallback) return undefined;
+        // H1: On Calendar surfaces, never bind an unread recurring occurrence to a different date's item.
+        if (
+            kind === 'Calendar' &&
+            r.OccurredAt instanceof Date &&
+            !Number.isNaN(r.OccurredAt.getTime()) &&
+            fallback.StartedAt instanceof Date &&
+            !Number.isNaN(fallback.StartedAt.getTime()) &&
+            (r.ExternalThreadID?.trim() || (typeof fallback.Raw['seriesMasterId'] === 'string' && fallback.Raw['seriesMasterId'])) &&
+            Math.abs(fallback.StartedAt.getTime() - r.OccurredAt.getTime()) > ICAL_OCCURRENCE_TOLERANCE_MS
+        ) {
+            return undefined;
+        }
+        return fallback;
+    };
+    // 'Unknown': standing consent would cover the item, but its Private mark could not be read now. That
+    // is not evidence consent is gone, so the capture is kept (the header's rule for anything unread).
+    const consentedNow = (r: ConsentRecord): boolean | 'Unknown' => {
         const item = read(r);
         if (item === undefined) return false;
         if (HasTag(item.Raw, tag)) return true;
-        return !!rules.Standing && StandingMatch(item, rules.Standing) !== null && StandingRefusal(item.Raw, kind) === null;
+        if (!rules.Standing || StandingMatch(item, rules.Standing) === null) return false;
+        const ignoresSensitivity = rules.StandingIgnoresSensitivity === true;
+        if (MarkUnreadable(item.Raw, kind, ignoresSensitivity) !== null) return 'Unknown';
+        return StandingRefusal(item.Raw, kind, ignoresSensitivity) === null;
     };
     let unknown = 0;
     const gone = new Set<string>();
     for (const r of candidates) {
         const item = read(r);
-        if (item !== undefined && rules.SkipTag && HasTag(item.Raw, rules.SkipTag)) gone.add(r.ExternalID);
+        if (item !== undefined && rules.SkipTag && HasTag(item.Raw, rules.SkipTag)) gone.add(withdrawalCandidateKey(r, kind));
     }
     for (const r of candidates.filter((c) => c.Reason.startsWith(REASON_TAGGED))) {
-        if (read(r) === undefined) unknown++;
-        else if (!consentedNow(r)) gone.add(r.ExternalID);
+        const now = read(r) === undefined ? 'Unknown' : consentedNow(r);
+        if (now === 'Unknown') unknown++;
+        else if (!now) gone.add(withdrawalCandidateKey(r, kind));
     }
     const proven = candidates.filter((c) => c.Reason.startsWith(REASON_PROVEN));
     for (let round = 0; round < proven.length; round++) {
-        const next = proven.filter((r) => !gone.has(r.ExternalID) && !consentedNow(r) && gone.has(ViaOf(r.Reason) ?? '')); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+        // `Via` is the proving Message-ID as the headers named it; `gone` holds stored keys.
+        const next = proven.filter((r) => !gone.has(withdrawalCandidateKey(r, kind)) && consentedNow(r) === false && gone.has(ExternalKey(ViaOf(r.Reason) ?? ''))); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
         if (next.length === 0) break;
-        next.forEach((r) => gone.add(r.ExternalID));
+        next.forEach((r) => gone.add(withdrawalCandidateKey(r, kind)));
     }
-    return { Rows: candidates.filter((c) => gone.has(c.ExternalID)), Unknown: unknown }; // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+    return { Rows: candidates.filter((c) => gone.has(withdrawalCandidateKey(c, kind))), Unknown: unknown };
+}
+
+function withdrawalCandidateKey(record: ConsentRecord, kind: ActivitySourceKind): string {
+    if (kind === 'Calendar' && record.OccurredAt instanceof Date && !Number.isNaN(record.OccurredAt.getTime())) {
+        return `${record.ExternalID}\u0000${record.OccurredAt.getTime()}`;
+    }
+    return record.ExternalID;
+}
+
+/**
+ * The Message-ID to ask Graph for when re-reading a stored capture: its key, unless the key was cut to fit
+ * the column ({@link IsHashedExternalKey}), in which case the full Message-ID is read from the stored payload.
+ *
+ * The writer stores the payload as JSON with its `internetMessageId`, so the fallback to the key is for a
+ * payload changed by hand. Asking by the key finds nothing, and the capture then counts as not read: a
+ * tagged capture is kept as Unknown, and a proven one follows its proving message (`ChooseWithdrawals`).
+ */
+export function RereadMessageId(record: ConsentRecord): string {
+    if (!IsHashedExternalKey(record.ExternalID) || !record.Details) return record.ExternalID;
+    const raw = parsedDetails(record.Details);
+    const full = raw ? InternetMessageId(raw) : null;
+    return full !== null && ExternalKey(full) === record.ExternalID ? full : record.ExternalID; // uuid-compare-ok: an RFC Message-ID, not a UUID
+}
+
+/** `Activity.Details` as an object, or null when it is not a JSON object. */
+function parsedDetails(details: string): Record<string, unknown> | null {
+    let raw: unknown;
+    try {
+        raw = JSON.parse(details);
+    } catch (e) {
+        if (e instanceof SyntaxError) return null;
+        throw e;
+    }
+    return raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
 }
 
 /** The Message-ID a proven capture was proven by: the last `<...>` in its reason. */
@@ -421,10 +663,14 @@ async function loadPrior(
     const prior = new Map<string, ConsentedMessage>();
     const named = [...new Set(items.flatMap((i) => ReplyReferences(i.Raw).slice(-maxRefs)))];
     if (named.length === 0) return { Failed: false, Value: prior };
-    const res = await store.ConsentedActivities({ ConnectionID: connectionID, TypeCode: typeCode, ExternalIDs: named });
+    // Stored under its key, named in headers in full: a Message-ID longer than the column is looked up by
+    // ExternalKey and handed back under the Message-ID the batch names, which is what the grants match.
+    const byKey = new Map(named.map((id) => [ExternalKey(id), id] as const));
+    const res = await store.ConsentedActivities({ ConnectionID: connectionID, TypeCode: typeCode, ExternalIDs: [...byKey.keys()] });
     if (res.Failed) return { Failed: true, Issue: res.Issue };
     for (const r of res.Value) {
-        prior.set(r.ExternalID, { MessageId: r.ExternalID, Participants: ParticipantsFromDetails(r.Details) }); // uuid-compare-ok: an RFC Message-ID / iCalUId / conversation id, not a UUID
+        const messageId = byKey.get(r.ExternalID) ?? r.ExternalID; // uuid-compare-ok: an RFC Message-ID / iCalUId, not a UUID
+        prior.set(messageId, { MessageId: messageId, Participants: ParticipantsFromDetails(r.Details) });
     }
     return { Failed: false, Value: prior };
 }

@@ -569,3 +569,20 @@ await link.Save();
 5. **Use `RunViews` (plural)** for batch queries instead of calling `RunView` in a loop.
 6. **Use denormalized view fields** from the generated views instead of making separate lookup queries.
 7. **Never manually edit generated code** in `packages/Entities/` or `packages/Server/src/generated/` -- run `npm run mj:codegen` instead.
+
+---
+
+## External Identities, Hiring Signals & Position Change Entities (8)
+
+All eight tables reside in `__mj_BizAppsCommon` with full SQL Server and PostgreSQL parity (see [docs/external-identities-hiring-signals-and-position-changes.md](external-identities-hiring-signals-and-position-changes.md) for driver, crawler, and warmth-gate details):
+
+| Table | Entity Name | Purpose |
+|-------|-------------|---------|
+| `ExternalIdentityType` | `MJ_BizApps_Common: External Identity Types` | Metadata-driven provider registry (`Apollo`, `LinkedIn`) naming `DriverClass` (`BaseExternalIdentity` subclasses), `BaseURL`, and `IconClass`. |
+| `ExternalIdentity` | `MJ_BizApps_Common: External Identities` | Single-party (`PersonID` XOR `OrganizationID`) external identifier links with `MatchStatus`, `MatchConfidence`, `LastEnrichedAt`, `RawMetadataJSON`, and filtered matched-party unique indexes. |
+| `OrganizationJobsPage` | `MJ_BizApps_Common: Organization Jobs Pages` | Prioritized (`Priority INT DEFAULT 100`) careers pages per `Organization` with RFC 9309 robots.txt status, off-site single-org ATS tracking, and member job board quarantine state. |
+| `OrganizationJobPosting` | `MJ_BizApps_Common: Organization Job Postings` | Observed postings linked to `JobFunctionID` & `SeniorityLevelID`, `IsExecutiveRole`/`IsTopExecutiveRole`, 2-miss close invariants, 180-day `RepostOfJobPostingID` linking, and member board suspicion scoring. |
+| `OrganizationJobCrawlRun` | `MJ_BizApps_Common: Organization Job Crawl Runs` | Batch-correlated audit log of each page crawl run with fetch/robots/ATS/repost/close/filter counters and `EligibleForMissIncrement`. |
+| `PositionChangeEventType` | `MJ_BizApps_Common: Position Change Event Types` | Lookup table (`MovedOrganization`, `ChangedTitle`, `NewTopExecutive`) with `DefaultPriority`. |
+| `PositionChangeMatchMethod` | `MJ_BizApps_Common: Position Change Match Methods` | Vendor-neutral person matching lookup (`ExternalIdentity`, `Email`, `HistoricalEmail`, `Manual`). |
+| `PersonPositionChangeEvent` | `MJ_BizApps_Common: Person Position Change Events` | Idempotent position transition log (`UQ_PersonPositionChangeEvent_IdempotencyKey`) with `ExternalIdentityID` FK, `Activity.MeaningfulnessScore` warmth metrics, `Priority`, `AlertStatus`, and consumer-blind `TaskID` / `StandingOrderSignalID`. |

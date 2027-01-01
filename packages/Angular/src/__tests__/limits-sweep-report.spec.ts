@@ -154,11 +154,12 @@ describe('Epic 1b limits sweep report integrity', () => {
         expect(angularFiles.has('packages/Angular/src/lib/data/directory-queries.ts')).toBe(true);
 
         const resolvedInAngular = angularRows.filter((row) => row.ActionRequired === 'ResolvedInResolver');
-        expect(resolvedInAngular.length).toBe(13);
+        // 13 from the sweep, plus Tuning.ActivitiesSearchLinkedMaxRows (#542).
+        expect(resolvedInAngular.length).toBe(14);
         expect(resolvedInAngular.every((row) => row.File === 'packages/Angular/src/lib/config/limits.config.ts')).toBe(true);
 
         const protocolLimits = rows.filter((row) => row.Category === 'ProtocolLimit');
-        expect(protocolLimits.length).toBe(5);
+        expect(protocolLimits.length).toBe(9);
         expect(protocolLimits.every((row) => row.ActionRequired === 'AnnotatedProtocolLimit')).toBe(true);
 
         const md = readFileSync(SWEEP_MD_PATH, 'utf8');
@@ -166,7 +167,7 @@ describe('Epic 1b limits sweep report integrity', () => {
             expect(md).toContain(category);
         }
         expect(md).toContain('`RunawayGuard` (`0` hits repo-wide)');
-        expect(md).toContain('`ProtocolLimit` (`0` hits in `packages/Angular`, `5` hits in `packages/ActivitySync`)');
+        expect(md).toContain('`ProtocolLimit` (`0` hits in `packages/Angular`, `8` hits in `packages/ActivitySync`)');
 
         // Pin exact per-bucket & per-category CSV counts so CSV and Markdown summary cannot drift.
         const countByCategory = (subset: SweepRow[]) => {
@@ -188,31 +189,36 @@ describe('Epic 1b limits sweep report integrity', () => {
         const otherCounts = countByCategory(otherRows);
         const totalCounts = countByCategory(rows);
 
-        expect(angularRows.length).toBe(37);
+        // 37 from the sweep, plus Tuning.ActivitiesSearchLinkedMaxRows (#542) and the 7 local
+        // bounds #542 added (5 ResourceGuard caps, 2 UX: a page size and a debounce).
+        expect(angularRows.length).toBe(45);
         expect(angularCounts).toEqual({
             RunawayGuard: 0,
-            ResourceGuard: 5,
+            ResourceGuard: 10,
             ProtocolLimit: 0,
-            UX: 27,
-            Tuning: 5,
+            UX: 29,
+            Tuning: 6,
         });
 
-        expect(otherRows.length).toBe(33);
+        // 33 before #551, plus its MESSAGE_ID_FILTER_CHARS, plus MaxItemFailedRuns and the two
+        // column widths in column-width.ts, plus ConnectionLockLeaseMs and ConnectionLockHeartbeatMs,
+        // plus ICAL_UID_MAX_LENGTH, ICAL_OCCURRENCE_TOLERANCE_MS, and MAX_DEDUPE_CANDIDATE_ROWS.
+        expect(otherRows.length).toBe(42);
         expect(otherCounts).toEqual({
             RunawayGuard: 0,
-            ResourceGuard: 11,
-            ProtocolLimit: 5,
+            ResourceGuard: 13,
+            ProtocolLimit: 9,
             UX: 1,
-            Tuning: 16,
+            Tuning: 19,
         });
 
-        expect(rows.length).toBe(70);
+        expect(rows.length).toBe(87);
         expect(totalCounts).toEqual({
             RunawayGuard: 0,
-            ResourceGuard: 16,
-            ProtocolLimit: 5,
-            UX: 28,
-            Tuning: 21,
+            ResourceGuard: 23,
+            ProtocolLimit: 9,
+            UX: 30,
+            Tuning: 25,
         });
 
         // Verify the Markdown Section 3 summary table matches the exact CSV counts.

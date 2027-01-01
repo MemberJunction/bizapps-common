@@ -1,3 +1,4 @@
+import { createInMemoryLockProvider } from './lock-mock.js';
 /**
  * The engine's half of standing consent: resolving `Settings.Consent.Sources`, asking them once per run,
  * and what happens when one is unknown, throws, or has something to report.
@@ -112,7 +113,7 @@ async function run(consent: Record<string, unknown>, items: NormalizedItem[], co
             return { Withdrawn: 0, Unknown: 0, Issues: [], Revoked: [] };
         },
     } as unknown as ConsentIntake;
-    const provider = { Entities: [], GetEntityObject: async () => recordingEntity(saved) } as unknown as IMetadataProvider;
+    const provider = { Entities: [], ...createInMemoryLockProvider().sql, GetEntityObject: async () => recordingEntity(saved) } as unknown as IMetadataProvider;
     const plugin = new FixtureActivitySyncProvider(items, 'Message');
     const engine = new ActivitySyncEngine(resolver, writer, undefined, null, null, intake);
     const result = await engine.Run(CONN, { DryRun: false, TriggerType: 'Manual', Limit: 10 }, provider, { ID: 'user-1' } as UserInfo, plugin);

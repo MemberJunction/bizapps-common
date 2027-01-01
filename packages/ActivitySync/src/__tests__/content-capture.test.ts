@@ -1,3 +1,4 @@
+import { createInMemoryLockProvider } from './lock-mock.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IMetadataProvider, UserInfo } from '@memberjunction/core';
 
@@ -175,7 +176,7 @@ async function run(dryRun = false, known = false, write: WriteOutcome = {}) {
     } as unknown as ActivityWriter;
     const provider = {
         Entities: [],
-        GetEntityObject: async () => recordingEntity(savedDetails),
+        ...createInMemoryLockProvider().sql, GetEntityObject: async () => recordingEntity(savedDetails),
     } as unknown as IMetadataProvider;
 
     const engine = new ActivitySyncEngine(resolver, writer);

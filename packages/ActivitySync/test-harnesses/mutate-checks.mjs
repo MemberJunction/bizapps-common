@@ -46,6 +46,16 @@ const CALPROVIDER = 'src/providers/MSGraphCalendarSyncProvider.ts';
 const MAPPER = 'src/providers/GraphMessageMapper.ts';
 const CAPTURE = 'src/content-capture.ts';
 const BASE = 'src/BaseActivitySyncProvider.ts';
+// The Private-mark probe on MJ 6.2 (#506): its fail-closed guards are the feature, so each one is pinned.
+const CONSENT = 'src/consent.ts';
+const CSTAGES = 'src/consent-stages.ts';
+const INTAKE = 'src/consent-intake.ts';
+// An id longer than the ExternalID column (PR #551). Its hand-run mutations are registered here, so they
+// keep proving their tests instead of living only in the PR body.
+const KEY = 'src/external-key.ts';
+// One item that cannot stop a mailbox: provider text fitted to its column, a stuck item set aside, refused
+// saves logged, and a person's pause kept (engine.stuck-items.test.ts).
+const COLUMN = 'src/column-width.ts';
 
 const PRODUCT = [
     /**
@@ -439,8 +449,8 @@ const PRODUCT = [
         id: 'M-CAL5',
         file: CALENDAR,
         expect: ['warns when recurrence was not expanded despite a bounded window'],
-        from: '            if (read.RecurrenceExpanded === false && !collapsedReported) {',
-        to: '        if (false) {',
+        from: '            if (read.RecurrenceExpanded === false && !issues.includes(RECURRENCE_NOT_EXPANDED)) {',
+        to: '            if (false) {',
     },
     {
         id: 'M-CAL6',
@@ -453,15 +463,15 @@ const PRODUCT = [
         id: 'M-CAL7',
         file: CALENDAR,
         expect: ['flags a read that cannot page past an instant, which may have left events behind'],
-        from: '                return { Payloads: payloads, Capped: true };',
-        to: '                return { Payloads: payloads, Capped: false };',
+        from: "                return { Payloads: payloads, Stop: 'Stuck', Cursor: cursor, Pages: page + 1 };",
+        to: "                return { Payloads: payloads, Stop: 'Done', Cursor: cursor, Pages: page + 1 };",
     },
     {
         id: 'M-CAL9',
         file: CALENDAR,
         expect: ['stops at the page budget and says the window holds more'],
-        from: ['        );', '        return { Payloads: payloads, Capped: true };'].join('\n'),
-        to: ['        );', '        return { Payloads: payloads, Capped: false };'].join('\n'),
+        from: "        const capped = rolling.Stop !== 'Done';",
+        to: "        const capped = rolling.Stop === 'Stuck';",
     },
     /** A replayed calendar run that claims to be live writes rows indistinguishable from real ones. */
     {
@@ -798,6 +808,483 @@ const PRODUCT = [
         expect: ['clamps a partial watermark to ReadThrough when a message carries a future sentDateTime'],
         from: '                  ? raw.ReadThrough.getTime() <= computedWatermark.getTime()',
         to: '                  ? raw.ReadThrough.getTime() >= computedWatermark.getTime()',
+    },
+    /**
+     * THE PRIVATE-MARK PROBE (#506). Both answers are read by absence or presence of a Graph id, so
+     * each guard below is what stops a probe that went wrong from reading as "not Private" or "a
+     * person's mail". Without the control check, a Private message that moved folder mid-probe is Normal.
+     */
+    {
+        id: 'M-PM1',
+        file: TRANSPORT,
+        expect: ['a Private message that moves folder between the two follow-up queries is never marked Normal'],
+        from: '        if (missed > 0) {',
+        to: '        if (missed > 0 && false) {',
+    },
+    /** A sensitivity page cut at $top proves nothing by absence. */
+    {
+        id: 'M-PM2',
+        file: TRANSPORT,
+        expect: ['a full sensitivity page is not a complete answer, even when every other answer is whole'],
+        from: '            if (answer.Full) return refused(',
+        to: '            if (false) return refused(',
+    },
+    /** The bounce leak found live: standing consent must refuse mail Graph did not name ordinary. */
+    {
+        id: 'M-PM3',
+        file: CONSENT,
+        expect: ['StandingRefusal refuses mail the probe did not name ordinary email'],
+        from: "    if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties']) && probedOrdinary(raw) === 'Other') {",
+        to: "    if (kind === 'Message' && !Array.isArray(raw['singleValueExtendedProperties']) && probedOrdinary(raw) === 'Never') {",
+    },
+    /** Both answers or neither: a payload carrying only the sensitivity answer has an unknown class. */
+    {
+        id: 'M-PM4',
+        file: CONSENT,
+        expect: ['StandingRefusal accepts a probed mark as a readable Private mark'],
+        from: '        if (!ignoresSensitivity && (probedSensitivity(raw) === null || probedOrdinary(raw) === null)) {',
+        to: '        if (!ignoresSensitivity && probedSensitivity(raw) === null) {',
+    },
+    /** With the class expanded, every REPORT.* class is blocked whoever consented. */
+    {
+        id: 'M-PM5',
+        file: CONSENT,
+        expect: ['BlockReason blocks a non-delivery report (bounce)'],
+        from: "    if (c.startsWith('report.')) return 'an automatic delivery or read report';",
+        to: "    if (c.startsWith('report.ndr')) return 'an automatic delivery or read report';",
+    },
+    /** An unreadable mark is undecided: excluding it let the watermark pass owned-account mail for good. */
+    {
+        id: 'M-PM6',
+        file: CSTAGES,
+        expect: ['the watermark holds so the next run retries'],
+        from: '            if (unreadable) throw new MarkUnreadableError(',
+        to: '            if (unreadable && false) throw new MarkUnreadableError(',
+    },
+    /** Withdrawal must keep a capture whose standing consent could not be judged, not purge it. */
+    {
+        id: 'M-PM7',
+        file: INTAKE,
+        expect: ['a tag removed from an owned-account item whose Private mark could not be read is kept, and counted unknown'],
+        from: "        if (MarkUnreadable(item.Raw, kind, ignoresSensitivity) !== null) return 'Unknown';",
+        to: "        if (MarkUnreadable(item.Raw, kind, ignoresSensitivity) !== null && false) return 'Unknown';",
+    },
+    /**
+     * #518 item 1, StandingIgnoresSensitivity. The opt-in drops the sensitivity answer, never the class:
+     * on MJ 6.2 the ORDINARY answer is the only bounce/receipt guard, so mail without it stays undecided.
+     */
+    {
+        id: 'M-SI1',
+        file: CONSENT,
+        expect: ['MJ 6.2: mail whose ORDINARY answer is missing stays undecided (the watermark holds)'],
+        from: '        if (ignoresSensitivity && probedOrdinary(raw) === null) {',
+        to: '        if (ignoresSensitivity && probedOrdinary(raw) === undefined) {',
+    },
+    /** The opt-in is what lets a Private mark through; without it the old rule must still apply. */
+    {
+        id: 'M-SI2',
+        file: CONSENT,
+        expect: ["does not capture a mail marked Private; only the owner's tag overrides that"],
+        from: '    if (ignoresSensitivity) return null;',
+        to: '    return null;',
+    },
+    /** With the opt-in the transport asks only for the class: one request, not three. */
+    {
+        id: 'M-SI3',
+        file: TRANSPORT,
+        expect: ['sends the read, the ORDINARY query and the control, and writes only the ordinary answer'],
+        from: '        const classOnly = query.StandingIgnoresSensitivity === true;',
+        to: '        const classOnly = query.StandingIgnoresSensitivity === false;',
+    },
+    /** #518 item 3: a withdrawn meeting keeps no address or meeting link. */
+    {
+        id: 'M-WD1',
+        file: 'src/consent-store.ts',
+        expect: ['clears Location with the other content, and keeps the row Private'],
+        from: '            activity.Location = null;',
+        to: '            activity.Location = activity.Location;',
+    },
+    /** #518 item 4: a Visibility nobody can read is refused, never defaulted. */
+    {
+        id: 'M-VIS1',
+        file: WRITER,
+        expect: ['refuses a value the column does not allow, naming the setting'],
+        from: "    if (value === 'Private' || value === 'Internal') return { Visibility: value };",
+        to: "    if (value === 'Private' || value === 'Internal' || true) return { Visibility: 'Private' };",
+    },
+    /**
+     * #518 item 2, the calendar backfill. Progress moves only after the slice was written in full, it
+     * never moves backwards, it belongs to the start it was recorded for, and the backfill ends where
+     * the rolling window begins.
+     */
+    {
+        id: 'M-BF1',
+        file: ENGINE,
+        expect: ['does not record progress when an item of the slice failed to write: the next run reads it again'],
+        from: '        if (!options.DryRun && backfill && batch.BackfillThrough && holding === 0) {',
+        to: '        if (!options.DryRun && backfill && batch.BackfillThrough) {',
+    },
+    {
+        id: 'M-BF2',
+        file: WATER,
+        expect: ['never moves progress backwards: two overlapping runs can finish out of order'],
+        from: '    if (stored && stored !== \'Unreadable\' && stored.From.getTime() === from.getTime() && stored.Through.getTime() >= through.getTime()) {',
+        to: '    if (false) {',
+    },
+    {
+        id: 'M-BF3',
+        file: WATER,
+        expect: ['ignores progress recorded for another start: moving the start earlier must not skip the years between'],
+        from: '    const through = progress && progress.From.getTime() === from.getTime() ? progress.Through : null;',
+        to: '    const through = progress ? progress.Through : null;',
+    },
+    {
+        id: 'M-BF4',
+        file: CALENDAR,
+        expect: ['stops, reports it, and names how far it read so the next run resumes there'],
+        from: '                    return { Payloads: payloads, Through: read.Cursor };',
+        to: '                    return { Payloads: payloads, Through: rollingStart };',
+    },
+    {
+        id: 'M-BF5',
+        file: ENGINE,
+        expect: ['resumes from the recorded progress'],
+        from: '            CalendarBackfillFrom: backfill ? CalendarBackfillStart(backfill) : undefined,',
+        to: '            CalendarBackfillFrom: backfill ? backfill.From : undefined,',
+    },
+    {
+        id: 'M-BF6',
+        file: INTAKE,
+        expect: ['the calendar checks only the meetings this run read, so a backfill cannot crowd them out'],
+        from: '            ExternalIDs: readOnly ? [...new Set(present.map((i) => StableExternalId(i, plugin.Kind)))] : undefined,',
+        to: '            ExternalIDs: undefined,',
+    },
+    {
+        id: 'M-BF7',
+        file: WATER,
+        expect: ['writes nothing when the backfill was removed while the run was reading'],
+        from: "    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return JSON.stringify(bag);",
+        to: '',
+    },
+    {
+        id: 'M-BF8',
+        file: CALENDAR,
+        expect: ['when it cannot page past one instant, says the backfill will not move until the limit is raised'],
+        from: "        return stop === 'Budget'",
+        to: '        return true',
+    },
+    /** PR #519 review #2: backfill requests are bounded slices, and a failed one keeps the rolling window. */
+    {
+        id: 'M-BF9',
+        file: CALENDAR,
+        expect: ['never asks Graph for more than 180 days at once, and still reads the whole range'],
+        from: '                const sliceEnd = new Date(Math.min(sliceStart.getTime() + BACKFILL_SLICE_DAYS * 86_400_000, rollingStart.getTime()));',
+        to: '                const sliceEnd = rollingStart;',
+    },
+    {
+        id: 'M-BF10',
+        file: CALENDAR,
+        expect: ['a failed backfill request keeps the rolling window, reports it, and records progress only up to it'],
+        from: '            if (!(err instanceof Error)) throw err;',
+        to: '            throw err;',
+    },
+    /** PR #519 review #3: a merge never replaces Settings it cannot read as an object. */
+    {
+        id: 'M-SM1',
+        file: WATER,
+        expect: ['writes nothing over Settings that are not a JSON object'],
+        from: "    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;",
+        to: '    return (parsed ?? {}) as Record<string, unknown>;',
+    },
+    {
+        id: 'M-SM2',
+        file: ENGINE,
+        expect: ['leaves Settings an operator broke during the run exactly as they are'],
+        from: '        if (merged === null) {\n            LogError(',
+        to: '        if (merged === null && false) {\n            LogError(',
+    },
+    /** PR #519 review #6: the control guards the ORDINARY answer with the opt-in too. */
+    {
+        id: 'M-SI4',
+        file: TRANSPORT,
+        expect: ['a message that moved folder after the read stays undecided, not excluded as automatic mail'],
+        from: '        if (missed > 0) {',
+        to: '        if (missed > 0 && !classOnly) {',
+    },
+    /** PR #519 review #7: a backfill start is read strictly. */
+    {
+        id: 'M-BF11',
+        file: WATER,
+        expect: ['refuses a local time with no zone as From'],
+        from: '(?::(\\d{2})(?:\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2}))?$/',
+        to: '(?::(\\d{2})(?:\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})?)?$/',
+    },
+    {
+        id: 'M-BF12',
+        file: WATER,
+        expect: ['refuses a From in the future: a typo would otherwise do nothing, silently'],
+        from: '    if (from.getTime() > now.getTime()) {',
+        to: '    if (false) {',
+    },
+    /** PR #519 review (rkihm-BC): no backfill on a connection that never reads the Private mark. */
+    {
+        id: 'M-BF13',
+        file: WATER,
+        expect: ['a KnownContact connection is refused a backfill before the calendar is read', 'refuses a backfill on a connection that is not Tagged'],
+        from: "    if (mode !== 'Tagged') {",
+        to: '    if (false) {',
+    },
+    {
+        id: 'M-SV1',
+        file: WRITER,
+        expect: ['refuses Settings that are JSON but not an object (PR #519 review #7)'],
+        from: "    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {\n        return { Error: `ActivitySyncConnection.Settings must be a JSON object, so its",
+        to: "    if (false) {\n        return { Error: `ActivitySyncConnection.Settings must be a JSON object, so its",
+    },
+    /**
+     * #551: an id longer than ExternalID's 400 characters is stored under ExternalKey(id). Every place that
+     * compares a stored key with an id read from Graph or from headers must map it the same way.
+     */
+    {
+        id: 'M-LX1',
+        file: INTAKE,
+        expect: ['prior consent is found for a reply to it, by the Message-ID the reply names'],
+        from: '    const res = await store.ConsentedActivities({ ConnectionID: connectionID, TypeCode: typeCode, ExternalIDs: [...byKey.keys()] });',
+        to: '    const res = await store.ConsentedActivities({ ConnectionID: connectionID, TypeCode: typeCode, ExternalIDs: named });',
+    },
+    {
+        id: 'M-LX2',
+        file: INTAKE,
+        expect: ['a tagged one whose tag was removed is re-read by its real Message-ID and withdrawn'],
+        from: '        const ids = candidates.map(RereadMessageId);',
+        to: '        const ids = candidates.map((c) => c.ExternalID);',
+    },
+    {
+        id: 'M-LX3',
+        file: INTAKE,
+        expect: ['the replies it proved are withdrawn with it'],
+        from: "consentedNow(r) === false && gone.has(ExternalKey(ViaOf(r.Reason) ?? '')));",
+        to: "consentedNow(r) === false && gone.has(ViaOf(r.Reason) ?? ''));",
+    },
+    {
+        id: 'M-LX4',
+        // The cut moved to column-width.ts (FitToWidth), which ExternalKey and Location share.
+        file: COLUMN,
+        expect: ['never cuts a character in half', 'the cut never splits a character made of two UTF-16 units'],
+        from: '    return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;',
+        to: '    return cut;',
+    },
+    {
+        id: 'M-LX5',
+        file: INTAKE,
+        expect: ['the re-read asks for the full Message-ID only when the stored payload is that message'],
+        from: '    return full !== null && ExternalKey(full) === record.ExternalID ? full : record.ExternalID;',
+        to: '    return full !== null ? full : record.ExternalID;',
+    },
+    {
+        id: 'M-LX6',
+        file: CONSENT,
+        expect: ['a meeting is keyed by its iCalUId, cut to the column when it is longer'],
+        from: "    return ExternalKey(typeof stable === 'string' && stable.trim() ? stable.trim() : item.ExternalID);",
+        to: "    return (typeof stable === 'string' && stable.trim() ? stable.trim() : item.ExternalID);",
+    },
+    {
+        id: 'M-LX7',
+        file: KEY,
+        expect: ['a long Message-ID keeps its angle brackets'],
+        from: "    const bracketed = id.startsWith('<') && id.endsWith('>');",
+        to: '    const bracketed = false;',
+    },
+    {
+        id: 'M-LX8',
+        file: KEY,
+        expect: ['only the shape ExternalKey writes counts as hashed'],
+        from: "    const balanced = key.startsWith('<') === key.endsWith('>');",
+        to: '    const balanced = true;',
+    },
+    {
+        id: 'M-LX9',
+        file: ENGINE,
+        expect: [
+            'KnownContact mode (no consent intake) keys an over-long provider id',
+            'a thread id over 400 characters is keyed like the id: written on the Activity and the run detail, the same key for the same thread',
+        ],
+        from: '        batch.Items = batch.Items.map(KeyedItem);',
+        to: '',
+    },
+    {
+        id: 'M-LX10',
+        file: TRANSPORT,
+        expect: ['a MessageIds lookup is also split by filter length'],
+        from: '        if (batch.length > 0 && (batch.length >= batchSize || grown.length > maxChars)) {',
+        to: '        if (batch.length > 0 && batch.length >= batchSize) {',
+    },
+    {
+        id: 'M-LX11',
+        file: TRANSPORT,
+        expect: ['one Message-ID longer than the budget is still asked for, alone'],
+        from: '        if (batch.length > 0 && (batch.length >= batchSize || grown.length > maxChars)) {',
+        to: '        if (batch.length >= batchSize || grown.length > maxChars) {',
+    },    {
+        id: 'M-ST1',
+        file: WRITER,
+        expect: ["a meeting Location over 500 characters is cut to the column, and the backfill moves on"],
+        from: "        activity.Location = input.Item.Location === null ? null : FitToWidth(input.Item.Location, ACTIVITY_LOCATION_MAX_LENGTH);",
+        to: "        activity.Location = input.Item.Location;",
+    },
+    {
+        id: 'M-ST2',
+        file: WRITER,
+        expect: ["cuts a Location longer than the 500-character column instead of failing the write"],
+        from: "        activity.Location = input.Location ? FitToWidth(input.Location, ACTIVITY_LOCATION_MAX_LENGTH) : null;",
+        to: "        activity.Location = input.Location ?? null;",
+    },
+    {
+        id: 'M-ST4',
+        file: KEY,
+        expect: ["a thread id over 400 characters is keyed like the id: written on the Activity and the run detail, the same key for the same thread"],
+        from: "    const thread = item.ExternalThreadID === null ? null : ExternalKey(item.ExternalThreadID);",
+        to: "    const thread = item.ExternalThreadID;",
+    },
+    {
+        id: 'M-ST6',
+        file: WRITER,
+        expect: ["a participant address over 320 characters gets no link; the meeting and its other links are written, and the run says so"],
+        from: "            if (party.Value.length > IDENTITY_VALUE_MAX_LENGTH) {",
+        to: "            if (party.Value.length < 0) {",
+    },
+    {
+        id: 'M-ST7',
+        file: WRITER,
+        expect: ["an address of exactly 320 characters keeps its link"],
+        from: "            if (party.Value.length > IDENTITY_VALUE_MAX_LENGTH) {",
+        to: "            if (party.Value.length >= IDENTITY_VALUE_MAX_LENGTH) {",
+    },
+    {
+        id: 'M-ST8',
+        file: ENGINE,
+        expect: ["a participant address over 320 characters gets no link; the meeting and its other links are written, and the run says so"],
+        from: "            result.Issues.push(...written.Issues.map((issue) => `Item ${item.ExternalID}: ${issue}`));",
+        to: "            void written.Issues;",
+    },
+    {
+        id: 'M-ST9',
+        file: ENGINE,
+        expect: ["is not set aside when nothing else in the run was written: no proof the database itself works"],
+        from: "        if (failed.length === 0 || result.Included === 0) return 0;",
+        to: "        if (failed.length === 0) return 0;",
+    },
+    {
+        id: 'M-ST23',
+        file: ENGINE,
+        expect: ["a duplicate is no proof: when inserts fail and reads work, nothing is set aside and the mail watermark stays"],
+        from: "        if (failed.length === 0 || result.Included === 0) return 0;",
+        to: "        if (failed.length === 0 || result.Included + result.Duplicates === 0) return 0;",
+    },
+    {
+        id: 'M-ST24',
+        file: ENGINE,
+        expect: ['the late-tag sweep position moves past a set-aside item too'],
+        from: "            if (!options.DryRun && sweptThrough && holding === 0) {",
+        to: "            if (!options.DryRun && sweptThrough && result.Failed === 0) {",
+    },
+    {
+        id: 'M-ST25',
+        file: ENGINE,
+        expect: ['a qualification stage that throws is not counted: an outside service it calls can be down for every item'],
+        from: "const ITEM_FAILURE_STAGES = ['Write'] as const;",
+        to: "const ITEM_FAILURE_STAGES = ['Qualification', 'Write'] as const;",
+    },
+    {
+        id: 'M-ST10',
+        file: ENGINE,
+        expect: ["after failing in 3 runs it is set aside: the backfill moves on and the failure stays on record"],
+        from: "            if (runs < maxRuns) continue;",
+        to: "            if (runs <= maxRuns) continue;",
+    },
+    {
+        id: 'M-ST11',
+        file: ENGINE,
+        expect: ["after failing in 3 runs it is set aside: the backfill moves on and the failure stays on record"],
+        from: "        if (!options.DryRun && backfill && batch.BackfillThrough && holding === 0) {",
+        to: "        if (!options.DryRun && backfill && batch.BackfillThrough && result.Failed === 0) {",
+    },
+    {
+        id: 'M-ST12',
+        file: ENGINE,
+        expect: ["the mail watermark moves past a set-aside message too"],
+        from: "            Failed: holding,",
+        to: "            Failed: result.Failed,",
+    },
+    {
+        id: 'M-ST13',
+        file: ENGINE,
+        expect: ["counts only its failures on this connection"],
+        from: "            if (!mine.has(run)) continue;",
+        to: "            void mine;",
+    },
+    {
+        id: 'M-ST14',
+        file: ENGINE,
+        expect: ["does not count a failure to look up contacts, which says nothing about the item"],
+        from: "                    `Decision = 'Failed' AND DecidedByStage IN (${InList(ITEM_FAILURE_STAGES)}) ` +",
+        to: "                    `Decision = 'Failed' AND DecidedByStage IN (${InList([...ITEM_FAILURE_STAGES, 'Resolve'])}) ` +",
+    },
+    {
+        id: 'M-ST15',
+        file: ENGINE,
+        expect: ["counts a run once, however many rows it left for the item"],
+        from: "            seen.add(run);",
+        to: "            seen.add(`${run}#${seen.size}`);",
+    },
+    {
+        id: 'M-ST16',
+        file: ENGINE,
+        expect: ["is not set aside when the earlier failures cannot be read; the run says why"],
+        from: "        if (!rows.Success) return { Failed: true, Issue: `run detail lookup failed: ${rows.ErrorMessage}` };",
+        to: "        if (!rows.Success) return { Failed: false, Value: new Map() };",
+    },
+    {
+        id: 'M-ST17',
+        file: ENGINE,
+        expect: ["a failed run keeps the pause and records the error", "a failed run keeps Disabled too"],
+        from: "                if (row.Status === 'Active') row.Status = 'Error';",
+        to: "                row.Status = 'Error';",
+    },
+    {
+        id: 'M-ST18',
+        file: ENGINE,
+        expect: ["a refused health save is logged, not dropped"],
+        from: "                    `ActivitySyncEngine: the health of connection ${connectionID} was not saved: ` +",
+        to: "                    `ActivitySyncEngine: a save was not made: ` +",
+    },
+    {
+        id: 'M-ST19',
+        file: ENGINE,
+        expect: ["a failed run keeps the pause and records the error"],
+        from: "                result.Issues.push(`Item ${item.ExternalID} was not written: ${reason}`);",
+        to: "                void reason;",
+    },
+    {
+        id: 'M-ST20',
+        file: WRITER,
+        expect: ["a refused Activity save is logged with the connection, the item and the database message", "logs a refused Activity save with the database message, and reports it"],
+        from: "                LogError(`ActivityWriter: the Activity for ${what} was refused: ${why}`);",
+        to: "                void what;",
+    },
+    {
+        id: 'M-ST22',
+        file: WRITER,
+        expect: ['a save that throws (a trigger aborting the transaction) is logged with the connection and the item too'],
+        from: "            LogError(`ActivityWriter.Write failed for ${what}: ${err}`);",
+        to: "            LogError(`ActivityWriter.Write failed: ${err}`);",
+    },
+    {
+        id: 'M-ST21',
+        file: ENGINE,
+        expect: ["a refused run detail is logged with its decision and reason, since the run detail was where they were going"],
+        from: "                        `ActivitySyncEngine: the ${detail.Decision} run detail of item ${detail.Item.ExternalID} ` +",
+        to: "                        `ActivitySyncEngine: an item ` +",
     },
 ];
 

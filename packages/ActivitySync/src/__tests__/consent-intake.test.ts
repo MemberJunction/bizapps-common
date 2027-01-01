@@ -9,8 +9,10 @@ import { describe, expect, it } from 'vitest';
 
 import { BaseActivitySyncProvider } from '../BaseActivitySyncProvider.js';
 import { MergeConsentSweptThrough, PROP_IN_REPLY_TO, type ConsentPolicy } from '../consent.js';
-import { ChooseWithdrawals, ConsentIntake, MAX_SWEEP_REQUESTS, ParticipantsFromDetails, SWEEP_OVERLAP_MS, SWEEP_WIDE_PAGE, ViaOf } from '../consent-intake.js';
+import { ExternalKey } from '../external-key.js';
+import { ChooseWithdrawals, ConsentIntake, RereadMessageId, MAX_SWEEP_REQUESTS, ParticipantsFromDetails, SWEEP_OVERLAP_MS, SWEEP_WIDE_PAGE, ViaOf } from '../consent-intake.js';
 import type { ConsentQuery, ConsentRecord, ConsentStore, StoreResult } from '../consent-store.js';
+import { RegisterActivitySyncLimits, ResetActivitySyncLimits } from '../limits.config.js';
 import { RecordedMessageTransport } from '../providers/RecordedMessageTransport.js';
 import type { ActivitySourceKind, ActivitySourceQuery, NormalizedItem, RawBatch } from '../types.js';
 
@@ -19,7 +21,7 @@ const BOX = 'rep@internal.test';
 const CONN1 = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const CONN2 = '3f2504e0-4f89-41d3-9a0c-0305e82c3302';
 const NOW = new Date('2026-11-17T12:00:00Z');
-const policy: ConsentPolicy & { Tag: string } = { Mode: 'Tagged', Tag: TAG, SweptThrough: null, WithdrawWindowDays: 30, SkipTag: null, Sources: [] };
+const policy: ConsentPolicy & { Tag: string } = { Mode: 'Tagged', Tag: TAG, SweptThrough: null, WithdrawWindowDays: 30, SkipTag: null, Sources: [], StandingIgnoresSensitivity: false };
 const query: ActivitySourceQuery = { Mailbox: BOX, Since: null, Limit: 50 };
 const daysAgo = (n: number): Date => new Date(NOW.getTime() - n * 86_400_000);
 
@@ -35,6 +37,8 @@ class Mailbox extends BaseActivitySyncProvider {
         public readonly Kind: ActivitySourceKind,
         payloads: Payload[],
         private readonly forceCapped = false,
+        /** A non-fatal issue every lookup reports, as a transport whose Private-mark probe failed does. */
+        private readonly lookupIssue: string | null = null,
     ) {
         super();
         this.transport = new RecordedMessageTransport([{ Mailbox: BOX, Payloads: payloads, Provenance: 'test' }]);
@@ -42,7 +46,8 @@ class Mailbox extends BaseActivitySyncProvider {
     protected async FetchRaw(q: ActivitySourceQuery): Promise<RawBatch> {
         this.Calls.push(q);
         const raw = await this.transport.Fetch(q);
-        return this.forceCapped && q.Lookup ? { ...raw, Capped: true } : raw;
+        const withIssue = this.lookupIssue && q.Lookup ? { ...raw, Issues: [...raw.Issues, this.lookupIssue] } : raw;
+        return this.forceCapped && q.Lookup ? { ...withIssue, Capped: true } : withIssue;
     }
     protected Normalize(raw: RawBatch): NormalizedItem[] {
         return raw.Payloads.map(toItem);
@@ -133,6 +138,24 @@ const TAGGED = `Tagged "${TAG}" by the mailbox owner`;
 const provenBy = (id: string): string => `Proven reply to ${id}`;
 const intake = new ConsentIntake(() => NOW);
 
+describe('a lookup that succeeds with something to report', () => {
+    // A lookup can succeed and still have a reason a decision may be off (on MJ 6.2: the Private mark
+    // could not be read). Only a FAILED lookup's issues were read, so these vanished from the run.
+    const ISSUE = 'Could not read the Private mark of 1 message(s): the ordinary-email query failed (429).';
+
+    it('the withdrawal re-read reports it', async () => {
+        const store = new MemoryStore([consent('<m1@x>', TAGGED)]);
+        const res = await intake.Withdraw(new Mailbox('Message', [msg('<m1@x>', { tagged: true })], false, ISSUE), query, [], policy, CONN1, true, store);
+        expect(res.Issues).toContain(ISSUE);
+    });
+
+    it('the late-tag sweep reports it', async () => {
+        const mailbox = new Mailbox('Message', [msg('<t1@x>', { tagged: true })], false, ISSUE);
+        const res = await intake.Gather(mailbox, query, [], { ...policy, SweptThrough: new Date('2026-11-10T00:00:00Z') }, CONN1, new MemoryStore([]));
+        expect(res.Issues).toContain(ISSUE);
+    });
+});
+
 describe('Withdraw', () => {
     it('F1: a calendar pass never considers email captures (and a mail pass never looks up meetings)', async () => {
         const store = new MemoryStore([consent('<m1@x>', TAGGED), consent('ical-1', TAGGED, { type: 'Meeting' })]);
@@ -142,6 +165,41 @@ describe('Withdraw', () => {
         await intake.Withdraw(mail, query, [], policy, CONN1, true, store);
         const asked = mail.Calls.flatMap((c) => (c.Lookup?.Kind === 'MessageIds' ? c.Lookup.MessageIds : []));
         expect(asked).toEqual(['<m1@x>']);
+    });
+
+    // #518 review, then PR #519 review #5: a calendar backfill consents many old meetings in one run. The
+    // calendar is not re-read per candidate, so a meeting this run did not read cannot be judged; loading
+    // those filled the cap ahead of current meetings, loaded thousands of rows every hour for a month, and
+    // reported each unread tagged one as missing. Only the meetings this run read are asked for.
+    it('the calendar checks only the meetings this run read, so a backfill cannot crowd them out', async () => {
+        RegisterActivitySyncLimits({ ResourceGuards: { MaxWithdrawChecks: 2 } });
+        try {
+            const store = new MemoryStore([
+                consent('ical-current', TAGGED, { type: 'Meeting', at: daysAgo(3) }),
+                consent('ical-2022-a', TAGGED, { type: 'Meeting', at: daysAgo(1) }),
+                consent('ical-2022-b', TAGGED, { type: 'Meeting', at: daysAgo(1) }),
+            ]);
+            const present = [toItem({ id: 'ical-current', iCalUId: 'ical-current', categories: [] })];
+            const res = await intake.Withdraw(new Mailbox('Calendar', []), query, present, policy, CONN1, true, store);
+            expect(res.Withdrawn).toBe(1);
+            expect(res.Unknown, 'a backfilled meeting is not "missing from the mailbox"').toBe(0);
+            expect(res.Issues.join(' ')).not.toContain('More than 2 consented items');
+        } finally {
+            ResetActivitySyncLimits();
+        }
+    });
+
+    it('the calendar matches what it read by the stable meeting id, not by the Graph event id', async () => {
+        const store = new MemoryStore([consent('ical-1', TAGGED, { type: 'Meeting' })]);
+        const present = [toItem({ id: 'AAMkAGraphEventId', iCalUId: 'ical-1', categories: [] })];
+        const res = await intake.Withdraw(new Mailbox('Calendar', []), query, present, policy, CONN1, true, store);
+        expect(res.Withdrawn).toBe(1);
+    });
+
+    it('a calendar run that read nothing asks the store for nothing', async () => {
+        const store = new MemoryStore([consent('ical-1', TAGGED, { type: 'Meeting' })]);
+        const res = await intake.Withdraw(new Mailbox('Calendar', []), query, [], policy, CONN1, true, store);
+        expect(res).toEqual({ Withdrawn: 0, Unknown: 0, Issues: [], Revoked: [] });
     });
 
     it('F4: an item consented recently is re-checked whatever the date of the message itself', async () => {
@@ -309,7 +367,7 @@ describe('Gather', () => {
 
     it('F2b: the stored sweep position never moves backwards', () => {
         const stored = JSON.stringify({ Consent: { Mode: 'Tagged', SweptThrough: '2026-11-10T00:00:00.000Z' } });
-        expect(JSON.parse(MergeConsentSweptThrough(stored, new Date('2026-11-01T00:00:00Z'))).Consent.SweptThrough).toBe('2026-11-10T00:00:00.000Z');
+        expect(JSON.parse(MergeConsentSweptThrough(stored, new Date('2026-11-01T00:00:00Z'))!).Consent.SweptThrough).toBe('2026-11-10T00:00:00.000Z');
     });
 
     it('F12: a late tag on a thread root brings in the replies already behind the watermark', async () => {
@@ -327,5 +385,77 @@ describe('Gather', () => {
 
     it('F13: a stored payload with only `sender` still names its sender', () => {
         expect(ParticipantsFromDetails(JSON.stringify({ sender: { emailAddress: { address: 'Sender@Cust.test' } } }))).toEqual(['sender@cust.test']);
+    });
+});
+
+/**
+ * A Message-ID longer than the ExternalID column (NVARCHAR(400)) is stored under ExternalKey(id). Every
+ * place that matches stored ids against Message-IDs read from headers or from Graph has to map the same
+ * way, or a long id would lose its reply chain, never be withdrawn, or not withdraw the replies it proved.
+ */
+describe('a Message-ID longer than the ExternalID column', () => {
+    const LONG = `<${'m'.repeat(450)}@mail.example>`;
+
+    it('prior consent is found for a reply to it, by the Message-ID the reply names', async () => {
+        const store = new MemoryStore([consent(ExternalKey(LONG), TAGGED, { conn: CONN1 })]);
+        const reply = msg('<r@x>', { replyTo: LONG });
+        const res = await intake.Gather(new Mailbox('Message', []), query, [toItem(reply)], policy, CONN1, store);
+        expect([...res.Prior.keys()]).toEqual([LONG]);
+        expect(res.Prior.get(LONG)?.MessageId).toBe(LONG);
+    });
+
+    it('a tagged one whose tag was removed is re-read by its real Message-ID and withdrawn', async () => {
+        const store = new MemoryStore([consent(ExternalKey(LONG), TAGGED, { details: msg(LONG, { tagged: true }) })]);
+        const res = await intake.Withdraw(new Mailbox('Message', [msg(LONG)]), query, [], policy, CONN1, true, store);
+        expect(res.Unknown).toBe(0);
+        expect(res.Withdrawn).toBe(1);
+    });
+
+    it('the re-read asks for the full Message-ID only when the stored payload is that message', () => {
+        const key = ExternalKey(LONG);
+        expect(RereadMessageId(consent(key, TAGGED, { details: msg(LONG) }))).toBe(LONG);
+        // A payload naming another message, unreadable Details, or none: ask by the key (found nowhere, so not read).
+        expect(RereadMessageId(consent(key, TAGGED, { details: msg(`<${'o'.repeat(450)}@mail.example>`) }))).toBe(key);
+        expect(RereadMessageId({ ...consent(key, TAGGED), Details: '{not json' })).toBe(key);
+        expect(RereadMessageId({ ...consent(key, TAGGED), Details: 'null' })).toBe(key);
+        expect(RereadMessageId({ ...consent(key, TAGGED), Details: JSON.stringify([{ internetMessageId: LONG }]) })).toBe(key);
+        expect(RereadMessageId(consent(key, TAGGED))).toBe(key);
+        // An ordinary key is asked for as stored, whatever the payload says.
+        expect(RereadMessageId(consent('<m1@x>', TAGGED, { details: msg('<other@x>') }))).toBe('<m1@x>');
+    });
+
+    it('the replies it proved are withdrawn with it', () => {
+        const rows = [consent(ExternalKey(LONG), TAGGED), consent('<r@x>', provenBy(LONG))];
+        const seen = new Map([[ExternalKey(LONG), toItem(msg(LONG))], ['<r@x>', toItem(msg('<r@x>'))]] as const);
+        expect(ChooseWithdrawals(rows, seen, TAG).Rows.map((r) => r.ExternalID)).toEqual([ExternalKey(LONG), '<r@x>']);
+    });
+
+    it('a real (not dry) run withdraws its Activity and reports the re-read message as revoked', async () => {
+        const row = consent(ExternalKey(LONG), TAGGED, { details: msg(LONG, { tagged: true }) });
+        const store = new MemoryStore([row]);
+        const res = await intake.Withdraw(new Mailbox('Message', [msg(LONG)]), query, [], policy, CONN1, false, store);
+        expect(store.Withdrawn).toEqual([row.ActivityID]);
+        expect(res.Revoked.map((i) => i.Raw['internetMessageId'])).toEqual([LONG]);
+    });
+
+    it('a chain of replies is withdrawn hop by hop when a reply in the middle has a long Message-ID too', () => {
+        const LONG2 = `<${'n'.repeat(450)}@mail.example>`;
+        const rows = [consent(ExternalKey(LONG), TAGGED), consent(ExternalKey(LONG2), provenBy(LONG)), consent('<r2@x>', provenBy(LONG2))];
+        const seen = new Map([
+            [ExternalKey(LONG), toItem(msg(LONG))],
+            [ExternalKey(LONG2), toItem(msg(LONG2))],
+            ['<r2@x>', toItem(msg('<r2@x>'))],
+        ] as const);
+        expect(ChooseWithdrawals(rows, seen, TAG).Rows.map((r) => r.ExternalID)).toEqual([ExternalKey(LONG), ExternalKey(LONG2), '<r2@x>']);
+    });
+
+    it('a meeting with a long iCalUId whose tag was removed is withdrawn by its stored key', async () => {
+        const ICAL = `040000008200E00074C5B7101A82E008${'A1'.repeat(220)}`; // 472 characters
+        const row = consent(ExternalKey(ICAL), TAGGED, { type: 'Meeting' });
+        const store = new MemoryStore([row]);
+        const present = [toItem({ id: 'graph-event', iCalUId: ICAL, categories: [] })];
+        const res = await intake.Withdraw(new Mailbox('Calendar', []), query, present, policy, CONN1, false, store);
+        expect(res.Withdrawn).toBe(1);
+        expect(store.Withdrawn).toEqual([row.ActivityID]);
     });
 });

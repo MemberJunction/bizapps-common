@@ -35,6 +35,8 @@ export interface ActivitySyncResourceGuardsConfig {
     MaxCalendarPages: number;
     /** Maximum windowed mail requests per pass when bisecting dense ranges. */
     MaxMailRequests: number;
+    /** Runs one item may fail in before the sync sets it aside and moves past it. */
+    MaxItemFailedRuns: number;
 }
 
 /** Operational tuning defaults for activity sync windows, batching, and body snippets. */
@@ -53,6 +55,10 @@ export interface ActivitySyncTuningConfig {
     MessageIdBatchSize: number;
     /** Maximum characters persisted when StoreBody policy is `Snippet`. */
     BodySnippetChars: number;
+    /** Overlap lock lease duration in milliseconds (matches hourly job MaxRuntimeMinutes = 20). */
+    ConnectionLockLeaseMs: number;
+    /** Minimum interval in milliseconds between throttled mid-loop lock renewals. */
+    ConnectionLockHeartbeatMs: number;
 }
 
 /** Complete resolved limits configuration for `@mj-biz-apps/common-activity-sync`. */
@@ -86,6 +92,8 @@ export const DEFAULT_ACTIVITY_SYNC_LIMITS: Readonly<ActivitySyncLimitsConfig> = 
         MaxCalendarPages: 10,
         // ResourceGuard: Maximum windowed mail requests per pass when bisecting dense ranges.
         MaxMailRequests: 16,
+        // ResourceGuard: Runs one item may fail in before the sync sets it aside and moves past it.
+        MaxItemFailedRuns: 3,
     },
     Tuning: {
         // Tuning: Clock-skew overlap window (10 min = 600_000 ms) for incremental consent sweeps.
@@ -102,6 +110,10 @@ export const DEFAULT_ACTIVITY_SYNC_LIMITS: Readonly<ActivitySyncLimitsConfig> = 
         MessageIdBatchSize: 10,
         // Tuning: Maximum characters persisted when StoreBody policy is Snippet.
         BodySnippetChars: 500,
+        // Tuning: Overlap lock lease duration (20 min = 1_200_000 ms, matches hourly job MaxRuntimeMinutes).
+        ConnectionLockLeaseMs: 1_200_000,
+        // Tuning: Minimum interval (60 s = 60_000 ms) between throttled mid-loop lock renewals.
+        ConnectionLockHeartbeatMs: 60_000,
     },
 };
 
@@ -117,6 +129,7 @@ export const ACTIVITY_SYNC_LIMITS_BOUNDS: Readonly<{
         MaxAncestorReferences: { Min: 1, Max: 200, Integer: true },
         MaxCalendarPages: { Min: 1, Max: 200, Integer: true },
         MaxMailRequests: { Min: 1, Max: 200, Integer: true },
+        MaxItemFailedRuns: { Min: 2, Max: 50, Integer: true },
     },
     Tuning: {
         SweepOverlapMs: { Min: 1_000, Max: 3_600_000, Integer: true },
@@ -126,6 +139,8 @@ export const ACTIVITY_SYNC_LIMITS_BOUNDS: Readonly<{
         ForwardHorizonDays: { Min: 1, Max: 365, Integer: true },
         MessageIdBatchSize: { Min: 1, Max: 50, Integer: true },
         BodySnippetChars: { Min: 50, Max: 10_000, Integer: true },
+        ConnectionLockLeaseMs: { Min: 1_000, Max: 7_200_000, Integer: true },
+        ConnectionLockHeartbeatMs: { Min: 100, Max: 600_000, Integer: true },
     },
 };
 
@@ -202,6 +217,7 @@ export function ResolveActivitySyncLimits(
             MaxAncestorReferences: pickResourceGuard('MaxAncestorReferences'),
             MaxCalendarPages: pickResourceGuard('MaxCalendarPages'),
             MaxMailRequests: pickResourceGuard('MaxMailRequests'),
+            MaxItemFailedRuns: pickResourceGuard('MaxItemFailedRuns'),
         },
         Tuning: {
             SweepOverlapMs: pickTuning('SweepOverlapMs'),
@@ -211,6 +227,8 @@ export function ResolveActivitySyncLimits(
             ForwardHorizonDays: pickTuning('ForwardHorizonDays'),
             MessageIdBatchSize: pickTuning('MessageIdBatchSize'),
             BodySnippetChars: pickTuning('BodySnippetChars'),
+            ConnectionLockLeaseMs: pickTuning('ConnectionLockLeaseMs'),
+            ConnectionLockHeartbeatMs: pickTuning('ConnectionLockHeartbeatMs'),
         },
     };
 }

@@ -40,7 +40,7 @@ function params(inputs: Array<{ Name: string; Value: unknown }> = []): RunAction
 }
 
 function emptyFleet(): FleetRunResult {
-    return { Success: true, ConnectionsAttempted: 0, Results: [], Issues: [] };
+    return { Success: true, ConnectionsAttempted: 0, Locked: 0, Results: [], Issues: [] };
 }
 
 /** Stands in for the engine: opens a transaction on the provider it was handed, as the writer does per item. */

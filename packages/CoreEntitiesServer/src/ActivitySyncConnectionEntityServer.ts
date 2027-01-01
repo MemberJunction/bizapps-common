@@ -9,10 +9,11 @@ import { IsOwnerUser, IsSystemUser, ReadOwnStoredRow, RefuseSave, type StoredVal
  *
  * Only an administrator (an Owner-type user) or the System user may create a connection or change
  * the columns that decide whose mail it reads: `Mailbox`, `CredentialsRef`, `Provider`,
- * `ActivitySyncProviderTypeID`, `OwnerUserID`, and `Settings` apart from the calendar watermark.
+ * `ActivitySyncProviderTypeID`, `OwnerUserID`, and `Settings` apart from the engine's positions.
  * Everyone else who may update a connection (the Developer and Integration roles by default, and
  * the sync engine as whatever user the scheduled job runs as) keeps the operational writes:
- * status, last error, last sync time, the calendar watermark, the capture policy and the window.
+ * status, last error, last sync time, the engine's positions in `Settings` (the calendar
+ * watermark, the backfill progress, the late-tag sweep position), the capture policy and the window.
  *
  * The rule compares the values about to be saved with the stored row, read as the saving user,
  * so a client that hydrates the update from its own old values cannot hide a change. A failed read

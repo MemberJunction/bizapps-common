@@ -112,8 +112,14 @@ jobs:
           echo "Building against MJ core $TAG"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
+      # PRs into next (and next itself) install against MJ next via ci-install so newly introduced
+      # MJ next peer/dev dependencies resolve without modifying pnpm-lock.yaml; release and lts/*
+      # builds install the committed lockfile with --frozen-lockfile --ignore-scripts.
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        id: install
+        uses: ./.github/actions/ci-install
+        with:
+          published-install: pnpm install --frozen-lockfile --ignore-scripts
 
       # The self-test runs FIRST and against its own throwaway fixture database, so it needs none of
       # the build below. A gate nobody has watched fail is indistinguishable from one that returns
@@ -128,14 +134,54 @@ jobs:
           sqlcmd -S "$DB_HOST,$DB_PORT" -U "$DB_USERNAME" -P "$DB_PASSWORD" -C -b -Q \
             "CREATE DATABASE [$DB_DATABASE]; ALTER AUTHORIZATION ON DATABASE::[$DB_DATABASE] TO [sa];"
 
+      # In `next` mode ci-install builds against MJ `next` from source, so the clean room must
+      # migrate MJ core from `next` as well — otherwise migrations on `next` that depend on
+      # unreleased MJ schema objects (e.g. mj_rls_trigger_exec / RecordAccessGrant) fail against
+      # the older published edge tag in mj-app.json. Release and lts/* builds run in `published`
+      # mode and stay pinned to the tag derived from mj-app.json.
       - name: Install MJ core
-        run: pnpm exec mj migrate --tag ${{ steps.mj.outputs.tag }} --verbose
+        env:
+          INSTALL_MODE: ${{ steps.install.outputs.mode }}
+          MJ_TAG: ${{ steps.mj.outputs.tag }}
+        run: |
+          if [ "$INSTALL_MODE" = "next" ]; then
+            pnpm exec mj migrate --tag next --verbose
+          else
+            pnpm exec mj migrate --tag "$MJ_TAG" --verbose
+          fi
+
+      # MJ 6.3 core migrations activate SQL Server RLS policies and create [mj_rls_bypass]. On SQL
+      # Server, `sa` maps to `dbo`, which cannot join user-defined roles like [mj_rls_bypass], so
+      # `mj migrate` refuses to apply app migrations as `sa` while RLS is active. Provision a
+      # dedicated non-dbo login in both [db_owner] and [mj_rls_bypass] (same pattern as MJ CI).
+      - name: Provision non-dbo migration login (mj_rls_bypass)
+        run: |
+          sqlcmd -S "$DB_HOST,$DB_PORT" -U "$DB_USERNAME" -P "$DB_PASSWORD" -C -b -Q "
+            IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'mj_rls_codegen')
+              CREATE LOGIN [mj_rls_codegen] WITH PASSWORD = N'MjCodegen!Str0ngP@ss1', CHECK_POLICY = OFF;
+            USE [$DB_DATABASE];
+            IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'mj_rls_codegen')
+              CREATE USER [mj_rls_codegen] FOR LOGIN [mj_rls_codegen];
+            ALTER ROLE [db_owner] ADD MEMBER [mj_rls_codegen];
+            IF DATABASE_PRINCIPAL_ID(N'mj_rls_bypass') IS NOT NULL
+              ALTER ROLE [mj_rls_bypass] ADD MEMBER [mj_rls_codegen];
+          "
 
       # Ends with the Open App metadata heal. Checking AFTER the heal is the point: a finding is
       # then work genuinely left over for a neighbour's CodeGen, not something the ordinary install
       # would have fixed on its own.
       - name: Apply this repo's migration chain
+        env:
+          DB_USERNAME: mj_rls_codegen
+          DB_PASSWORD: 'MjCodegen!Str0ngP@ss1'
+          CODEGEN_DB_USERNAME: mj_rls_codegen
+          CODEGEN_DB_PASSWORD: 'MjCodegen!Str0ngP@ss1'
         run: pnpm exec mj migrate --schema __mj_BizAppsCommon --dir ./migrations --verbose
 
       - name: No EntityField drift in __mj_BizAppsCommon
+        env:
+          DB_USERNAME: mj_rls_codegen
+          DB_PASSWORD: 'MjCodegen!Str0ngP@ss1'
+          CODEGEN_DB_USERNAME: mj_rls_codegen
+          CODEGEN_DB_PASSWORD: 'MjCodegen!Str0ngP@ss1'
         run: pnpm run lint:entityfield-drift

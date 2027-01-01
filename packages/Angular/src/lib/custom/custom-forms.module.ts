@@ -2,6 +2,7 @@ import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
 import { BaseFormsModule } from '@memberjunction/ng-base-forms';
+import { MJCardComponent, MJIconComponent, MJRowComponent, MJRowContentDirective, MJRowLeadingDirective, MJSurfaceComponent } from '@memberjunction/ui-primitives-core/angular';
 
 import { AddressEditorComponent } from '../components/address-editor/address-editor.component';
 import { ContactMethodListComponent } from '../components/contact-method-list/contact-method-list.component';
@@ -12,6 +13,9 @@ import { CommonRelationshipGraphComponent } from '../components/relationship-gra
 import { PersonIdentityComponent } from '../components/identity-header/person-identity.component';
 import { OrganizationIdentityComponent } from '../components/identity-header/organization-identity.component';
 import { ActivityIdentityComponent } from '../components/identity-header/activity-identity.component';
+import { ActivityArtifactBadgeComponent } from '../components/activity-artifact-badge/activity-artifact-badge.component';
+import { ActivityArtifactSectionComponent } from '../components/activity-artifact-section/activity-artifact-section.component';
+import { ActivityComposerComponent } from '../components/activity-composer/activity-composer.component';
 import { PersonHeaderPanel } from './panels/person-header.panel';
 import { OrganizationHeaderPanel } from './panels/organization-header.panel';
 import { ActivityHeaderPanel } from './panels/activity-header.panel';
@@ -32,6 +36,7 @@ import { ActivityLinksPanel } from './panels/activity-links.panel';
 import { ActivityFilesPanel } from './panels/activity-files.panel';
 import { OrganizationStaffPanel } from './panels/organization-staff.panel';
 import { ActivityContentPanel } from './panels/activity-content.panel';
+import { OrganizationActivitiesPanel, PersonActivitiesPanel } from './panels/party-activities.panel';
 
 const PANELS = [
     PersonHeaderPanel,
@@ -56,6 +61,12 @@ const PANELS = [
     imports: [
         CommonModule,
         BaseFormsModule,
+        MJSurfaceComponent,
+        MJCardComponent,
+        MJRowComponent,
+        MJRowLeadingDirective,
+        MJRowContentDirective,
+        MJIconComponent,
         AddressEditorComponent,
         ContactMethodListComponent,
         RelationshipListComponent,
@@ -66,12 +77,17 @@ const PANELS = [
         CompanySenderIdentitiesComponent,
         OrganizationIdentityComponent,
         ActivityIdentityComponent,
+        ActivityArtifactBadgeComponent,
+        ActivityArtifactSectionComponent,
+        ActivityComposerComponent,
         ActivityTypeHierarchyPanel,
         ActivityHierarchyPanel,
         ActivityLinksPanel,
         ActivityFilesPanel,
         ActivityContentPanel,
         OrganizationStaffPanel,
+        OrganizationActivitiesPanel,
+        PersonActivitiesPanel,
     ],
     exports: [
         ...PANELS,
@@ -80,12 +96,17 @@ const PANELS = [
         CompanySenderIdentitiesComponent,
         OrganizationIdentityComponent,
         ActivityIdentityComponent,
+        ActivityArtifactBadgeComponent,
+        ActivityArtifactSectionComponent,
+        ActivityComposerComponent,
         ActivityTypeHierarchyPanel,
         ActivityHierarchyPanel,
         ActivityLinksPanel,
         ActivityFilesPanel,
         ActivityContentPanel,
         OrganizationStaffPanel,
+        OrganizationActivitiesPanel,
+        PersonActivitiesPanel,
     ],
 })
 export class CustomFormsModule {}

@@ -4,10 +4,9 @@
 -- `mj sql-convert --from tsql --to postgres --schema __mj_BizAppsCommon` (MJ CLI 6.1.6) output,
 -- then `scripts/pg-finalize.mjs`, finished by hand:
 --   * Table, constraints, indexes, view, data, comments and grants are the converter's.
---   * CodeGen's CRUD procedures (spCreate/spUpdate/spDelete) and its __mj_UpdatedAt trigger are
---     NOT here: the converter cannot translate T-SQL procedures or triggers. A PostgreSQL host
---     runs `mj codegen` after installing, which generates them natively. The converter's notes
---     for them remain, fully commented out.
+--   * Hand-written PostgreSQL CRUD functions (spCreate/spUpdate/spDeleteCompanySenderIdentity)
+--     are appended at the bottom of this file so the migration applies standalone without
+--     requiring deploy-time `mj codegen` (the converter's commented-out T-SQL notes remain above).
 --   * By hand: the FK's referenced column quoted ("ID"); the filtered unique index name quoted;
 --     the schema, the view-rebuild block's target schema and Entity.SchemaName lowercased; the
 --     EntityPermission INSERT ... SELECT flags written as TRUE/FALSE.
@@ -1226,3 +1225,134 @@ COMMENT ON COLUMN __mj_BizAppsCommon."CompanySenderIdentity"."IsDefault" IS 'Mar
 /* SQL text to insert 8 new entity field(s) */
 
 /* spUpdate Permissions for MJ_BizApps_Common: Company Sender Identities */
+
+
+-- ============================================================
+-- CRUD functions for CompanySenderIdentity
+-- ============================================================
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spCreateCompanySenderIdentity'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spCreateCompanySenderIdentity"(
+    p_id uuid DEFAULT NULL,
+    p_companyid uuid DEFAULT NULL,
+    p_kind character varying(20) DEFAULT NULL,
+    p_address character varying(320) DEFAULT NULL,
+    p_displayname_clear BOOLEAN DEFAULT FALSE,
+    p_displayname character varying(200) DEFAULT NULL,
+    p_isdefault boolean DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwCompanySenderIdentities" AS $$
+DECLARE
+    v_new_id UUID := COALESCE(p_id, gen_random_uuid());
+BEGIN
+    INSERT INTO "__mj_bizappscommon"."CompanySenderIdentity" (
+        "ID", "CompanyID", "Kind", "Address", "DisplayName", "IsDefault"
+    ) VALUES (
+        v_new_id,
+        p_companyid,
+        p_kind,
+        p_address,
+        CASE WHEN p_displayname_clear THEN NULL ELSE p_displayname END,
+        COALESCE(p_isdefault, false)
+    );
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwCompanySenderIdentities"
+    WHERE "ID" = v_new_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spCreateCompanySenderIdentity" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spUpdateCompanySenderIdentity'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spUpdateCompanySenderIdentity"(
+    p_id uuid,
+    p_companyid uuid DEFAULT NULL,
+    p_kind character varying(20) DEFAULT NULL,
+    p_address character varying(320) DEFAULT NULL,
+    p_displayname_clear BOOLEAN DEFAULT FALSE,
+    p_displayname character varying(200) DEFAULT NULL,
+    p_isdefault boolean DEFAULT NULL
+) RETURNS SETOF "__mj_bizappscommon"."vwCompanySenderIdentities" AS $$
+DECLARE
+    v_updated_count INTEGER;
+BEGIN
+    UPDATE "__mj_bizappscommon"."CompanySenderIdentity"
+    SET
+        "CompanyID" = COALESCE(p_companyid, "CompanyID"),
+        "Kind" = COALESCE(p_kind, "Kind"),
+        "Address" = COALESCE(p_address, "Address"),
+        "DisplayName" = CASE WHEN p_displayname_clear THEN NULL ELSE COALESCE(p_displayname, "DisplayName") END,
+        "IsDefault" = COALESCE(p_isdefault, "IsDefault"),
+        "__mj_UpdatedAt" = NOW()
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+    IF v_updated_count = 0 THEN
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    SELECT * FROM "__mj_bizappscommon"."vwCompanySenderIdentities"
+    WHERE "ID" = p_id;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spUpdateCompanySenderIdentity" TO "cdp_Developer", "cdp_Integration";
+
+DO $do$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT p.oid::regprocedure AS sig
+             FROM pg_proc p
+             JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = 'spDeleteCompanySenderIdentity'
+               AND n.nspname = '__mj_bizappscommon'
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig::text;
+    END LOOP;
+END
+$do$;
+
+CREATE OR REPLACE FUNCTION "__mj_bizappscommon"."spDeleteCompanySenderIdentity"(
+    p_id uuid
+) RETURNS TABLE("ID" uuid) AS $$
+#variable_conflict use_column
+DECLARE
+    v_affected_count INTEGER;
+BEGIN
+    DELETE FROM "__mj_bizappscommon"."CompanySenderIdentity"
+    WHERE "ID" = p_id;
+
+    GET DIAGNOSTICS v_affected_count = ROW_COUNT;
+    IF v_affected_count = 0 THEN
+        RETURN QUERY SELECT NULL::uuid AS "ID";
+    ELSE
+        RETURN QUERY SELECT p_id AS "ID";
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+GRANT EXECUTE ON FUNCTION "__mj_bizappscommon"."spDeleteCompanySenderIdentity" TO "cdp_Developer", "cdp_Integration";
+

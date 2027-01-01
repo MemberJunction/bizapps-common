@@ -37,11 +37,19 @@ import { mjBizAppsCommonContactMethodConsentFormComponent } from "./Entities/mjB
 import { mjBizAppsCommonContactMethodConsentHistoryFormComponent } from "./Entities/mjBizAppsCommonContactMethodConsentHistory/mjbizappscommoncontactmethodconsenthistory.form.component";
 import { mjBizAppsCommonContactMethodFormComponent } from "./Entities/mjBizAppsCommonContactMethod/mjbizappscommoncontactmethod.form.component";
 import { mjBizAppsCommonContactTypeFormComponent } from "./Entities/mjBizAppsCommonContactType/mjbizappscommoncontacttype.form.component";
+import { mjBizAppsCommonExternalIdentityFormComponent } from "./Entities/mjBizAppsCommonExternalIdentity/mjbizappscommonexternalidentity.form.component";
+import { mjBizAppsCommonExternalIdentityTypeFormComponent } from "./Entities/mjBizAppsCommonExternalIdentityType/mjbizappscommonexternalidentitytype.form.component";
 import { mjBizAppsCommonJobFunctionFormComponent } from "./Entities/mjBizAppsCommonJobFunction/mjbizappscommonjobfunction.form.component";
 import { mjBizAppsCommonOrganizationFormComponent } from "./Entities/mjBizAppsCommonOrganization/mjbizappscommonorganization.form.component";
+import { mjBizAppsCommonOrganizationJobCrawlRunFormComponent } from "./Entities/mjBizAppsCommonOrganizationJobCrawlRun/mjbizappscommonorganizationjobcrawlrun.form.component";
+import { mjBizAppsCommonOrganizationJobPostingFormComponent } from "./Entities/mjBizAppsCommonOrganizationJobPosting/mjbizappscommonorganizationjobposting.form.component";
+import { mjBizAppsCommonOrganizationJobsPageFormComponent } from "./Entities/mjBizAppsCommonOrganizationJobsPage/mjbizappscommonorganizationjobspage.form.component";
 import { mjBizAppsCommonOrganizationTypeFormComponent } from "./Entities/mjBizAppsCommonOrganizationType/mjbizappscommonorganizationtype.form.component";
 import { mjBizAppsCommonPersonFormComponent } from "./Entities/mjBizAppsCommonPerson/mjbizappscommonperson.form.component";
 import { mjBizAppsCommonPersonJobFunctionFormComponent } from "./Entities/mjBizAppsCommonPersonJobFunction/mjbizappscommonpersonjobfunction.form.component";
+import { mjBizAppsCommonPersonPositionChangeEventFormComponent } from "./Entities/mjBizAppsCommonPersonPositionChangeEvent/mjbizappscommonpersonpositionchangeevent.form.component";
+import { mjBizAppsCommonPositionChangeEventTypeFormComponent } from "./Entities/mjBizAppsCommonPositionChangeEventType/mjbizappscommonpositionchangeeventtype.form.component";
+import { mjBizAppsCommonPositionChangeMatchMethodFormComponent } from "./Entities/mjBizAppsCommonPositionChangeMatchMethod/mjbizappscommonpositionchangematchmethod.form.component";
 import { mjBizAppsCommonRelationshipFormComponent } from "./Entities/mjBizAppsCommonRelationship/mjbizappscommonrelationship.form.component";
 import { mjBizAppsCommonRelationshipTypeFormComponent } from "./Entities/mjBizAppsCommonRelationshipType/mjbizappscommonrelationshiptype.form.component";
 import { mjBizAppsCommonSeniorityLevelFormComponent } from "./Entities/mjBizAppsCommonSeniorityLevel/mjbizappscommonsenioritylevel.form.component";
@@ -49,7 +57,8 @@ import { mjBizAppsCommonSeniorityLevelFormComponent } from "./Entities/mjBizApps
 
 @NgModule({
 declarations: [
-    mjBizAppsCommonActivityTypeFormComponent
+    mjBizAppsCommonActivityTypeFormComponent,
+    mjBizAppsCommonExternalIdentityFormComponent
 ],
 imports: [
     CommonModule,
@@ -144,6 +153,7 @@ export class GeneratedForms_SubModule_6 { }
 @NgModule({
 declarations: [
     mjBizAppsCommonActivityFormComponent,
+    mjBizAppsCommonExternalIdentityTypeFormComponent,
     mjBizAppsCommonPersonFormComponent
 ],
 imports: [
@@ -216,7 +226,8 @@ export class GeneratedForms_SubModule_14 { }
 
 @NgModule({
 declarations: [
-    mjBizAppsCommonContactMethodFormComponent
+    mjBizAppsCommonContactMethodFormComponent,
+    mjBizAppsCommonPositionChangeEventTypeFormComponent
 ],
 imports: [
     CommonModule,
@@ -256,7 +267,8 @@ export class GeneratedForms_SubModule_18 { }
 declarations: [
     mjBizAppsCommonAddressTypeFormComponent,
     mjBizAppsCommonConsentPurposeFormComponent,
-    mjBizAppsCommonContactTypeFormComponent
+    mjBizAppsCommonContactTypeFormComponent,
+    mjBizAppsCommonOrganizationJobPostingFormComponent
 ],
 imports: [
     CommonModule,
@@ -274,6 +286,7 @@ export class GeneratedForms_SubModule_19 { }
 
 @NgModule({
 declarations: [
+    mjBizAppsCommonOrganizationJobCrawlRunFormComponent,
     mjBizAppsCommonRelationshipFormComponent
 ],
 imports: [
@@ -329,6 +342,24 @@ export class GeneratedForms_SubModule_24 { }
 
 @NgModule({
 declarations: [
+    mjBizAppsCommonPersonPositionChangeEventFormComponent
+],
+imports: [
+    CommonModule,
+    FormsModule,
+    BaseFormsModule,
+    EntityViewerModule,
+    LinkDirectivesModule
+],
+exports: [
+]
+})
+export class GeneratedForms_SubModule_25 { }
+    
+
+
+@NgModule({
+declarations: [
     mjBizAppsCommonOrganizationFormComponent
 ],
 imports: [
@@ -360,6 +391,24 @@ exports: [
 ]
 })
 export class GeneratedForms_SubModule_27 { }
+    
+
+
+@NgModule({
+declarations: [
+    mjBizAppsCommonPositionChangeMatchMethodFormComponent
+],
+imports: [
+    CommonModule,
+    FormsModule,
+    BaseFormsModule,
+    EntityViewerModule,
+    LinkDirectivesModule
+],
+exports: [
+]
+})
+export class GeneratedForms_SubModule_28 { }
     
 
 
@@ -401,7 +450,8 @@ export class GeneratedForms_SubModule_30 { }
 
 @NgModule({
 declarations: [
-    mjBizAppsCommonActivitySyncRuleSetFormComponent
+    mjBizAppsCommonActivitySyncRuleSetFormComponent,
+    mjBizAppsCommonOrganizationJobsPageFormComponent
 ],
 imports: [
     CommonModule,
@@ -436,8 +486,10 @@ imports: [
     GeneratedForms_SubModule_21,
     GeneratedForms_SubModule_23,
     GeneratedForms_SubModule_24,
+    GeneratedForms_SubModule_25,
     GeneratedForms_SubModule_26,
     GeneratedForms_SubModule_27,
+    GeneratedForms_SubModule_28,
     GeneratedForms_SubModule_29,
     GeneratedForms_SubModule_30,
     GeneratedForms_SubModule_31

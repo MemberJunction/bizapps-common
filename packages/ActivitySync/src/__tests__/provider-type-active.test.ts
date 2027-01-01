@@ -1,3 +1,4 @@
+import { createInMemoryLockProvider } from './lock-mock.js';
 /**
  * A provider type switched off must actually stop syncing.
  *
@@ -100,7 +101,7 @@ async function run(isActive: boolean | undefined) {
 
     const provider = {
         Entities: [],
-        GetEntityObject: async () => ({ NewRecord: () => undefined, Load: async () => true, Save: async () => true, LatestResult: {} }),
+        ...createInMemoryLockProvider().sql, GetEntityObject: async () => ({ NewRecord: () => undefined, Load: async () => true, Save: async () => true, LatestResult: {} }),
     } as unknown as IMetadataProvider;
 
     // A source is injected deliberately: the refusal must not be reachable only through a failure to

@@ -51,8 +51,10 @@ export interface CommonAngularTuningConfig {
     DirectorySearchPeopleMaxRows: number;
     /** Maximum organization rows returned by directory search. */
     DirectorySearchOrganizationsMaxRows: number;
-    /** Maximum recent activity rows loaded on the activities dashboard. */
+    /** Activities loaded per page on the activities dashboard ("Load more" fetches the next page). */
     ActivitiesDashboardMaxRows: number;
+    /** Most activities a participant search (an email address or domain) may match through Activity Links. */
+    ActivitiesSearchLinkedMaxRows: number;
 }
 
 /** Configurable UX thresholds for search input and directory summary cards. */
@@ -139,8 +141,10 @@ export const DEFAULT_COMMON_ANGULAR_LIMITS: Readonly<CommonAngularLimitsConfig> 
         DirectorySearchPeopleMaxRows: 200,
         // Tuning: Maximum organization rows returned by directory search.
         DirectorySearchOrganizationsMaxRows: 200,
-        // Tuning: Maximum recent activity rows loaded on activities dashboard.
+        // Tuning: Activities loaded per page on the activities dashboard.
         ActivitiesDashboardMaxRows: 250,
+        // Tuning: Most activities a participant search may match through Activity Links.
+        ActivitiesSearchLinkedMaxRows: 1_000,
     },
     Ux: {
         // UX: Typeahead search input debounce interval in milliseconds.
@@ -171,6 +175,7 @@ export const COMMON_ANGULAR_LIMITS_BOUNDS: Readonly<{
         DirectorySearchPeopleMaxRows: { Min: 1, Max: 2_000, Integer: true },
         DirectorySearchOrganizationsMaxRows: { Min: 1, Max: 2_000, Integer: true },
         ActivitiesDashboardMaxRows: { Min: 1, Max: 5_000, Integer: true },
+        ActivitiesSearchLinkedMaxRows: { Min: 1, Max: 5_000, Integer: true },
     },
     Ux: {
         PartySearchDebounceMs: { Min: 0, Max: 5_000, Integer: true },
@@ -364,6 +369,7 @@ export function ResolveCommonAngularLimitsWithProvenance(
             DirectorySearchPeopleMaxRows: resolveTuning('DirectorySearchPeopleMaxRows'),
             DirectorySearchOrganizationsMaxRows: resolveTuning('DirectorySearchOrganizationsMaxRows'),
             ActivitiesDashboardMaxRows: resolveTuning('ActivitiesDashboardMaxRows'),
+            ActivitiesSearchLinkedMaxRows: resolveTuning('ActivitiesSearchLinkedMaxRows'),
         },
         Ux: {
             PartySearchDebounceMs: resolveUx('PartySearchDebounceMs'),

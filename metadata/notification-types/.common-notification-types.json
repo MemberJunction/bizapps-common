@@ -1,0 +1,22 @@
+[
+  {
+    "fields": {
+      "Name": "Common: Activity Sync Failed",
+      "Description": "Sent to the connection owner and integration admins when an Activity Sync connection hits auth expiration or consecutive sync failures.",
+      "DefaultInApp": true,
+      "DefaultEmail": true,
+      "DefaultSMS": false,
+      "AllowUserPreference": true,
+      "Icon": "fa-plug-circle-exclamation",
+      "Color": "#D97706",
+      "AutoExpireDays": 30,
+      "Priority": 10,
+      "DefaultPriority": "High",
+      "DefaultNeedsAction": true,
+      "WrapInBrandKit": true
+    },
+    "primaryKey": {
+      "ID": "B3FB8F02-08A6-49F6-AA01-7AFAEE6E8E80"
+    }
+  }
+]

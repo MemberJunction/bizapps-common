@@ -1,5 +1,56 @@
 # Change Log - mj_generatedentities
 
+## 7.1.0
+
+### Minor Changes
+
+- f1e0705: Add per-connection overlap lock/lease on `ActivitySyncConnection` (`LockedAt`, `LockToken`, `LockedByInstance`, `LockExpiresAt`) and `Activity.IsAutoReply` (`BIT NOT NULL DEFAULT 0`):
+  - `ActivitySyncEngine` acquires a token-scoped overlap lock (default 20-minute lease matching the hourly job's `MaxRuntimeMinutes`, configured in `limits.config.ts`) via dialect-neutral conditional `ExecuteSQL` (mirroring `ScheduledJobEngine`) once per connection in `RunConnections` (or in standalone `Run`), renews it after `Fetch`, after `Gather`, throttled every 60 s in the item loop, and before finalization/position stamping (`setAsideStuckItems`, extensions, consent sweep, calendar backfill, and surface watermark), aborting via `failClosed` without stamping health if the lock is lost, and conditionally releases it in `finally`.
+  - On contention (`Locked: true`), no failed `ActivitySyncRun` is written, `stampConnectionHealth` is skipped, `FleetRunResult.Success` is not cleared, and `FleetRunResult.Locked` counts skipped connections (reported in the action summary when non-zero).
+  - Adds `Activity.IsAutoReply` (`BIT NOT NULL DEFAULT 0`) schema column and edit-mode checkbox in `ActivityIdentityComponent`; the automated-reply header detector is deferred pending real-mailbox header verification.
+- d99d45c: Regeneration-only `@memberjunction/cli@6.3.0-edge.4` CodeGen catch-up on `next` (no schema DDL changes):
+  - Captures verbatim `EntityUniqueKey`, `EntityIndex`, `EntityFieldValue`, base view, FK index, and CRUD stored-procedure updates emitted by `6.3.0-edge.4` in `migrations/V202612171200__v7.1.x__MJ_6_3_Edge4_CodeGen_Regen.sql` (PostgreSQL twin is release work per `CLAUDE.md`).
+  - Regenerates `packages/Server/src/generated/graphql-schemas/__mj_BizAppsCommon.ts` (removes legacy per-entity `Run<E>View*` / `<E>(pk)` read operations and `Run<E>ViewResult` wrapper types dropped by `@memberjunction/codegen-lib@6.3.0-edge.4`; zero hand-written callers found in Common, Sales, Marketing, `aidp-next`, or `edge5-browser-host`).
+  - Regenerates entity/schema outputs and generated Angular form templates from the same CLI run, appends an entity-scoped `spUpdateExistingEntityFieldsFromSchema` call for the 3 entities whose virtual view-joined columns became nullable (`AllowsNull` 0 → 1) after base-view regeneration (5 fields total), and adds the matching `|| ''` null guard in `contact-method-list.component.ts`.
+  - Adds `@memberjunction/core-entities` (`>=6.3.0-edge.4 <6.4.0`) as a peer dependency on `@mj-biz-apps/common-entities` and exports the generated typed query wrappers (`packages/Entities/src/generated/queries/`) for Common's three approved reusable queries (`Common: Activity With Contact History`, `Common: Party Lookup Organizations`, `Common: Party Lookup People`).
+- a392074: Add PostgreSQL counterparts (`.pg.sql` and `MJ: Query SQLs` entries) for all five stored queries under `metadata/queries/`, remove SQL Server schema brackets from the Job Function & Seniority `ScopeFilter` and `packages/IntegrationTests/src/sandbox-sync.ts` subquery filters, and add a self-tested CI parity guard (`.github/scripts/check-pg-query-parity.mjs`) wired into `.github/workflows/repo-checks.yml`.
+- 8c5a24f: Add PostgreSQL counterparts for V202612171200 and V202612171210 and add consolidated v7.1.x Metadata_Sync migration (SQL Server + PostgreSQL) shipping new Common widgets, Person.Email BeginsWith search predicate, PostgreSQL QuerySQL variants, and bracket-free RecordProcess ScopeFilter.
+
+## 7.0.2
+
+## 7.0.1
+
+## 7.0.0
+
+### Major Changes
+
+- f31dcf3: Release v7.0.0 for MemberJunction 6.3 (`>=6.3.0-edge.4 <6.4.0`), publishing directly from `next` through `main` and transitioning the 6.2 line (`lts/6.2`) to formal LTS.
+
+### Minor Changes
+
+- 415b383: Fix the Activities, Organizations and People screens on large hosts (#542).
+
+  - Activities page: the page scrolls; the timeline is a server-side feed paged with Load more; the KPI figures are database counts for the current filter; search runs in the database over the text columns, and an email address or domain finds the activities linked to those people, organizations or addresses; withdrawn activities are left out; a failed load shows an error with Try again instead of an empty list. The page query follows `IX_Activity_StartedAt` so it stops after one page, and the counts load after the timeline.
+  - Activity drawer: shows Visibility, the mailbox, the people and records grouped by role (by record name), and the full body.
+  - Activity record: the Thread panel shows only for an activity in a thread and walks the thread on indexed columns (the old panel filtered on the computed `RootParentActivityID`: 17 s per record at 350k activities); Participants shows record names and an error state instead of "none" when it fails.
+  - Organization and Person records gain an Activities section. The org chart draws the organization's own parent and subsidiaries instead of the first 1,000 organizations by name.
+  - Organizations and People lists have one search box; hierarchy bookkeeping fields are hidden from the generated forms.
+  - Directory: the people-per-day query no longer reads a table function in FROM, which MJ 6.3's query relation gate refused.
+  - `@mj-biz-apps/common-entities` exports the withdrawal marker (`ACTIVITY_WITHDRAWN_EXTERNAL_ID_PREFIX`, `IsWithdrawnActivity`, `NotWithdrawnActivityFilter`).
+
+- 10178ae: Add additive, nullable `Activity.ArtifactID` foreign key referencing `[__mj].[Artifact]([ID])` with filtered nonclustered index `IDX_AUTO_MJ_FKEY_Activity_ArtifactID` (`WHERE [ArtifactID] IS NOT NULL`) and deterministic PostgreSQL `.pg.sql` parity (`split-bake v1`), establishing `Common.Activity` as a Category B Hybrid Spine. Preserves `<2s` frictionless quick capture (`ArtifactID = NULL`, zero auto-created Artifacts) while adding opt-in linked MJ Doc hydration, badges, picker/expand/unlink UI components (`<bizapps-activity-composer>`, `<bizapps-activity-artifact-badge>`, `<bizapps-activity-artifact-section>`), OpenApp v3 `<mj-page-layout>` resource parity, dual-DBMS cross-stack integration tests, and the MJ Docs vs. MJ: Comments vs. Quick Notes rubric.
+- 47f3d0a: Bind RLS-safe core `Get Records` and `Get Record` actions to the `Common Directory & Activity` Chief of Staff skill so live executive directory briefings can query `MJ_BizApps_Common` entities under the calling user's permissions.
+- 67cd036: Distill the four MJ 6.3 edge-only migrations into a single consolidated migration pair (`V202612170000__v7.0.x__MJ_6_3_Consolidated_Edge.sql` and `.pg.sql`), update `changes.yml` with band-aware migration timestamp watermarks, and add the standalone `prepare-metadata-sync.yml` workflow.
+- 5e792b3: Register `EntityField` metadata and refresh `vwActivityLinks` for the persisted computed `ActivityLink.RecordUUID` column added in `V202612080900`.
+- 7ca8d3e: Register `UQ_Organization_LinkedCompanyID` in MJ's `EntityUniqueKey` on hosts that installed the `Organization.LinkedCompanyID` migration on MJ 6.2, where that table did not exist yet. Edge-only: needs MJ 6.3.
+- 4cd9a6a: Add `Person.SupervisorPersonID` (nullable self-referential FK with `IDX_AUTO_MJ_FKEY_Person_SupervisorPersonID`), cycle-safe recursive reporting view `vwPersonReportingChain`, `'Reports To'` relationship type metadata, and `SyncEmployeesToPeople` stored procedure/routine across SQL Server and PostgreSQL.
+- 394a851: Include #542 metadata updates (Activity Files/Links icons, hierarchy bookkeeping form-field flags, and `Common: Directory People Per Day` query) in `V202612170100__v7.0.x__Metadata_Sync`.
+
+### Patch Changes
+
+- 2ab211b: Add `CommonEngine` (`BaseEngine` / `BaseSingleton`) caching all bounded reference/taxonomy tables with O(1) lookup maps, multi-provider & impersonation safety, permission gating (`GetUserPermisions`), and incremental bounded `People`/`Organizations` ID batching with `BaseEntity` event invalidation. Collapse sequential and `Promise.all` `RunView` calls into batched `rv.RunViews([...])` calls with `RunView.FromMetadataProvider(...)`, narrow `Fields`, and RLS-safe two-step entity reads across `Entities`, `Angular`, and `ActivitySync`. Document the Canonical 5-Rule Performance Standard in `CLAUDE.md` and `AGENTS.md`.
+- 3309e4b: Complete Epic 1b limits sweep, typed limits configuration resolvers (`limits.config.ts`) across Angular, ActivitySync, Entities, and Server, inline `ProtocolLimit` rationale annotations, CI static gate updates, and unit + Playwright verification.
+
 ## 5.67.0
 
 ## 5.66.0
