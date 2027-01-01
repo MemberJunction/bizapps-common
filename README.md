@@ -15,6 +15,7 @@
 <p align="center">
   <a href="#visual-tour">Visual Tour</a> &middot;
   <a href="docs/BUILT_IN_VIEWS.md">Built-In Views</a> &middot;
+  <a href="docs/NOTIFICATIONS.md">Notifications</a> &middot;
   <a href="docs/SHOWCASE_GUIDE.md">More Cheese Showcase Guide</a> &middot;
   <a href="#architecture">Architecture</a> &middot;
   <a href="#quick-start">Quick Start</a> &middot;
@@ -198,6 +199,7 @@ pnpm run screenshots:refresh -- --url http://localhost:4205 --out docs/images/re
 
 - **Reusable Agent Skill**: [`.claude/skills/refresh-readme-screenshots/SKILL.md`](.claude/skills/refresh-readme-screenshots/SKILL.md) (mirrored in [`.agents/skills/refresh-readme-screenshots/SKILL.md`](.agents/skills/refresh-readme-screenshots/SKILL.md))
 - **Playbook & 7-Point Visual QA Rubric**: [`docs/README_SCREENSHOTS_PLAYBOOK.md`](docs/README_SCREENSHOTS_PLAYBOOK.md)
+- **Notifications & Unified Inbox Guide**: [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md)
 - **Full Functional Walkthrough**: [`docs/SHOWCASE_GUIDE.md`](docs/SHOWCASE_GUIDE.md)
 
 ---
