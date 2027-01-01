@@ -216,6 +216,7 @@ async function generate() {
   dropOlderMajorPins(rootPkg.PnpmSettings?.overrides ?? {});
   preferMjResolutions(members, rootPkg.PnpmSettings?.overrides ?? {});
   pinLockstepFamilies(members, rootPkg.PnpmSettings?.overrides ?? {});
+  scopeGraphqlToolsUtilsPin(rootPkg.PnpmSettings?.overrides ?? {});
   const files = [
     { Name: 'pnpm-workspace.yaml', Content: BuildWorkspaceYaml(members, rootPkg.PnpmSettings) },
     { Name: '.npmrc', Content: BuildNpmrc() },
@@ -367,6 +368,22 @@ function pinLockstepFamilies(members, overrides) {
     }
   }
   if (added.length > 0) log(`pinned ${added.length} lockstep packages with their family: ${added.join(', ')}`);
+}
+
+/**
+ * MJServer declares `@graphql-tools/utils: ^11` (locked at 11.2.2) while `@graphql-tools/schema`
+ * floats `@graphql-tools/merge` to 9.2.8, which imports `isDangerousObjectKey` from
+ * `@graphql-tools/utils: ^12.1.0`. An unscoped `@graphql-tools/utils: 11.2.2` override forces
+ * `merge@9.2.8` onto 11.2.2 and crashes MJAPI at ESM load time. Scoping the pin to `^11` keeps
+ * MJServer on 11.2.2 while letting `merge@9.2.8` resolve `^12.1.0`.
+ */
+function scopeGraphqlToolsUtilsPin(overrides) {
+  const pinned = overrides['@graphql-tools/utils'];
+  if (typeof pinned === 'string' && /^11\./.test(pinned)) {
+    delete overrides['@graphql-tools/utils'];
+    overrides['@graphql-tools/utils@^11'] = pinned;
+    log(`scoped @graphql-tools/utils override to @^11 (${pinned}) so @graphql-tools/merge@9.2.8 resolves ^12.1.0`);
+  }
 }
 
 /** The caret range of a version's major (`^7`), or of its minor for 0.x (`~0.4`). */

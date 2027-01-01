@@ -13,6 +13,9 @@
     "organization-types",
     "relationship-types",
     "activity-sync-provider-types",
+    "external-identity-types",
+    "position-change-event-types",
+    "position-change-match-methods",
     "action-categories",
     "actions",
     "scheduled-jobs",
@@ -40,7 +43,8 @@
     "tests",
     "chief-of-staff-skills",
     "record-digest-types",
-    "record-digest-type-sources"
+    "record-digest-type-sources",
+    "notification-types"
   ],
   "sqlLogging": {
     "enabled": true,

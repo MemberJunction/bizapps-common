@@ -26,7 +26,13 @@ export class mjBizAppsCommonOrganizationFormComponent extends BaseFormComponent 
             { sectionKey: 'mJBizAppsCommonRelationshipsToOrganizationID', sectionName: 'MJ_BizApps_Common: Relationships', isExpanded: false },
             { sectionKey: 'mJBizAppsCommonContactMethods', sectionName: 'MJ_BizApps_Common: Contact Methods', isExpanded: false },
             { sectionKey: 'mJBizAppsCommonRelationshipsFromOrganizationID', sectionName: 'MJ_BizApps_Common: Relationships', isExpanded: false },
-            { sectionKey: 'mJBizAppsCommonContactMethodConsents', sectionName: 'Contact Method Consents', isExpanded: false }
+            { sectionKey: 'mJBizAppsCommonContactMethodConsents', sectionName: 'Contact Method Consents', isExpanded: false },
+            { sectionKey: 'mJBizAppsCommonOrganizationJobPostings', sectionName: 'Organization Job Postings', isExpanded: false },
+            { sectionKey: 'mJBizAppsCommonExternalIdentities', sectionName: 'External Identities', isExpanded: false },
+            { sectionKey: 'mJBizAppsCommonOrganizationJobCrawlRuns', sectionName: 'Organization Job Crawl Runs', isExpanded: false },
+            { sectionKey: 'mJBizAppsCommonOrganizationJobsPages', sectionName: 'Organization Jobs Pages', isExpanded: false },
+            { sectionKey: 'mJBizAppsCommonPersonPositionChangeEventsPreviousOrganizationID', sectionName: 'Person Position Change Events (Previous Organization ID)', isExpanded: false },
+            { sectionKey: 'mJBizAppsCommonPersonPositionChangeEventsNewOrganizationID', sectionName: 'Person Position Change Events (New Organization ID)', isExpanded: false }
         ]);
     }
 }

@@ -19,7 +19,8 @@ export class mjBizAppsCommonSeniorityLevelFormComponent extends BaseFormComponen
             { sectionKey: 'seniorityDetails', sectionName: 'Seniority Details', isExpanded: true },
             { sectionKey: 'systemMetadata', sectionName: 'System Metadata', isExpanded: false },
             { sectionKey: 'mJBizAppsCommonPeople', sectionName: 'People', isExpanded: false },
-            { sectionKey: 'mJBizAppsCommonRelationships', sectionName: 'Relationships', isExpanded: false }
+            { sectionKey: 'mJBizAppsCommonRelationships', sectionName: 'Relationships', isExpanded: false },
+            { sectionKey: 'mJBizAppsCommonOrganizationJobPostings', sectionName: 'Organization Job Postings', isExpanded: false }
         ]);
     }
 }

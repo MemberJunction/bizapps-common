@@ -602,4 +602,68 @@ describe('JobFunctionSeniorityInferProcessor', () => {
         expect(score.PerOutput['IsTopExecutive']?.Value).toBe(1);
         expect(score.PerOutput['IsTopExecutive']?.N).toBe(68);
     });
+
+    it('validates OrganizationJobPosting IsExecutiveRole and IsTopExecutiveRole invariants', () => {
+        const jobPostingOutputs: DataFeatureOutput[] = [
+            ...RELATIONSHIP_OUTPUTS,
+            {
+                Ref: '$.IsExecutiveRole',
+                Name: 'IsExecutiveRole',
+                FeatureKind: 'categorical',
+                ConfidenceRef: '$.IsExecutiveRoleConfidence',
+                MinConfidence: 0.5,
+                OnLowConfidence: 'null',
+                Target: { Mode: 'field', EntityFieldName: 'IsExecutiveRole' },
+            },
+            {
+                Ref: '$.IsTopExecutiveRole',
+                Name: 'IsTopExecutiveRole',
+                FeatureKind: 'categorical',
+                ConfidenceRef: '$.IsTopExecutiveRoleConfidence',
+                MinConfidence: 0.5,
+                OnLowConfidence: 'null',
+                Target: { Mode: 'field', EntityFieldName: 'IsTopExecutiveRole' },
+            },
+        ];
+
+        expect(
+            ValidateJobFunctionSeniorityPayload(jobPostingOutputs, {
+                JobFunction: 'Executive',
+                JobFunctionConfidence: 0.96,
+                SeniorityLevel: 'C-Level',
+                SeniorityConfidence: 0.97,
+                IsExecutiveRole: true,
+                IsExecutiveRoleConfidence: 0.98,
+                IsTopExecutiveRole: true,
+                IsTopExecutiveRoleConfidence: 0.95,
+            }).valid,
+        ).toBe(true);
+
+        // Confident IsTopExecutiveRole=true with IsExecutiveRole=false must be rejected
+        const inconsistent = ValidateJobFunctionSeniorityPayload(jobPostingOutputs, {
+            JobFunction: 'Executive',
+            JobFunctionConfidence: 0.96,
+            SeniorityLevel: 'C-Level',
+            SeniorityConfidence: 0.97,
+            IsExecutiveRole: false,
+            IsExecutiveRoleConfidence: 0.9,
+            IsTopExecutiveRole: true,
+            IsTopExecutiveRoleConfidence: 0.95,
+        });
+        expect(inconsistent.valid).toBe(false);
+        expect(inconsistent.errorMessage).toContain('IsExecutiveRole=true');
+
+        // Unknown abstention must have IsExecutiveRole=false and low confidence
+        const badAbstain = ValidateJobFunctionSeniorityPayload(jobPostingOutputs, {
+            JobFunction: null,
+            JobFunctionConfidence: 0,
+            SeniorityLevel: 'Unknown',
+            SeniorityConfidence: 0,
+            IsExecutiveRole: true,
+            IsExecutiveRoleConfidence: 0.2,
+            IsTopExecutiveRole: false,
+            IsTopExecutiveRoleConfidence: 0,
+        });
+        expect(badAbstain.valid).toBe(false);
+    });
 });

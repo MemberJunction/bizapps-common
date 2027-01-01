@@ -493,6 +493,56 @@
         }
     </mj-collapsible-panel>
 
+    <!-- External Identities Section -->
+    <mj-collapsible-panel
+        SectionKey="mJBizAppsCommonExternalIdentities"
+        SectionName="External Identities"
+        Icon="fa-solid fa-table"
+        Variant="related-entity"
+        [Form]="this"
+        [FormContext]="formContext"
+        [BadgeCount]="GetSectionRowCount('mJBizAppsCommonExternalIdentities')"
+        [DefaultExpanded]="false">
+        @if (record.IsSaved) {
+        <div>
+            <mj-explorer-entity-data-grid
+                [Params]="BuildRelationshipViewParamsByEntityName('MJ_BizApps_Common: External Identities','PersonID')"
+                [NewRecordValues]="NewRecordValues('MJ_BizApps_Common: External Identities','PersonID')"
+                [AllowLoad]="IsSectionExpanded('mJBizAppsCommonExternalIdentities')"
+                [ShowToolbar]="true"
+                (Navigate)="OnFormNavigate($event)"
+                (AfterDataLoad)="SetSectionRowCount('mJBizAppsCommonExternalIdentities', $event.totalRowCount)"
+                >
+            </mj-explorer-entity-data-grid>
+        </div>
+        }
+    </mj-collapsible-panel>
+
+    <!-- Person Position Change Events Section -->
+    <mj-collapsible-panel
+        SectionKey="mJBizAppsCommonPersonPositionChangeEvents"
+        SectionName="Person Position Change Events"
+        Icon="fa-solid fa-table"
+        Variant="related-entity"
+        [Form]="this"
+        [FormContext]="formContext"
+        [BadgeCount]="GetSectionRowCount('mJBizAppsCommonPersonPositionChangeEvents')"
+        [DefaultExpanded]="false">
+        @if (record.IsSaved) {
+        <div>
+            <mj-explorer-entity-data-grid
+                [Params]="BuildRelationshipViewParamsByEntityName('MJ_BizApps_Common: Person Position Change Events','PersonID')"
+                [NewRecordValues]="NewRecordValues('MJ_BizApps_Common: Person Position Change Events','PersonID')"
+                [AllowLoad]="IsSectionExpanded('mJBizAppsCommonPersonPositionChangeEvents')"
+                [ShowToolbar]="true"
+                (Navigate)="OnFormNavigate($event)"
+                (AfterDataLoad)="SetSectionRowCount('mJBizAppsCommonPersonPositionChangeEvents', $event.totalRowCount)"
+                >
+            </mj-explorer-entity-data-grid>
+        </div>
+        }
+    </mj-collapsible-panel>
+
     <!-- Activity Sync Exclusions Section -->
     <mj-collapsible-panel
         SectionKey="mJBizAppsCommonActivitySyncExclusions"

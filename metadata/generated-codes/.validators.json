@@ -116,6 +116,24 @@
     "fields": {
       "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
       "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2026-12-31T12:00:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entity Fields",
+      "Name": "ValidateMeaningfulnessScoreRange",
+      "Description": "The meaningfulness score must be a value between 0.00 and 5.00, or left empty.",
+      "Source": "([MeaningfulnessScore] IS NULL OR [MeaningfulnessScore]>=(0.00) AND [MeaningfulnessScore]<=(5.00))",
+      "Code": "\tpublic ValidateMeaningfulnessScoreRange(result: ValidationResult) {\n\t\tif (this.MeaningfulnessScore != null && (!Number.isFinite(this.MeaningfulnessScore) || this.MeaningfulnessScore < 0.0 || this.MeaningfulnessScore > 5.0)) {\n\t\t\tresult.Errors.push(new ValidationErrorInfo(\n\t\t\t\t\"MeaningfulnessScore\",\n\t\t\t\t\"Meaningfulness score must be between 0.00 and 5.00.\",\n\t\t\t\tthis.MeaningfulnessScore,\n\t\t\t\tValidationErrorType.Failure\n\t\t\t));\n\t\t}\n\t}",
+      "LinkedRecordPrimaryKey": "25935E12-5F22-46AB-96E2-299445F3C306"
+    },
+    "primaryKey": {
+      "ID": "213D1F61-F555-42C5-A01C-51561ECA3E64"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
       "GeneratedAt": "2026-10-06T21:29:03.990Z",
       "Language": "TypeScript",
       "Status": "Approved",
@@ -362,6 +380,240 @@
     },
     "primaryKey": {
       "ID": "3BDC4A50-18DF-42D8-A85E-C1103F5C70D4"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2027-01-01T15:35:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entities",
+      "Name": "ValidateExternalIdentitySingleParty",
+      "Description": "An external identity must link to either a Person or an Organization, never both and never neither.",
+      "Source": "([PersonID] IS NOT NULL AND [OrganizationID] IS NULL OR [PersonID] IS NULL AND [OrganizationID] IS NOT NULL)",
+      "Code": "public ValidateExternalIdentitySingleParty(result: ValidationResult) {\n\tconst hasPerson = this.PersonID != null;\n\tconst hasOrg = this.OrganizationID != null;\n\tif (hasPerson === hasOrg) {\n\t\tresult.Errors.push(new ValidationErrorInfo(\n\t\t\t\"PersonID\",\n\t\t\t\"An external identity must specify either PersonID or OrganizationID, but not both.\",\n\t\t\tthis.PersonID,\n\t\t\tValidationErrorType.Failure\n\t\t));\n\t}\n}",
+      "LinkedRecordPrimaryKey": "D01125CE-0CD2-46EC-BB47-47190C32D31C"
+    },
+    "primaryKey": {
+      "ID": "F00419A5-1088-477D-AA86-CF4C186A4535"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2027-01-01T15:35:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entity Fields",
+      "Name": "ValidateExternalIdentityMatchConfidenceRange",
+      "Description": "Match confidence must be null or between 0.0000 and 1.0000 inclusive.",
+      "Source": "([MatchConfidence] IS NULL OR [MatchConfidence]>=(0.0000) AND [MatchConfidence]<=(1.0000))",
+      "Code": "public ValidateExternalIdentityMatchConfidenceRange(result: ValidationResult) {\n\tif (this.MatchConfidence != null && (!Number.isFinite(this.MatchConfidence) || this.MatchConfidence < 0.0 || this.MatchConfidence > 1.0)) {\n\t\tresult.Errors.push(new ValidationErrorInfo(\n\t\t\t\"MatchConfidence\",\n\t\t\t\"Match Confidence must be between 0.0000 and 1.0000.\",\n\t\t\tthis.MatchConfidence,\n\t\t\tValidationErrorType.Failure\n\t\t));\n\t}\n}",
+      "LinkedRecordPrimaryKey": "5DB0A5F3-51FF-4286-8D9F-982B2D01DEC2"
+    },
+    "primaryKey": {
+      "ID": "FD56EEA4-0E4D-4A40-A931-340F74F1CB22"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2027-01-01T15:35:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entity Fields",
+      "Name": "ValidateExternalIdentityRawMetadataJSON",
+      "Description": "RawMetadataJSON must be null or valid JSON text.",
+      "Source": "([RawMetadataJSON] IS NULL OR isjson([RawMetadataJSON])=(1))",
+      "Code": "public ValidateExternalIdentityRawMetadataJSON(result: ValidationResult) {\n\tif (this.RawMetadataJSON != null) {\n\t\ttry {\n\t\t\tconst parsed = JSON.parse(this.RawMetadataJSON);\n\t\t\tif (parsed === null || typeof parsed !== 'object') {\n\t\t\t\tthrow new Error('JSON must be an object or array.');\n\t\t\t}\n\t\t} catch {\n\t\t\tresult.Errors.push(new ValidationErrorInfo(\n\t\t\t\t\"RawMetadataJSON\",\n\t\t\t\t\"Raw Metadata JSON must be valid JSON.\",\n\t\t\t\tthis.RawMetadataJSON,\n\t\t\t\tValidationErrorType.Failure\n\t\t\t));\n\t\t}\n\t}\n}",
+      "LinkedRecordPrimaryKey": "800E5313-DC7E-4B80-B460-4B916EB55EA6"
+    },
+    "primaryKey": {
+      "ID": "E7A76B8E-E208-4D10-86B8-0F86BD80BDA5"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2027-01-01T15:35:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entities",
+      "Name": "ValidateOrganizationJobsPageNonNegativeCounts",
+      "Description": "Priority, ConsecutiveFailureCount, and optional CrawlDelayMs must be non-negative integers.",
+      "Source": "([Priority]>=(0) AND [ConsecutiveFailureCount]>=(0) AND ([CrawlDelayMs] IS NULL OR [CrawlDelayMs]>=(0)))",
+      "Code": "public ValidateOrganizationJobsPageNonNegativeCounts(result: ValidationResult) {\n\tif (this.Priority != null && this.Priority < 0) {\n\t\tresult.Errors.push(new ValidationErrorInfo(\"Priority\", \"Priority must be 0 or greater.\", this.Priority, ValidationErrorType.Failure));\n\t}\n\tif (this.ConsecutiveFailureCount != null && this.ConsecutiveFailureCount < 0) {\n\t\tresult.Errors.push(new ValidationErrorInfo(\"ConsecutiveFailureCount\", \"Consecutive Failure Count must be 0 or greater.\", this.ConsecutiveFailureCount, ValidationErrorType.Failure));\n\t}\n\tif (this.CrawlDelayMs != null && this.CrawlDelayMs < 0) {\n\t\tresult.Errors.push(new ValidationErrorInfo(\"CrawlDelayMs\", \"Crawl Delay (ms) must be 0 or greater when provided.\", this.CrawlDelayMs, ValidationErrorType.Failure));\n\t}\n}",
+      "LinkedRecordPrimaryKey": "A7F61B5A-D95A-46CD-A56F-E42938910805"
+    },
+    "primaryKey": {
+      "ID": "0EC30C8B-DC34-4E78-B518-088BE937096C"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2027-01-01T15:35:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entities",
+      "Name": "ValidateOrganizationJobPostingClosedInvariants",
+      "Description": "Closed postings require ClosedAt, CloseReason, and ConsecutiveMissCount >= 2 when CloseReason is TwoConsecutiveMisses.",
+      "Source": "([Status]<>N'Closed' OR [ClosedAt] IS NOT NULL AND [CloseReason] IS NOT NULL AND ([CloseReason]<>N'TwoConsecutiveMisses' OR [ConsecutiveMissCount]>=(2)))",
+      "Code": "public ValidateOrganizationJobPostingClosedInvariants(result: ValidationResult) {\n\tif (this.Status === 'Closed') {\n\t\tif (this.ClosedAt == null) {\n\t\t\tresult.Errors.push(new ValidationErrorInfo(\"ClosedAt\", \"ClosedAt is required when Status is Closed.\", this.ClosedAt, ValidationErrorType.Failure));\n\t\t}\n\t\tif (this.CloseReason == null) {\n\t\t\tresult.Errors.push(new ValidationErrorInfo(\"CloseReason\", \"CloseReason is required when Status is Closed.\", this.CloseReason, ValidationErrorType.Failure));\n\t\t}\n\t\tif (this.CloseReason === 'TwoConsecutiveMisses' && (this.ConsecutiveMissCount == null || this.ConsecutiveMissCount < 2)) {\n\t\t\tresult.Errors.push(new ValidationErrorInfo(\"ConsecutiveMissCount\", \"ConsecutiveMissCount must be at least 2 when CloseReason is TwoConsecutiveMisses.\", this.ConsecutiveMissCount, ValidationErrorType.Failure));\n\t\t}\n\t}\n}",
+      "LinkedRecordPrimaryKey": "E79DE5F8-655A-4677-8AE9-457EA641C54F"
+    },
+    "primaryKey": {
+      "ID": "1F351C0D-E585-4C3E-81AD-25B0602F2891"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2027-01-01T15:35:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entities",
+      "Name": "ValidateOrganizationJobPostingNoSelfRepost",
+      "Description": "A job posting cannot reference itself as RepostOfJobPostingID.",
+      "Source": "([RepostOfJobPostingID] IS NULL OR [RepostOfJobPostingID]<>[ID])",
+      "Code": "public ValidateOrganizationJobPostingNoSelfRepost(result: ValidationResult) {\n\tif (this.RepostOfJobPostingID != null && this.ID != null && this.RepostOfJobPostingID.toLowerCase() === this.ID.toLowerCase()) {\n\t\tresult.Errors.push(new ValidationErrorInfo(\"RepostOfJobPostingID\", \"A job posting cannot reference itself as RepostOfJobPostingID.\", this.RepostOfJobPostingID, ValidationErrorType.Failure));\n\t}\n}",
+      "LinkedRecordPrimaryKey": "E79DE5F8-655A-4677-8AE9-457EA641C54F"
+    },
+    "primaryKey": {
+      "ID": "1F48CE3B-8543-4980-AB67-BF695BCA44DD"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2027-01-01T15:35:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entities",
+      "Name": "ValidateOrganizationJobPostingNonNegativeCounts",
+      "Description": "ConsecutiveMissCount and RepostCount must be 0 or greater.",
+      "Source": "([ConsecutiveMissCount]>=(0) AND [RepostCount]>=(0))",
+      "Code": "public ValidateOrganizationJobPostingNonNegativeCounts(result: ValidationResult) {\n\tif (this.ConsecutiveMissCount != null && this.ConsecutiveMissCount < 0) {\n\t\tresult.Errors.push(new ValidationErrorInfo(\"ConsecutiveMissCount\", \"Consecutive Miss Count must be 0 or greater.\", this.ConsecutiveMissCount, ValidationErrorType.Failure));\n\t}\n\tif (this.RepostCount != null && this.RepostCount < 0) {\n\t\tresult.Errors.push(new ValidationErrorInfo(\"RepostCount\", \"Repost Count must be 0 or greater.\", this.RepostCount, ValidationErrorType.Failure));\n\t}\n}",
+      "LinkedRecordPrimaryKey": "E79DE5F8-655A-4677-8AE9-457EA641C54F"
+    },
+    "primaryKey": {
+      "ID": "B0EAE596-565D-4E66-B4AB-E9C2BA1519E5"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2027-01-01T15:35:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entities",
+      "Name": "ValidateOrganizationJobPostingSalaryBounds",
+      "Description": "SalaryMin and SalaryMax must be non-negative and SalaryMax must be greater than or equal to SalaryMin when both are set.",
+      "Source": "(([SalaryMin] IS NULL OR [SalaryMin]>=(0)) AND ([SalaryMax] IS NULL OR [SalaryMax]>=(0)) AND ([SalaryMin] IS NULL OR [SalaryMax] IS NULL OR [SalaryMax]>=[SalaryMin]))",
+      "Code": "public ValidateOrganizationJobPostingSalaryBounds(result: ValidationResult) {\n\tif (this.SalaryMin != null && this.SalaryMin < 0) {\n\t\tresult.Errors.push(new ValidationErrorInfo(\"SalaryMin\", \"Salary Min must be 0 or greater.\", this.SalaryMin, ValidationErrorType.Failure));\n\t}\n\tif (this.SalaryMax != null && this.SalaryMax < 0) {\n\t\tresult.Errors.push(new ValidationErrorInfo(\"SalaryMax\", \"Salary Max must be 0 or greater.\", this.SalaryMax, ValidationErrorType.Failure));\n\t}\n\tif (this.SalaryMin != null && this.SalaryMax != null && this.SalaryMax < this.SalaryMin) {\n\t\tresult.Errors.push(new ValidationErrorInfo(\"SalaryMax\", \"Salary Max must be greater than or equal to Salary Min.\", this.SalaryMax, ValidationErrorType.Failure));\n\t}\n}",
+      "LinkedRecordPrimaryKey": "E79DE5F8-655A-4677-8AE9-457EA641C54F"
+    },
+    "primaryKey": {
+      "ID": "035AB013-7B19-47FB-9F33-D602F542792E"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2027-01-01T15:35:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entity Fields",
+      "Name": "ValidateOrganizationJobPostingMemberConfidenceRange",
+      "Description": "MemberJobBoardConfidence must be null or between 0.0000 and 1.0000 inclusive.",
+      "Source": "([MemberJobBoardConfidence] IS NULL OR [MemberJobBoardConfidence]>=(0.0000) AND [MemberJobBoardConfidence]<=(1.0000))",
+      "Code": "public ValidateOrganizationJobPostingMemberConfidenceRange(result: ValidationResult) {\n\tif (this.MemberJobBoardConfidence != null && (!Number.isFinite(this.MemberJobBoardConfidence) || this.MemberJobBoardConfidence < 0.0 || this.MemberJobBoardConfidence > 1.0)) {\n\t\tresult.Errors.push(new ValidationErrorInfo(\"MemberJobBoardConfidence\", \"Member Job Board Confidence must be between 0.0000 and 1.0000.\", this.MemberJobBoardConfidence, ValidationErrorType.Failure));\n\t}\n}",
+      "LinkedRecordPrimaryKey": "98C509E2-0592-4694-93E8-785D747923B4"
+    },
+    "primaryKey": {
+      "ID": "562ED868-B3DF-4A51-BCBD-B908E60845E3"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2027-01-01T15:35:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entity Fields",
+      "Name": "ValidateOrganizationJobPostingRawMetadataJSON",
+      "Description": "RawMetadataJSON must be null or valid JSON text.",
+      "Source": "([RawMetadataJSON] IS NULL OR isjson([RawMetadataJSON])=(1))",
+      "Code": "public ValidateOrganizationJobPostingRawMetadataJSON(result: ValidationResult) {\n\tif (this.RawMetadataJSON != null) {\n\t\ttry {\n\t\t\tconst parsed = JSON.parse(this.RawMetadataJSON);\n\t\t\tif (parsed === null || typeof parsed !== 'object') {\n\t\t\t\tthrow new Error('JSON must be an object or array.');\n\t\t\t}\n\t\t} catch {\n\t\t\tresult.Errors.push(new ValidationErrorInfo(\"RawMetadataJSON\", \"Raw Metadata JSON must be valid JSON.\", this.RawMetadataJSON, ValidationErrorType.Failure));\n\t\t}\n\t}\n}",
+      "LinkedRecordPrimaryKey": "8CB05ED3-8763-4F2F-BC07-012993605628"
+    },
+    "primaryKey": {
+      "ID": "ECA88638-1730-4931-B193-9E0D93512E22"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2027-01-01T15:35:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entities",
+      "Name": "ValidateOrganizationJobCrawlRunNonNegativeCounts",
+      "Description": "All crawl run counter columns must be 0 or greater.",
+      "Source": "([PagesFetched]>=(0) AND [RobotsBlockedCount]>=(0) AND [ExternalHopsUsed]>=(0) AND [PostingsObserved]>=(0) AND [PostingsOpened]>=(0) AND [PostingsReposted]>=(0) AND [PostingsClosed]>=(0) AND [MemberBoardFilteredCount]>=(0))",
+      "Code": "public ValidateOrganizationJobCrawlRunNonNegativeCounts(result: ValidationResult) {\n\tconst fields: Array<[string, number | null | undefined]> = [\n\t\t['PagesFetched', this.PagesFetched],\n\t\t['RobotsBlockedCount', this.RobotsBlockedCount],\n\t\t['ExternalHopsUsed', this.ExternalHopsUsed],\n\t\t['PostingsObserved', this.PostingsObserved],\n\t\t['PostingsOpened', this.PostingsOpened],\n\t\t['PostingsReposted', this.PostingsReposted],\n\t\t['PostingsClosed', this.PostingsClosed],\n\t\t['MemberBoardFilteredCount', this.MemberBoardFilteredCount],\n\t];\n\tfor (const [name, val] of fields) {\n\t\tif (val != null && val < 0) {\n\t\t\tresult.Errors.push(new ValidationErrorInfo(name, `${name} must be 0 or greater.`, val, ValidationErrorType.Failure));\n\t\t}\n\t}\n}",
+      "LinkedRecordPrimaryKey": "B354A808-15A3-4A7A-B58A-51B48BF1A37A"
+    },
+    "primaryKey": {
+      "ID": "ABBBBBCE-A6B3-4D01-BD82-31B51206043B"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2027-01-01T15:35:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entity Fields",
+      "Name": "ValidatePersonPositionChangeEventMaxMeaningfulnessScore",
+      "Description": "MaxMeaningfulnessScore must be null or between 0.00 and 5.00 inclusive.",
+      "Source": "([MaxMeaningfulnessScore] IS NULL OR [MaxMeaningfulnessScore]>=(0.00) AND [MaxMeaningfulnessScore]<=(5.00))",
+      "Code": "public ValidatePersonPositionChangeEventMaxMeaningfulnessScore(result: ValidationResult) {\n\tif (this.MaxMeaningfulnessScore != null && (!Number.isFinite(this.MaxMeaningfulnessScore) || this.MaxMeaningfulnessScore < 0.0 || this.MaxMeaningfulnessScore > 5.0)) {\n\t\tresult.Errors.push(new ValidationErrorInfo(\"MaxMeaningfulnessScore\", \"Max Meaningfulness Score must be between 0.00 and 5.00.\", this.MaxMeaningfulnessScore, ValidationErrorType.Failure));\n\t}\n}",
+      "LinkedRecordPrimaryKey": "205EBAE0-523A-46AB-82CD-F94CF888F6C6"
+    },
+    "primaryKey": {
+      "ID": "9DCE3162-826A-4A82-BDB2-1AD44F553519"
+    }
+  },
+  {
+    "fields": {
+      "CategoryID": "@lookup:MJ: Generated Code Categories.Name=CodeGen: Validators",
+      "GeneratedByModelID": "@lookup:MJ: AI Models.Name=Gemini 3.5 Flash",
+      "GeneratedAt": "2027-01-01T15:35:00.000Z",
+      "Language": "TypeScript",
+      "Status": "Approved",
+      "LinkedEntityID": "@lookup:MJ: Entities.Name=MJ: Entity Fields",
+      "Name": "ValidatePersonPositionChangeEventMeaningfulActivityCount",
+      "Description": "MeaningfulActivityCount must be 0 or greater.",
+      "Source": "([MeaningfulActivityCount]>=(0))",
+      "Code": "public ValidatePersonPositionChangeEventMeaningfulActivityCount(result: ValidationResult) {\n\tif (this.MeaningfulActivityCount != null && this.MeaningfulActivityCount < 0) {\n\t\tresult.Errors.push(new ValidationErrorInfo(\"MeaningfulActivityCount\", \"Meaningful Activity Count must be 0 or greater.\", this.MeaningfulActivityCount, ValidationErrorType.Failure));\n\t}\n}",
+      "LinkedRecordPrimaryKey": "DDEB770D-B471-41CF-8F5D-BD00DDD68571"
+    },
+    "primaryKey": {
+      "ID": "0E1251AA-6CA6-4846-BD8D-8F7E7B18A5ED"
     }
   }
 ]
