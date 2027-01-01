@@ -331,6 +331,7 @@ jobs:
               SELECT * FROM (VALUES
                 ('MJ_BizApps_Common: Activities',               'ActivitySyncConnection',  'Activity Sync Connection',  'nvarchar',         510,  0, 0),
                 ('MJ_BizApps_Common: Activities',               'ActivityType',            'Activity Type',             'nvarchar',         510,  0, 0),
+                ('MJ_BizApps_Common: Activities',               'ParentActivity',          'Parent Activity',           'nvarchar',        1000,  0, 0),
                 ('MJ_BizApps_Common: Activities',               '__mj_Latitude',           'Latitude',                  'decimal',            5,  9, 6),
                 ('MJ_BizApps_Common: Activities',               '__mj_Longitude',          'Longitude',                 'decimal',            5,  9, 6),
                 ('MJ_BizApps_Common: Activity Files',           'File',                    'File',                      'nvarchar',         510,  0, 0),
@@ -416,6 +417,83 @@ jobs:
           UPDATE "__mj"."Entity"
              SET "SchemaName" = '__mj_bizappscommon'
            WHERE LOWER("SchemaName") = '__mj_bizappscommon';
+          -- Fix datestamps_only spCreateActivitySyncRun from V202612171200 (declared RETURNS SETOF RECORD
+          -- without RETURN QUERY, causing PG "a column definition list is required" on Save).
+          DO $$ DECLARE r record;
+          BEGIN
+            FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
+                     WHERE proname = 'spCreateActivitySyncRun'
+                       AND pronamespace = '__mj_bizappscommon'::regnamespace
+            LOOP EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
+            END LOOP;
+          END $$;
+          CREATE OR REPLACE FUNCTION __mj_bizappscommon."spCreateActivitySyncRun"(
+              IN p_ID UUID DEFAULT NULL,
+              IN p_ActivitySyncConnectionID UUID DEFAULT NULL,
+              IN p_StartedAt TIMESTAMPTZ DEFAULT NULL,
+              IN p_EndedAt_Clear BOOLEAN DEFAULT FALSE,
+              IN p_EndedAt TIMESTAMPTZ DEFAULT NULL,
+              IN p_Status VARCHAR(20) DEFAULT NULL,
+              IN p_TriggerType VARCHAR(20) DEFAULT NULL,
+              IN p_IsDryRun BOOLEAN DEFAULT NULL,
+              IN p_Fetched INTEGER DEFAULT NULL,
+              IN p_Included INTEGER DEFAULT NULL,
+              IN p_Excluded INTEGER DEFAULT NULL,
+              IN p_Duplicates INTEGER DEFAULT NULL,
+              IN p_Failed INTEGER DEFAULT NULL,
+              IN p_ExtensionErrors INTEGER DEFAULT NULL,
+              IN p_WatermarkBefore_Clear BOOLEAN DEFAULT FALSE,
+              IN p_WatermarkBefore TIMESTAMPTZ DEFAULT NULL,
+              IN p_WatermarkAfter_Clear BOOLEAN DEFAULT FALSE,
+              IN p_WatermarkAfter TIMESTAMPTZ DEFAULT NULL,
+              IN p_ErrorMessage_Clear BOOLEAN DEFAULT FALSE,
+              IN p_ErrorMessage TEXT DEFAULT NULL
+          )
+          RETURNS TABLE("ID" UUID, "__mj_CreatedAt" TIMESTAMPTZ, "__mj_UpdatedAt" TIMESTAMPTZ) AS
+          $$
+          #variable_conflict use_column
+          DECLARE
+              p___mj_InsertedID UUID;
+          BEGIN
+              IF p_ID IS NOT NULL THEN
+                  INSERT INTO __mj_bizappscommon."ActivitySyncRun"
+                      ("ID", "ActivitySyncConnectionID", "StartedAt", "EndedAt", "Status", "TriggerType",
+                       "IsDryRun", "Fetched", "Included", "Excluded", "Duplicates", "Failed",
+                       "ExtensionErrors", "WatermarkBefore", "WatermarkAfter", "ErrorMessage")
+                  VALUES
+                      (p_ID, p_ActivitySyncConnectionID, COALESCE(p_StartedAt, NOW()),
+                       CASE WHEN p_EndedAt_Clear = TRUE THEN NULL ELSE COALESCE(p_EndedAt, NULL) END,
+                       COALESCE(p_Status, 'Running'), COALESCE(p_TriggerType, 'Scheduled'),
+                       COALESCE(p_IsDryRun, FALSE), COALESCE(p_Fetched, 0), COALESCE(p_Included, 0),
+                       COALESCE(p_Excluded, 0), COALESCE(p_Duplicates, 0), COALESCE(p_Failed, 0),
+                       COALESCE(p_ExtensionErrors, 0),
+                       CASE WHEN p_WatermarkBefore_Clear = TRUE THEN NULL ELSE COALESCE(p_WatermarkBefore, NULL) END,
+                       CASE WHEN p_WatermarkAfter_Clear = TRUE THEN NULL ELSE COALESCE(p_WatermarkAfter, NULL) END,
+                       CASE WHEN p_ErrorMessage_Clear = TRUE THEN NULL ELSE COALESCE(p_ErrorMessage, NULL) END)
+                  RETURNING "ID" INTO p___mj_InsertedID;
+              ELSE
+                  INSERT INTO __mj_bizappscommon."ActivitySyncRun"
+                      ("ActivitySyncConnectionID", "StartedAt", "EndedAt", "Status", "TriggerType",
+                       "IsDryRun", "Fetched", "Included", "Excluded", "Duplicates", "Failed",
+                       "ExtensionErrors", "WatermarkBefore", "WatermarkAfter", "ErrorMessage")
+                  VALUES
+                      (p_ActivitySyncConnectionID, COALESCE(p_StartedAt, NOW()),
+                       CASE WHEN p_EndedAt_Clear = TRUE THEN NULL ELSE COALESCE(p_EndedAt, NULL) END,
+                       COALESCE(p_Status, 'Running'), COALESCE(p_TriggerType, 'Scheduled'),
+                       COALESCE(p_IsDryRun, FALSE), COALESCE(p_Fetched, 0), COALESCE(p_Included, 0),
+                       COALESCE(p_Excluded, 0), COALESCE(p_Duplicates, 0), COALESCE(p_Failed, 0),
+                       COALESCE(p_ExtensionErrors, 0),
+                       CASE WHEN p_WatermarkBefore_Clear = TRUE THEN NULL ELSE COALESCE(p_WatermarkBefore, NULL) END,
+                       CASE WHEN p_WatermarkAfter_Clear = TRUE THEN NULL ELSE COALESCE(p_WatermarkAfter, NULL) END,
+                       CASE WHEN p_ErrorMessage_Clear = TRUE THEN NULL ELSE COALESCE(p_ErrorMessage, NULL) END)
+                  RETURNING "ID" INTO p___mj_InsertedID;
+              END IF;
+              RETURN QUERY SELECT r."ID", r."__mj_CreatedAt", r."__mj_UpdatedAt"
+              FROM __mj_bizappscommon."ActivitySyncRun" AS r
+              WHERE r."ID" = p___mj_InsertedID;
+          END;
+          $$ LANGUAGE plpgsql;
+          GRANT EXECUTE ON FUNCTION __mj_bizappscommon."spCreateActivitySyncRun" TO "cdp_Developer", "cdp_Integration";
           SQL
           (cd ../MJ && node packages/MJCLI/bin/run.js rls reconcile --mode=sensitive --skip-classify)
 
