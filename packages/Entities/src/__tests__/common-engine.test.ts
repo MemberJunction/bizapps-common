@@ -70,6 +70,9 @@ const ORG_TYPE_ID = 'cccccccc-cccc-cccc-cccc-ccccccccccc6';
 const REL_TYPE_ID = 'cccccccc-cccc-cccc-cccc-ccccccccccc7';
 const SENIORITY_ID = 'cccccccc-cccc-cccc-cccc-ccccccccccc8';
 const PROVIDER_TYPE_ID = 'cccccccc-cccc-cccc-cccc-ccccccccccc9';
+const EXT_ID_TYPE_ID = 'cccccccc-cccc-cccc-cccc-cccccccccc10';
+const POS_EVENT_TYPE_ID = 'cccccccc-cccc-cccc-cccc-cccccccccc13';
+const POS_MATCH_METHOD_ID = 'cccccccc-cccc-cccc-cccc-cccccccccc14';
 
 function makeProvider(options: {
     user?: UserInfo;
@@ -116,8 +119,11 @@ function createTestEngine(dataset: Record<string, unknown[]> = {}): {
     internal['_addressTypes'] = [];
     internal['_consentPurposes'] = [];
     internal['_contactTypes'] = [];
+    internal['_externalIdentityTypes'] = [];
     internal['_jobFunctions'] = [];
     internal['_organizationTypes'] = [];
+    internal['_positionChangeEventTypes'] = [];
+    internal['_positionChangeMatchMethods'] = [];
     internal['_relationshipTypes'] = [];
     internal['_seniorityLevels'] = [];
     internal['_activitySyncProviderTypes'] = [];
@@ -130,10 +136,19 @@ function createTestEngine(dataset: Record<string, unknown[]> = {}): {
     internal['_consentPurposesByName'] = new Map();
     internal['_contactTypesByID'] = new Map();
     internal['_contactTypesByName'] = new Map();
+    internal['_externalIdentityTypesByID'] = new Map();
+    internal['_externalIdentityTypesByCode'] = new Map();
+    internal['_externalIdentityTypesByName'] = new Map();
     internal['_jobFunctionsByID'] = new Map();
     internal['_jobFunctionsByName'] = new Map();
     internal['_organizationTypesByID'] = new Map();
     internal['_organizationTypesByName'] = new Map();
+    internal['_positionChangeEventTypesByID'] = new Map();
+    internal['_positionChangeEventTypesByCode'] = new Map();
+    internal['_positionChangeEventTypesByName'] = new Map();
+    internal['_positionChangeMatchMethodsByID'] = new Map();
+    internal['_positionChangeMatchMethodsByCode'] = new Map();
+    internal['_positionChangeMatchMethodsByName'] = new Map();
     internal['_relationshipTypesByID'] = new Map();
     internal['_relationshipTypesByName'] = new Map();
     internal['_seniorityLevelsByID'] = new Map();
@@ -183,7 +198,7 @@ describe('CommonEngine', () => {
         H.ambientProvider = makeProvider({ user: USER_A });
     });
 
-    it('caches all 9 bounded taxonomy entities with AutoRefresh: true, CacheLocal: false, and O(1) lookup maps rebuilt on reload', async () => {
+    it('caches all 12 bounded taxonomy entities with AutoRefresh: true, CacheLocal: false, and O(1) lookup maps rebuilt on reload', async () => {
         const dataset: Record<string, unknown[]> = {
             [COMMON_ENGINE_ENTITIES.ActivityTypes]: [
                 { ID: ACT_TYPE_ID.toUpperCase(), Code: 'Email', Name: 'Email', IsActive: true },
@@ -198,12 +213,21 @@ describe('CommonEngine', () => {
             [COMMON_ENGINE_ENTITIES.ContactTypes]: [
                 { ID: CONTACT_TYPE_ID, Name: 'Work Email', IsActive: true, DisplayRank: 1 },
             ],
+            [COMMON_ENGINE_ENTITIES.ExternalIdentityTypes]: [
+                { ID: EXT_ID_TYPE_ID, Code: 'Apollo', Name: 'Apollo', DriverClass: 'ApolloExternalIdentityDriver', IsActive: true },
+            ],
             [COMMON_ENGINE_ENTITIES.JobFunctions]: [
                 { ID: JOB_FUNC_ID, Name: 'Engineering', Status: 'Active', Sequence: 1 },
                 { ID: 'cccccccc-cccc-cccc-cccc-cccccccccc12', Name: 'Archived', Status: 'Disabled', Sequence: 2 },
             ],
             [COMMON_ENGINE_ENTITIES.OrganizationTypes]: [
                 { ID: ORG_TYPE_ID, Name: 'Customer', IsActive: true, DisplayRank: 1 },
+            ],
+            [COMMON_ENGINE_ENTITIES.PositionChangeEventTypes]: [
+                { ID: POS_EVENT_TYPE_ID, Code: 'NewTopExecutive', Name: 'New Top Executive', DefaultPriority: 'Critical', IsActive: true },
+            ],
+            [COMMON_ENGINE_ENTITIES.PositionChangeMatchMethods]: [
+                { ID: POS_MATCH_METHOD_ID, Code: 'ExternalIdentity', Name: 'External Identity', IsActive: true },
             ],
             [COMMON_ENGINE_ENTITIES.RelationshipTypes]: [
                 { ID: REL_TYPE_ID, Name: 'Employee', IsActive: true, Category: 'PersonToOrganization' },
@@ -222,7 +246,7 @@ describe('CommonEngine', () => {
         await engine.Config(false, USER_A, provider);
 
         expect(loads).toHaveLength(1);
-        expect(loads[0].configs).toHaveLength(9);
+        expect(loads[0].configs).toHaveLength(12);
         for (const cfg of loads[0].configs) {
             expect(cfg.AutoRefresh).toBe(true);
             expect(cfg.CacheLocal).toBe(false);
@@ -237,6 +261,9 @@ describe('CommonEngine', () => {
         expect(engine.GetAddressTypeByName('work')?.ID).toBe(ADDR_TYPE_ID);
         expect(engine.GetConsentPurposeByID(CONSENT_ID)?.Name).toBe('Marketing');
         expect(engine.GetContactTypeByName('work email')?.ID).toBe(CONTACT_TYPE_ID);
+        expect(engine.GetExternalIdentityTypeByCode('apollo')?.ID).toBe(EXT_ID_TYPE_ID);
+        expect(engine.GetPositionChangeEventTypeByCode('newtopexecutive')?.ID).toBe(POS_EVENT_TYPE_ID);
+        expect(engine.GetPositionChangeMatchMethodByCode('externalidentity')?.ID).toBe(POS_MATCH_METHOD_ID);
         expect(engine.ActiveJobFunctions).toHaveLength(1);
         expect(engine.GetJobFunctionByID(JOB_FUNC_ID)?.Name).toBe('Engineering');
         expect(engine.GetOrganizationTypeByName('customer')?.ID).toBe(ORG_TYPE_ID);
@@ -266,7 +293,7 @@ describe('CommonEngine', () => {
         const loadedEntities = loads[0].configs.map((c) => c.EntityName);
         expect(loadedEntities).not.toContain(COMMON_ENGINE_ENTITIES.ActivitySyncProviderTypes);
         expect(loadedEntities).not.toContain(COMMON_ENGINE_ENTITIES.ConsentPurposes);
-        expect(loadedEntities).toHaveLength(7);
+        expect(loadedEntities).toHaveLength(10);
 
         // Denied People entity returns empty Map without calling RunViews
         const people = await engine.GetPeopleByIDs([PERSON_1_ID], { provider, contextUser: USER_A });

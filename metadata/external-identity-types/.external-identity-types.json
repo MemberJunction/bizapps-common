@@ -1,0 +1,30 @@
+[
+  {
+    "fields": {
+      "Name": "Apollo",
+      "Code": "Apollo",
+      "Description": "Apollo.io B2B contact and organization enrichment platform.",
+      "DriverClass": "ApolloExternalIdentityDriver",
+      "BaseURL": "https://app.apollo.io",
+      "IconClass": "fa-solid fa-rocket",
+      "IsActive": true
+    },
+    "primaryKey": {
+      "ID": "630DFDF0-6DCB-4010-AED4-9EA04DD20FA5"
+    }
+  },
+  {
+    "fields": {
+      "Name": "LinkedIn",
+      "Code": "LinkedIn",
+      "Description": "LinkedIn professional profile and company directory.",
+      "DriverClass": "LinkedInExternalIdentityDriver",
+      "BaseURL": "https://www.linkedin.com",
+      "IconClass": "fa-brands fa-linkedin",
+      "IsActive": true
+    },
+    "primaryKey": {
+      "ID": "CF346562-2DDC-4FBA-BF76-9408C5FDA2E3"
+    }
+  }
+]

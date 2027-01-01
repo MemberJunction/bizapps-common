@@ -1,0 +1,41 @@
+[
+  {
+    "fields": {
+      "Name": "Organization Job Posting Job Function and Seniority Derivation",
+      "Description": "Derives primary JobFunction, SeniorityLevel, IsExecutiveRole, and IsTopExecutiveRole from an OrganizationJobPosting Title and Department using the shared BizApps Common job-title classification rubric.",
+      "TypeID": "@lookup:MJ: AI Prompt Types.Name=Chat",
+      "TemplateText": "@file:templates/organization-job-posting-classification.template.md",
+      "Status": "Active",
+      "ResponseFormat": "JSON",
+      "SelectionStrategy": "Specific",
+      "PowerPreference": "Lowest",
+      "ParallelizationMode": "None",
+      "Temperature": 0,
+      "Seed": 42,
+      "MaxRetries": 3,
+      "RetryDelayMS": 3000,
+      "RetryStrategy": "Exponential",
+      "PromptRole": "System",
+      "PromptPosition": "First",
+      "CategoryID": "@lookup:MJ: AI Prompt Categories.Name=MJ: System"
+    },
+    "relatedEntities": {
+      "MJ: AI Prompt Models": [
+        {
+          "fields": {
+            "PromptID": "@parent:ID",
+            "ModelID": "@lookup:MJ: AI Models.Name=Gemini 3.1 Flash-Lite",
+            "VendorID": "@lookup:MJ: AI Vendors.Name=Google",
+            "Priority": 1
+          },
+          "primaryKey": {
+            "ID": "0EECFEDB-6B66-4481-A3BA-23E7C1E44A96"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "4D726D25-0BC4-4A72-B791-C00D8257715F"
+    }
+  }
+]

@@ -43,6 +43,7 @@ export * from './checks/party-lookup.checks.js';
 export * from './checks/sender-identities.checks.js';
 export * from './checks/company-org-mirror.checks.js';
 export * from './checks/user-employee-person-sync.checks.js';
+export * from './checks/hiring-signals-and-position-changes.checks.js';
 
 export function LoadCommonIntegrationTests(): void {
     // side-effect import is the registration

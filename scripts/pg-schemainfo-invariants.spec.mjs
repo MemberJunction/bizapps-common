@@ -157,11 +157,17 @@ function analyzeSchemaInfoMigrations(migrations) {
     }
 
     // Rule 3: Track mixed-case Entity.SchemaName inserts ('__mj_BizAppsCommon') vs forward lowercase normalization.
-    if (
-      /INSERT\s+INTO\s+(?:(?:"?__mj"?|\$\{mjSchema\})\.)?"Entity"[\s\S]*?'__mj_BizAppsCommon'/i.test(body)
-    ) {
-      mixedCaseEntityAt = name;
-      entitySchemaNormalizedAt = null;
+    // Match the schema literal case-sensitively so valid lowercase '__mj_bizappscommon' Entity inserts are NOT flagged.
+    const entityInsertMatches = body.matchAll(
+      /INSERT\s+INTO\s+(?:(?:"?__mj"?|\$\{mjSchema\})\.)?"Entity"[\s\S]*?;/gi,
+    );
+    for (const match of entityInsertMatches) {
+      const schemaLiterals = match[0].match(/'__mj_bizappscommon'/gi) ?? [];
+      if (schemaLiterals.some((lit) => lit !== "'__mj_bizappscommon'")) {
+        mixedCaseEntityAt = name;
+        entitySchemaNormalizedAt = null;
+        break;
+      }
     }
 
     if (
@@ -233,6 +239,20 @@ test('analyzer catches unnormalized mixed-case Entity.SchemaName inserts', () =>
 
   assert.equal(result.errors.length, 1);
   assert.match(result.errors[0], /never normalized to '__mj_bizappscommon'/);
+});
+
+test('analyzer accepts already-lowercase Entity.SchemaName inserts without requiring a follow-up UPDATE', () => {
+  const result = analyzeSchemaInfoMigrations([
+    {
+      name: 'V202701010930__v7.2.x__Lowercase_Entity_SchemaName.pg.sql',
+      sql: `
+        INSERT INTO "__mj"."Entity" ("ID", "Name", "SchemaName")
+        VALUES ('d01125ce-0cd2-46ec-bb47-47190c32d31c', 'MJ_BizApps_Common: External Identities', '__mj_bizappscommon');
+      `,
+    },
+  ]);
+
+  assert.deepEqual(result.errors, []);
 });
 
 test('migrations-pg/ prevents UQ_SchemaInfo_EntityNamePrefixSuffix collision and leaves exactly one canonical SchemaInfo row', () => {

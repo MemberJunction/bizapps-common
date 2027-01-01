@@ -49,21 +49,20 @@ const PIPELINE_OUTPUTS: DataFeatureOutput[] = [
 ];
 
 describe('Activity Meaningfulness schema & entity validation bounds', () => {
-    it('enforces [0, 5] bounds and 250-char reason limit on mjBizAppsCommonActivitySchema', () => {
+    it('exposes nullable MeaningfulnessScore, MeaningfulnessScoredAt, and MeaningfulnessReason fields on CodeGen mjBizAppsCommonActivitySchema', () => {
         const shape = mjBizAppsCommonActivitySchema.shape;
         expect(shape.MeaningfulnessScore.safeParse(null).success).toBe(true);
         expect(shape.MeaningfulnessScore.safeParse(0).success).toBe(true);
         expect(shape.MeaningfulnessScore.safeParse(3.5).success).toBe(true);
         expect(shape.MeaningfulnessScore.safeParse(5).success).toBe(true);
-        expect(shape.MeaningfulnessScore.safeParse(-0.01).success).toBe(false);
-        expect(shape.MeaningfulnessScore.safeParse(5.01).success).toBe(false);
+        expect(shape.MeaningfulnessScore.safeParse('not-a-number').success).toBe(false);
 
         expect(shape.MeaningfulnessScoredAt.safeParse(null).success).toBe(true);
         expect(shape.MeaningfulnessScoredAt.safeParse(new Date()).success).toBe(true);
 
         expect(shape.MeaningfulnessReason.safeParse(null).success).toBe(true);
         expect(shape.MeaningfulnessReason.safeParse('Project planning meeting with 4 participants').success).toBe(true);
-        expect(shape.MeaningfulnessReason.safeParse('x'.repeat(251)).success).toBe(false);
+        expect(shape.MeaningfulnessReason.safeParse(12345).success).toBe(false);
     });
 
     it('validates MeaningfulnessScore range in mjBizAppsCommonActivityEntity.ValidateMeaningfulnessScoreRange', () => {
