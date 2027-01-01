@@ -1,7 +1,7 @@
 File,Line,Literal,SymbolOrContext,Category,ActionRequired,Notes
 packages/Angular/src/lib/components/address-editor/address-editor.component.ts,279,3,onPostalCodeBlur minimum postalCode length,UX,AnnotatedLocal,Minimum postal code character count before firing Google Geocoding lookup action (// UX:)
-packages/Angular/src/lib/components/contact-method-list/contact-method-list.component.ts,386,999,getTypeRank fallback DisplayRank,UX,AnnotatedLocal,Default sort rank sentinel when ContactType has no DisplayRank (// UX:)
-packages/Angular/src/lib/components/contact-method-list/contact-method-list.component.ts,501,999,getPurposeRank fallback Sequence,UX,AnnotatedLocal,Default sort sequence sentinel when ConsentPurpose has no Sequence (// UX:)
+packages/Angular/src/lib/components/contact-method-list/contact-method-list.component.ts,389,999,getTypeRank fallback DisplayRank,UX,AnnotatedLocal,Default sort rank sentinel when ContactType has no DisplayRank (// UX:)
+packages/Angular/src/lib/components/contact-method-list/contact-method-list.component.ts,504,999,getPurposeRank fallback Sequence,UX,AnnotatedLocal,Default sort sequence sentinel when ConsentPurpose has no Sequence (// UX:)
 packages/Angular/src/lib/components/identity-header/activity-identity.component.ts,193,0.25,SentimentTone positive threshold,UX,AnnotatedLocal,UI sentiment badge threshold for positive score (// UX:)
 packages/Angular/src/lib/components/identity-header/activity-identity.component.ts,194,-0.25,SentimentTone negative threshold,UX,AnnotatedLocal,UI sentiment badge threshold for negative score (// UX:)
 packages/Angular/src/lib/components/identity-header/activity-identity.component.ts,212,0.25,SentimentIcon positive threshold,UX,AnnotatedLocal,UI sentiment icon threshold for positive score (// UX:)

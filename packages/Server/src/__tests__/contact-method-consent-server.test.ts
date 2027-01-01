@@ -1967,4 +1967,207 @@ describe('ContactMethodConsentEntityServer — real BaseEntity + RelatedRecordCo
         expect(capturedConsent).not.toBeNull();
         expect(ShouldSkipConsentReconcile(capturedConsent!)).toBe(false);
     });
+
+    it('generated-form browser ContactMethodConsentEntity.Save() on client provider forwards no browser-clock history so slow/fast browser clocks and edit-twice succeed on server', async () => {
+        const infos = buildRealEntityInfos();
+        const runClientToServerSave = async (opts: {
+            store: RealTransactionalConsentStore;
+            serverProvider: IMetadataProvider & IEntityDataProvider & IRunViewProvider;
+            browserClockMs: number;
+            serverClockMs: number;
+            existingId?: string;
+            purposeId: string | null;
+            orgId: string | null;
+            statusEdits: ContactConsentStatus[];
+        }): Promise<boolean> => {
+            // Simulate GraphQLDataProvider in the browser: PlatformKey='sqlserver', NO BeginEntityTransaction.
+            // Its Save() forwards the entity's status and any unsaved History rows the client queued to the server!
+            const clientProvider: Record<string, unknown> = {
+                Entities: [infos.consentInfo, infos.historyInfo],
+                PlatformKey: 'sqlserver',
+                EntityByName: (name: string) => (name === infos.consentInfo.Name ? infos.consentInfo : infos.historyInfo),
+                GetEntityObject: async (entityName: string, user?: UserInfo) => {
+                    const obj = new mjBizAppsCommonContactMethodConsentHistoryEntity(
+                        infos.historyInfo,
+                        clientProvider as unknown as IEntityDataProvider,
+                    );
+                    obj.ContextCurrentUser = user ?? STAFF_USER;
+                    return obj;
+                },
+                Load: async (_e: BaseEntity, key: CompositeKey) => {
+                    const id = String(key.GetValueByFieldName('ID') ?? '').toLowerCase();
+                    const row = opts.store.consents.find((r) => r.ID.toLowerCase() === id);
+                    return row ? { ...row } : null;
+                },
+                Save: async (clientEntity: BaseEntity) => {
+                    // Server receives the mutation at serverClockMs (NOT browserClockMs!)
+                    vi.spyOn(Date, 'now').mockReturnValue(opts.serverClockMs);
+                    const serverEntity = (await opts.serverProvider.GetEntityObject(
+                        'MJ_BizApps_Common: Contact Method Consents',
+                        STAFF_USER,
+                    )) as ContactMethodConsentEntityServer;
+                    if (opts.existingId) {
+                        expect(await serverEntity.Load(opts.existingId)).toBe(true);
+                    } else {
+                        serverEntity.NewRecord();
+                        serverEntity.ContactMethodID = CONTACT_METHOD_ID;
+                        serverEntity.ConsentPurposeID = opts.purposeId;
+                        serverEntity.RequestingOrganizationID = opts.orgId;
+                    }
+                    serverEntity.ConsentStatus = clientEntity.Get('ConsentStatus') as ContactConsentStatus;
+                    // Forward EVERY unsaved History row that the client entity queued during clientEntity.Save()!
+                    // (Before the IsDatabaseProvider guard, ContactMethodConsentEntity.Save() queued a browser-clock row here.)
+                    const clientHist = (clientEntity as ContactMethodConsentEntity).History.Items.filter((h) => !h.IsSaved);
+                    for (const ch of clientHist) {
+                        const sh = await serverEntity.RecordConsentChange(ch.ConsentSource, ch.ConsentStatusAt, ch.ConsentDetails);
+                        sh.NewConsentStatus = ch.NewConsentStatus;
+                        sh.RecordedByUserID = ch.RecordedByUserID;
+                    }
+                    const saved = await serverEntity.Save();
+                    if (!saved) return null;
+                    return opts.store.consents.find((r) => r.ID.toLowerCase() === serverEntity.ID.toLowerCase()) ?? null;
+                },
+            };
+
+            vi.spyOn(Date, 'now').mockReturnValue(opts.browserClockMs);
+            const clientEntity = new ContactMethodConsentEntity(
+                infos.consentInfo,
+                clientProvider as unknown as IEntityDataProvider,
+            );
+            clientEntity.ContextCurrentUser = STAFF_USER;
+            if (opts.existingId) {
+                expect(await clientEntity.Load(opts.existingId)).toBe(true);
+            } else {
+                clientEntity.NewRecord();
+                clientEntity.ContactMethodID = CONTACT_METHOD_ID;
+                clientEntity.ConsentPurposeID = opts.purposeId;
+                clientEntity.RequestingOrganizationID = opts.orgId;
+            }
+            for (const s of opts.statusEdits) {
+                clientEntity.ConsentStatus = s;
+            }
+            const ok = await clientEntity.Save();
+            // Client provider must NOT have auto-queued any browser-dated history row
+            expect(clientEntity.History.Items.filter((h) => !h.IsSaved)).toHaveLength(0);
+            return ok;
+        };
+
+        // 1. Slow browser clock (09:57) vs stored 10:00 General=In & server 10:02 -> MUST save Opted Out
+        {
+            const store = new RealTransactionalConsentStore();
+            const t1000 = new Date('2026-10-01T10:00:00Z');
+            const generalId = randomUUID();
+            store.consents.push({
+                ID: generalId,
+                ContactMethodID: CONTACT_METHOD_ID,
+                ConsentPurposeID: null,
+                RequestingOrganizationID: null,
+                ConsentStatus: 'Opted In',
+                __mj_CreatedAt: t1000,
+                __mj_UpdatedAt: t1000,
+            });
+            store.histories.push({
+                ID: randomUUID(),
+                ContactMethodConsentID: generalId,
+                NewConsentStatus: 'Opted In',
+                ConsentStatusAt: t1000,
+                ConsentSource: 'Staff',
+                RecordedByUserID: STAFF_USER.ID,
+                ConsentDetails: null,
+                __mj_CreatedAt: t1000,
+                __mj_UpdatedAt: t1000,
+            });
+            const serverProvider = store.createProvider({ shared: false });
+            const ok = await runClientToServerSave({
+                store,
+                serverProvider,
+                browserClockMs: new Date('2026-10-01T09:57:00Z').getTime(),
+                serverClockMs: new Date('2026-10-01T10:02:00Z').getTime(),
+                existingId: generalId,
+                purposeId: null,
+                orgId: null,
+                statusEdits: ['Opted Out'],
+            });
+            expect(ok).toBe(true);
+            expect(store.consents.find((r) => r.ID === generalId)?.ConsentStatus).toBe('Opted Out');
+            vi.restoreAllMocks();
+        }
+
+        // 2. Fast browser clock (10:07) vs server 10:02, followed by unsubscribe-all at 10:03 -> Marketing MUST end Opted Out
+        {
+            const store = new RealTransactionalConsentStore();
+            const serverProvider = store.createProvider({ shared: false });
+            Metadata.Provider = store.createProvider({ shared: true });
+            RunView.Provider = serverProvider;
+            const ok = await runClientToServerSave({
+                store,
+                serverProvider,
+                browserClockMs: new Date('2026-10-02T10:07:00Z').getTime(),
+                serverClockMs: new Date('2026-10-02T10:02:00Z').getTime(),
+                purposeId: PURPOSE_MKT,
+                orgId: null,
+                statusEdits: ['Opted In'],
+            });
+            expect(ok).toBe(true);
+
+            const engine = ContactPreferenceEngine.Instance;
+            await engine.Config(true, STAFF_USER, serverProvider);
+            const unsub = await engine.SetConsent(
+                {
+                    ContactMethodID: CONTACT_METHOD_ID,
+                    Purpose: null,
+                    RequestingOrganizationID: null,
+                    Status: 'Opted Out',
+                    Source: 'Unsubscribe Link',
+                    At: new Date('2026-10-02T10:03:00Z'),
+                    Provider: serverProvider,
+                },
+                STAFF_USER,
+            );
+            expect(unsub.Success).toBe(true);
+            expect(store.consents.find((r) => r.ConsentPurposeID === PURPOSE_MKT)?.ConsentStatus).toBe('Opted Out');
+            vi.restoreAllMocks();
+        }
+
+        // 3. Edit twice (In -> Out) on client before Save -> General=Opted Out AND Marketing cascades to Opted Out
+        {
+            const store = new RealTransactionalConsentStore();
+            const t1000 = new Date('2026-10-03T10:00:00Z');
+            const mktId = randomUUID();
+            store.consents.push({
+                ID: mktId,
+                ContactMethodID: CONTACT_METHOD_ID,
+                ConsentPurposeID: PURPOSE_MKT,
+                RequestingOrganizationID: null,
+                ConsentStatus: 'Opted In',
+                __mj_CreatedAt: t1000,
+                __mj_UpdatedAt: t1000,
+            });
+            store.histories.push({
+                ID: randomUUID(),
+                ContactMethodConsentID: mktId,
+                NewConsentStatus: 'Opted In',
+                ConsentStatusAt: t1000,
+                ConsentSource: 'Staff',
+                RecordedByUserID: STAFF_USER.ID,
+                ConsentDetails: null,
+                __mj_CreatedAt: t1000,
+                __mj_UpdatedAt: t1000,
+            });
+            const serverProvider = store.createProvider({ shared: false });
+            const ok = await runClientToServerSave({
+                store,
+                serverProvider,
+                browserClockMs: new Date('2026-10-03T09:57:00Z').getTime(),
+                serverClockMs: new Date('2026-10-03T10:02:00Z').getTime(),
+                purposeId: null,
+                orgId: null,
+                statusEdits: ['Opted In', 'Opted Out'],
+            });
+            expect(ok).toBe(true);
+            expect(store.consents.find((r) => r.ConsentPurposeID === null)?.ConsentStatus).toBe('Opted Out');
+            expect(store.consents.find((r) => r.ID === mktId)?.ConsentStatus).toBe('Opted Out');
+            vi.restoreAllMocks();
+        }
+    });
 });

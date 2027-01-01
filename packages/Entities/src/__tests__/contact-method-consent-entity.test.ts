@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BaseEntity } from '@memberjunction/core';
 import { ConsentHistoryEntry, ContactMethodConsentEntity } from '../contact-method-consent-entity.js';
 
 const at = (iso: string): Date => new Date(iso);
@@ -51,5 +52,41 @@ describe('ContactMethodConsentEntity.Statuses', () => {
         expect([...ContactMethodConsentEntity.Statuses]).toEqual(['Not Specified', 'Opted In', 'Opted Out']);
         expect(ContactMethodConsentEntity.UnspecifiedStatus).toBe('Not Specified');
         expect(ContactMethodConsentEntity.StatusListComplete).toBe(true);
+    });
+});
+
+describe('ContactMethodConsentEntity.Save browser vs server auto-history guard', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('does NOT auto-queue a browser-dated history row on a client/GraphQL provider, and DOES auto-queue on a database provider', async () => {
+        vi.spyOn(BaseEntity.prototype, 'Save').mockResolvedValue(true);
+
+        const makeStub = (provider: Record<string, unknown>) => {
+            const entity = Object.create(ContactMethodConsentEntity.prototype) as ContactMethodConsentEntity;
+            const recordSpy = vi.fn(async () => ({ NewConsentStatus: 'Opted Out', ConsentStatusAt: new Date() }));
+            Object.defineProperties(entity, {
+                ProviderToUse: { value: provider, configurable: true },
+                IsSaved: { value: true, configurable: true },
+                ConsentStatus: { value: 'Opted Out', writable: true, configurable: true },
+                History: { value: { Items: [] }, configurable: true },
+                GetFieldByName: { value: () => ({ Dirty: true }), configurable: true },
+                RecordConsentChange: { value: recordSpy, configurable: true },
+                PendingConsentSource: { value: null, writable: true, configurable: true },
+                PendingConsentDetails: { value: null, writable: true, configurable: true },
+            });
+            return { entity, recordSpy };
+        };
+
+        // 1. Client provider (GraphQLDataProvider shape: PlatformKey='sqlserver', no BeginEntityTransaction)
+        const clientStub = makeStub({ PlatformKey: 'sqlserver' });
+        expect(await clientStub.entity.Save()).toBe(true);
+        expect(clientStub.recordSpy).not.toHaveBeenCalled();
+
+        // 2. Database provider (exposes BeginEntityTransaction)
+        const dbStub = makeStub({ PlatformKey: 'sqlserver', BeginEntityTransaction: vi.fn() });
+        expect(await dbStub.entity.Save()).toBe(true);
+        expect(dbStub.recordSpy).toHaveBeenCalledTimes(1);
     });
 });

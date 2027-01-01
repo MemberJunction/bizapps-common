@@ -31,18 +31,30 @@ function makeConsentRow(purposeID: string | null, status: string, isSaved = true
     };
 }
 
-function makeFakeConsentsCollection(initial: FakeConsentRow[]) {
+function makeFakeConsentsCollection(
+    initial: FakeConsentRow[],
+    opts: { isLoaded?: boolean; removed?: FakeConsentRow[]; onLoad?: () => FakeConsentRow[] } = {},
+) {
     let items: FakeConsentRow[] = [...initial];
-    const removed: FakeConsentRow[] = [];
+    const removed: FakeConsentRow[] = [...(opts.removed ?? [])];
+    let loaded = opts.isLoaded ?? true;
     return {
-        IsLoaded: true,
+        get IsLoaded() {
+            return loaded;
+        },
         get Items() {
             return items;
         },
         get Removed() {
             return removed;
         },
-        Load: vi.fn(async () => true),
+        Load: vi.fn(async () => {
+            if (opts.onLoad) {
+                items = [...opts.onLoad()];
+            }
+            loaded = true;
+            return true;
+        }),
         Create: vi.fn(async () => {
             const row = makeConsentRow(null, 'Not Specified', false);
             items.push(row);
@@ -80,21 +92,27 @@ async function applyForm(
     comp: ContactMethodListComponent,
     cm: mjBizAppsCommonContactMethodEntity,
     consents: Record<string, string>,
+    initialConsents?: Record<string, string>,
 ): Promise<void> {
     await (
         comp as unknown as {
             applyConsentsFromForm(
                 cm: mjBizAppsCommonContactMethodEntity,
                 form: { TypeID: string; Value: string; Label: string; IsPrimary: boolean; Consents: Record<string, string> },
+                initial?: Record<string, string>,
             ): Promise<void>;
         }
-    ).applyConsentsFromForm(cm, {
-        TypeID: EMAIL_TYPE_ID,
-        Value: 'staff-order@example.test',
-        Label: '',
-        IsPrimary: false,
-        Consents: consents,
-    });
+    ).applyConsentsFromForm(
+        cm,
+        {
+            TypeID: EMAIL_TYPE_ID,
+            Value: 'staff-order@example.test',
+            Label: '',
+            IsPrimary: false,
+            Consents: consents,
+        },
+        initialConsents,
+    );
 }
 
 describe('ContactMethodListComponent — staff consent submission ordering & server-assigned timestamps', () => {
@@ -177,6 +195,98 @@ describe('ContactMethodListComponent — staff consent submission ordering & ser
         expect(collection.SetLoadedItems).not.toHaveBeenCalled();
         for (const row of collection.Items) {
             expect(row.RecordConsentChange).not.toHaveBeenCalled();
+        }
+    });
+
+    it('Removed.length === 0 guard: never calls SetLoadedItems when pending removals exist on a saved ContactMethod', async () => {
+        const comp = makeComponent();
+        const mktRow = makeConsentRow(PURPOSE_MKT, 'Not Specified', true);
+        const generalRow = makeConsentRow(null, 'Not Specified', true);
+        const pendingRemoved = makeConsentRow(PURPOSE_NEWS, 'Opted In', true);
+        const collection = makeFakeConsentsCollection([mktRow, generalRow], { removed: [pendingRemoved] });
+        const cm = {
+            IsSaved: true,
+            Consents: collection,
+        } as unknown as mjBizAppsCommonContactMethodEntity;
+
+        await applyForm(comp, cm, {
+            [GENERAL_CONSENT_KEY]: 'Opted Out',
+            [PURPOSE_MKT]: 'Opted In',
+            [PURPOSE_NEWS]: 'Not Specified',
+        });
+
+        expect(collection.SetLoadedItems).not.toHaveBeenCalled();
+        expect(collection.Removed).toEqual([pendingRemoved]);
+    });
+
+    it('concurrent unsubscribe while edit form is open: saving an unrelated edit (or changing only General) never opts Marketing back in, for both loaded and not-yet-loaded collections', async () => {
+        const CM_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+        // 1. Loaded collection: staff opens form while Marketing = Opted In, person unsubscribes -> Marketing becomes Opted Out,
+        //    staff edits only the label (zero consent changes) -> Marketing MUST stay Opted Out.
+        {
+            const comp = makeComponent();
+            const mktRow = makeConsentRow(PURPOSE_MKT, 'Opted In', true);
+            const collection = makeFakeConsentsCollection([mktRow], { isLoaded: true });
+            const cm = {
+                ID: CM_ID,
+                IsSaved: true,
+                ContactTypeID: EMAIL_TYPE_ID,
+                Value: 'concurrent@example.test',
+                Label: 'Old label',
+                IsPrimary: false,
+                Consents: collection,
+                Save: vi.fn(async () => true),
+            } as unknown as mjBizAppsCommonContactMethodEntity;
+            comp.ContactMethods = [cm];
+            comp.onEdit(cm);
+
+            // Concurrent unsubscribe happens while edit form is open
+            mktRow.ConsentStatus = 'Opted Out';
+            // Staff changes only Label and saves (using captured initialEditConsents)
+            comp.EditForm.Label = 'Updated label';
+            const initialSnapshot = (comp as unknown as { initialEditConsents: Record<string, string> }).initialEditConsents;
+            await applyForm(comp, cm, comp.EditForm.Consents, initialSnapshot);
+
+            expect(mktRow.ConsentStatus).toBe('Opted Out');
+            expect(collection.Load).not.toHaveBeenCalled();
+        }
+
+        // 2. Not-yet-loaded collection: form opened from cached consentsByMethod while Marketing = Opted In;
+        //    before Save, person unsubscribes in DB so Consents.Load() returns Marketing = Opted Out;
+        //    staff changes Newsletter ONLY (forcing Consents.Load()) -> Marketing MUST remain Opted Out!
+        {
+            const comp = makeComponent();
+            const staleCachedMkt = makeConsentRow(PURPOSE_MKT, 'Opted In', true);
+            (comp as unknown as { consentsByMethod: Map<string, unknown[]> }).consentsByMethod.set(CM_ID, [staleCachedMkt]);
+
+            const freshDbMkt = makeConsentRow(PURPOSE_MKT, 'Opted Out', true);
+            const freshDbNews = makeConsentRow(PURPOSE_NEWS, 'Not Specified', true);
+            const collection = makeFakeConsentsCollection([], {
+                isLoaded: false,
+                onLoad: () => [freshDbMkt, freshDbNews],
+            });
+            const cm = {
+                ID: CM_ID,
+                IsSaved: true,
+                ContactTypeID: EMAIL_TYPE_ID,
+                Value: 'concurrent-unloaded@example.test',
+                Label: 'Work',
+                IsPrimary: false,
+                Consents: collection,
+                Save: vi.fn(async () => true),
+            } as unknown as mjBizAppsCommonContactMethodEntity;
+            comp.ContactMethods = [cm];
+            comp.onEdit(cm);
+
+            // Staff edits ONLY Newsletter (leaving Marketing at its form-open 'Opted In' value)
+            comp.EditForm.Consents[PURPOSE_NEWS] = 'Opted In';
+            const initialSnapshot = (comp as unknown as { initialEditConsents: Record<string, string> }).initialEditConsents;
+            await applyForm(comp, cm, comp.EditForm.Consents, initialSnapshot);
+
+            expect(collection.Load).toHaveBeenCalledTimes(1);
+            expect(freshDbNews.ConsentStatus).toBe('Opted In');
+            expect(freshDbMkt.ConsentStatus).toBe('Opted Out');
         }
     });
 });

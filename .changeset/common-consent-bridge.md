@@ -19,6 +19,6 @@ Register `BizAppsCommonConsentBridge` (`BaseCommunicationConsentBridge`, key `bi
 - **`ContactMethodConsentEntityServer` (`@mj-biz-apps/common-core-entities-server`):**
   - Enforces wide opt-out cascade, wider opt-out checks, older-dated history preservation, scope/method widening reconciliation, ambient-transaction joining, and rollback/post-save retry safety on direct saves.
 - **`ContactMethodListComponent` (`@mj-biz-apps/common-ng`):**
-  - Processes and timestamps general consent changes before specific purpose changes within a single staff form submission so simultaneous edits do not undo each other.
+  - Keeps general consent rows before specific purpose rows in the `Consents` collection order (leaving history timestamp assignment to the server) and writes only consent choices changed since the edit form opened so unrelated edits do not overwrite concurrent opt-outs.
 - **`ActivitySync` (`@mj-biz-apps/common-activity-sync`):**
   - Reuses `@mj-biz-apps/common-entities/sql-error-utils` and `@mj-biz-apps/common-entities/provider-utils` directly without re-exporting.
