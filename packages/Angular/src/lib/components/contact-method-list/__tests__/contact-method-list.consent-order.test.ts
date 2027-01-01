@@ -288,5 +288,47 @@ describe('ContactMethodListComponent — staff consent submission ordering & ser
             expect(freshDbNews.ConsentStatus).toBe('Opted In');
             expect(freshDbMkt.ConsentStatus).toBe('Opted Out');
         }
+
+        // 3. First onSaveEdit() throws before saving -> initialEditConsents MUST stay intact so a
+        //    concurrent unsubscribe before the second Save is NOT overwritten back to Opted In.
+        {
+            const comp = makeComponent();
+            const mktRow = makeConsentRow(PURPOSE_MKT, 'Opted In', true);
+            const collection = makeFakeConsentsCollection([mktRow], { isLoaded: true });
+            let saveAttempts = 0;
+            const cm = {
+                ID: CM_ID,
+                IsSaved: true,
+                ContactTypeID: EMAIL_TYPE_ID,
+                Value: 'retry-after-throw@example.test',
+                Label: 'Old label',
+                IsPrimary: false,
+                Consents: collection,
+                Save: vi.fn(async () => {
+                    saveAttempts++;
+                    if (saveAttempts === 1) {
+                        throw new Error('transient network failure');
+                    }
+                    return true;
+                }),
+            } as unknown as mjBizAppsCommonContactMethodEntity;
+            comp.ContactMethods = [cm];
+            vi.spyOn(comp as unknown as { loadData: () => Promise<void> }, 'loadData').mockResolvedValue(undefined);
+
+            comp.onEdit(cm);
+            comp.EditForm.Label = 'Updated label';
+
+            // Attempt 1: cm.Save() throws (caught by onSaveEdit)
+            await comp.onSaveEdit();
+            expect(saveAttempts).toBe(1);
+
+            // Concurrent unsubscribe arrives before staff clicks Save again
+            mktRow.ConsentStatus = 'Opted Out';
+
+            // Attempt 2: Save succeeds and writes NO consent (Marketing stays Opted Out!)
+            await comp.onSaveEdit();
+            expect(saveAttempts).toBe(2);
+            expect(mktRow.ConsentStatus).toBe('Opted Out');
+        }
     });
 });

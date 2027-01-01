@@ -793,7 +793,6 @@ export class ContactMethodListComponent {
             cm.Label = this.EditForm.Label || null;
             cm.IsPrimary = this.EditForm.IsPrimary;
             await this.applyConsentsFromForm(cm, this.EditForm, this.initialEditConsents);
-            this.initialEditConsents = {};
             this.consentHistoryCache.delete(NormalizeUUID(cm.ID));
 
             if (this._collection) {
