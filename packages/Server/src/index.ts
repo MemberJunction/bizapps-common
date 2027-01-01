@@ -23,6 +23,8 @@ import { LoadActivitySyncSandboxFromEnv } from './custom/activity-sync-sandbox.j
 import { LoadActivityContentCipher } from './custom/activity-content-cipher.js';
 import { LoadBizAppsCommonInboxMessageActions } from './custom/inbox-message-actions.js';
 import { LoadJobFunctionSeniorityInferProcessor } from './custom/job-function-seniority.processor.js';
+import { LoadActivityMeaningfulnessInferProcessor } from './custom/activity-meaningfulness.processor.js';
+import { LoadSyncUsersAndEmployeesToPeopleAction } from './custom/sync-users-employees-to-people.action.js';
 import { LoadCommonRecordDigestProviders } from './custom/record-digest-providers.js';
 
 // Import generated GraphQL resolvers
@@ -78,6 +80,10 @@ export function LoadBizAppsCommonServer(): void {
     LoadBizAppsCommonInboxMessageActions();
     // Registers the pre-cache structural validator for the Job Function & Seniority Feature Pipelines.
     LoadJobFunctionSeniorityInferProcessor();
+    // Registers the pre-cache validator and privacy sanitizer for the Activity Meaningfulness Scoring Feature Pipeline.
+    LoadActivityMeaningfulnessInferProcessor();
+    // Registers the opt-in User & Employee -> Person sync action (`Common.SyncUsersAndEmployeesToPeople`).
+    LoadSyncUsersAndEmployeesToPeopleAction();
     // Registers BizApps Common's Record Digest source providers (`common.person.relationships`,
     // `common.party.activities`, `common.org.people`, `common.org.relationships`).
     LoadCommonRecordDigestProviders();
@@ -133,6 +139,46 @@ export {
     type ValidatedJobFunctionItem,
     type JobFunctionSeniorityValidationOutcome,
 } from './custom/job-function-seniority.processor.js';
+export {
+    ActivityMeaningfulnessInferProcessor,
+    LoadActivityMeaningfulnessInferProcessor,
+    SanitizeMeaningfulnessReason,
+    ValidateActivityMeaningfulnessPayload,
+    ACTIVITY_MEANINGFULNESS_PROCESSOR_KEY,
+    MEANINGFULNESS_SCORE_MIN,
+    MEANINGFULNESS_SCORE_MAX,
+    MEANINGFULNESS_REASON_MAX_LENGTH,
+    type ActivityMeaningfulnessValidationOutcome,
+} from './custom/activity-meaningfulness.processor.js';
+export {
+    SyncUsersAndEmployeesToPeopleAction,
+    LoadSyncUsersAndEmployeesToPeopleAction,
+    ParseBooleanActionParam,
+    BuildUserEmployeePersonSyncActionResult,
+    SYNC_USERS_EMPLOYEES_TO_PEOPLE_DRIVER_CLASS,
+} from './custom/sync-users-employees-to-people.action.js';
+export {
+    ANONYMOUS_USER_ID,
+    NormalizeSyncEmail,
+    DerivePersonNameParts,
+    PlanUserEmployeePersonSync,
+    UserEmployeePersonSyncService,
+    type SyncPersonStatus,
+    type SyncUserRow,
+    type SyncEmployeeRow,
+    type SyncPersonRow,
+    type UserEmployeePersonSyncOptions,
+    type SyncConflictCode,
+    type SyncConflictEntry,
+    type SyncSkipCode,
+    type SyncSkipEntry,
+    type SyncPersonPatch,
+    type SyncPlannedAction,
+    type SyncFailureEntry,
+    type UserEmployeePersonSyncPlan,
+    type UserEmployeePersonSyncReport,
+    type PlanUserEmployeePersonSyncInput,
+} from './custom/user-employee-person-sync.service.js';
 export {
     COMMON_DIGEST_OWNER_APP,
     COMMON_DIGEST_TYPE_KEYS,

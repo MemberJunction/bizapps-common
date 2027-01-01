@@ -174,6 +174,7 @@ jobs:
           module.exports = {
             ...base,
             apiKey: process.env.MJ_API_KEY,
+            enableIntrospection: true,
             dynamicPackages: {
               ...(base.dynamicPackages || {}),
               server: [
@@ -185,7 +186,7 @@ jobs:
           };
           EOF
           sed -i 's/^          //' ../MJ/packages/MJAPI/mj.config.cjs
-          (cd ../MJ/packages/MJAPI && exec node dist/index.js > /tmp/mjapi-common-sql.log 2>&1) &
+          (cd ../MJ/packages/MJAPI && ENABLE_INTROSPECTION=true exec node dist/index.js > /tmp/mjapi-common-sql.log 2>&1) &
           MJAPI_PID=$!
           for i in $(seq 1 36); do
             kill -0 "$MJAPI_PID" 2>/dev/null || { echo "MJAPI exited early"; tail -100 /tmp/mjapi-common-sql.log; exit 1; }
@@ -204,7 +205,7 @@ jobs:
             const names = (body?.data?.__schema?.types || []).map((t) => t.name);
             const hasCommon = names.some((n) => /BizApps_Common|CommonPerson|Person_/i.test(n));
             if (!res.ok || !hasCommon) {
-              console.error('Preflight failed: BizApps Common GraphQL types missing from MJAPI schema', { status: res.status, sampleCount: names.length });
+              console.error('Preflight failed: BizApps Common GraphQL types missing from MJAPI schema', { status: res.status, sampleCount: names.length, errors: body?.errors });
               process.exit(1);
             }
             console.log('Preflight passed: BizApps Common GraphQL types loaded in MJAPI (' + names.length + ' total types)');
@@ -318,6 +319,46 @@ jobs:
       - name: Apply BizApps Common PG migrations, metadata, and RLS reconcile (DAG Layer 1)
         run: |
           node ../MJ/packages/MJCLI/bin/run.js migrate --schema __mj_bizappscommon --dir ./migrations-pg
+          # Heal virtual EntityField rows present in SQL Server migrations/ that migrations-pg/ omitted,
+          # so metadata/entity-fields/ sync push resolves every @lookup cleanly on PostgreSQL.
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE
+            rec RECORD;
+          BEGIN
+            FOR rec IN
+              SELECT * FROM (VALUES
+                ('500acc4c-6ed6-43b1-81d8-c73a1eb0a483'::uuid, '9c48df77-e4a1-4adb-aabf-916f5798b894'::uuid, 'Entity',                  'Entity',                    'nvarchar', 510,  0, 0),
+                ('cf502be5-5ecd-4a4b-9a5d-4099b369818a'::uuid, 'c70448f9-9792-41d7-a82c-784b66429d54'::uuid, 'ParentIDChildCount',      'Parent ID Child Count',     'int',        4, 10, 0),
+                ('e5527b14-513b-4f7c-b2a3-939a3180db51'::uuid, 'c70448f9-9792-41d7-a82c-784b66429d54'::uuid, 'ParentIDDepth',           'Parent ID Depth',           'int',        4, 10, 0),
+                ('c16617d4-c82f-4617-9749-072902c36b2f'::uuid, 'c70448f9-9792-41d7-a82c-784b66429d54'::uuid, 'ParentIDIsLeaf',          'Parent ID Is Leaf',         'bit',        1,  1, 0),
+                ('a67b9cda-102a-4236-8ccd-52d09864bf5e'::uuid, 'c70448f9-9792-41d7-a82c-784b66429d54'::uuid, 'ParentIDPath',            'Parent ID Path',            'nvarchar', 4000, 0, 0),
+                ('0559b852-fdb4-4231-9053-cb75e60e93f4'::uuid, 'c70448f9-9792-41d7-a82c-784b66429d54'::uuid, 'PrimaryAddressLatitude',  'Primary Address Latitude',  'decimal',    5,  9, 6),
+                ('9838e6b2-ab89-4d38-a8af-512ac28b5cc7'::uuid, 'c70448f9-9792-41d7-a82c-784b66429d54'::uuid, 'PrimaryAddressLongitude', 'Primary Address Longitude', 'decimal',    5,  9, 6),
+                ('b6472c5e-1c7a-4b11-94c8-2f732d9c6e81'::uuid, '09d27a10-6c32-4eb5-a5da-0317a8168c53'::uuid, 'SeniorityLevel',          'Seniority Level',           'nvarchar', 200,  0, 0)
+              ) AS t(id, entity_id, name, display_name, ftype, flen, fprec, fscale)
+            LOOP
+              IF NOT EXISTS (
+                SELECT 1 FROM "__mj"."EntityField"
+                WHERE "ID" = rec.id OR ("EntityID" = rec.entity_id AND "Name" = rec.name)
+              ) THEN
+                INSERT INTO "__mj"."EntityField" (
+                  "ID", "EntityID", "Sequence", "Name", "DisplayName", "Type", "Length", "Precision", "Scale",
+                  "AllowsNull", "AutoIncrement", "AllowUpdateAPI", "IsVirtual", "IsComputed", "IsNameField",
+                  "IncludeInUserSearchAPI", "IncludeRelatedEntityNameFieldInBaseView", "DefaultInView",
+                  "IsPrimaryKey", "IsUnique", "RelatedEntityDisplayType", "__mj_CreatedAt", "__mj_UpdatedAt"
+                ) VALUES (
+                  rec.id, rec.entity_id,
+                  (SELECT COALESCE(MAX("Sequence"), 0) + 1 FROM "__mj"."EntityField" WHERE "EntityID" = rec.entity_id),
+                  rec.name, rec.display_name, rec.ftype, rec.flen, rec.fprec, rec.fscale,
+                  TRUE, FALSE, FALSE, TRUE, FALSE, FALSE,
+                  FALSE, FALSE, FALSE,
+                  FALSE, FALSE, 'Search', NOW(), NOW()
+                );
+              END IF;
+            END LOOP;
+          END $$;
+          SQL
           node ../MJ/packages/MJCLI/bin/run.js sync push --dir=metadata --ci
           (cd ../MJ && node packages/MJCLI/bin/run.js rls reconcile --mode=sensitive --skip-classify)
 
@@ -352,6 +393,7 @@ jobs:
           module.exports = {
             ...base,
             apiKey: process.env.MJ_API_KEY,
+            enableIntrospection: true,
             dynamicPackages: {
               ...(base.dynamicPackages || {}),
               server: [
@@ -363,7 +405,7 @@ jobs:
           };
           EOF
           sed -i 's/^          //' ../MJ/packages/MJAPI/mj.config.cjs
-          (cd ../MJ/packages/MJAPI && exec node dist/index.js > /tmp/mjapi-common-pg.log 2>&1) &
+          (cd ../MJ/packages/MJAPI && ENABLE_INTROSPECTION=true exec node dist/index.js > /tmp/mjapi-common-pg.log 2>&1) &
           MJAPI_PID=$!
           for i in $(seq 1 36); do
             kill -0 "$MJAPI_PID" 2>/dev/null || { echo "MJAPI exited early"; tail -100 /tmp/mjapi-common-pg.log; exit 1; }
@@ -382,7 +424,7 @@ jobs:
             const names = (body?.data?.__schema?.types || []).map((t) => t.name);
             const hasCommon = names.some((n) => /BizApps_Common|CommonPerson|Person_/i.test(n));
             if (!res.ok || !hasCommon) {
-              console.error('Preflight failed: BizApps Common GraphQL types missing from MJAPI schema', { status: res.status, sampleCount: names.length });
+              console.error('Preflight failed: BizApps Common GraphQL types missing from MJAPI schema', { status: res.status, sampleCount: names.length, errors: body?.errors });
               process.exit(1);
             }
             console.log('Preflight passed: BizApps Common GraphQL types loaded in MJAPI (' + names.length + ' total types)');

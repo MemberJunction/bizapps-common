@@ -1,5 +1,12 @@
 export const COMMON_ENTITIES = {
     Company: 'MJ: Companies',
+    User: 'MJ: Users',
+    Employee: 'MJ: Employees',
+    Action: 'MJ: Actions',
+    ScheduledJob: 'MJ: Scheduled Jobs',
+    RecordProcess: 'MJ: Record Processes',
+    AIPrompt: 'MJ: AI Prompts',
+    Query: 'MJ: Queries',
     Artifact: 'MJ: Artifacts',
     ArtifactType: 'MJ: Artifact Types',
     Environment: 'MJ: Environments',
