@@ -40,7 +40,8 @@
     "tests",
     "chief-of-staff-skills",
     "record-digest-types",
-    "record-digest-type-sources"
+    "record-digest-type-sources",
+    "notification-types"
   ],
   "sqlLogging": {
     "enabled": true,

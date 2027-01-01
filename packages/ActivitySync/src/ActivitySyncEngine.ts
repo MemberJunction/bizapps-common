@@ -96,6 +96,11 @@ import {
     ShouldRenewConnectionLock,
     type ConnectionLockHandle,
 } from './connection-lock.js';
+import {
+    CompleteActivitySyncFailureNotifications,
+    NotifyActivitySyncFailureIfNeeded,
+    type ActivitySyncNotificationOptions,
+} from './sync-notifications.js';
 
 export interface SyncEngineResult {
     Success: boolean;
@@ -367,6 +372,7 @@ export class ActivitySyncEngine {
          */
         private readonly cipher: ActivityContentCipher | null = HostActivityContentCipher(),
         private readonly consentIntake: ConsentIntake = new ConsentIntake(),
+        private readonly notificationOptions?: ActivitySyncNotificationOptions,
     ) {}
 
     public async Run(
@@ -1432,6 +1438,8 @@ export class ActivitySyncEngine {
                 LogError(`ActivitySyncEngine: connection ${connectionID} could not be loaded to record its health.`);
                 return;
             }
+            const previousStatus = row.Status;
+            const previousLastError = row.LastError;
             if (success) {
                 row.LastError = null;
                 if (row.Status === 'Error') row.Status = 'Active';
@@ -1449,6 +1457,27 @@ export class ActivitySyncEngine {
                 LogError(
                     `ActivitySyncEngine: the health of connection ${connectionID} was not saved: ` +
                         `${row.LatestResult?.CompleteMessage ?? 'no message'}`,
+                );
+            }
+            if (success) {
+                if (previousStatus === 'Error' || Boolean(previousLastError)) {
+                    await CompleteActivitySyncFailureNotifications(connectionID, provider, user);
+                }
+            } else {
+                await NotifyActivitySyncFailureIfNeeded(
+                    {
+                        ConnectionID: connectionID,
+                        ConnectionName: row.Name,
+                        Mailbox: row.Mailbox,
+                        OwnerUserID: row.OwnerUserID,
+                        PreviousStatus: previousStatus,
+                        PreviousLastError: previousLastError,
+                        CurrentStatus: row.Status,
+                    },
+                    row.LastError,
+                    provider,
+                    user,
+                    this.notificationOptions,
                 );
             }
         } catch (err) {
