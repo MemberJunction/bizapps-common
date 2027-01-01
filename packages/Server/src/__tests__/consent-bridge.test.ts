@@ -2537,5 +2537,111 @@ describe('BizAppsCommonConsentBridge', () => {
             expect(failAttempts).toBe(2);
             expect(setConsentSpy).not.toHaveBeenCalled();
         });
+
+        it('retries transient ContactPreferenceEngine.Config catalog load once and throws if the retry still fails', async () => {
+            let configAttempts = 0;
+            const provider = makeMockProvider({
+                methods: [{ ID: METHOD_1_ID, PersonID: PERSON_ID, Value: 'cfg-retry@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID }],
+            });
+            Metadata.Provider = provider;
+            vi.spyOn(WellKnownUserSource.Instance, 'GetSystemUser').mockResolvedValue(SYSTEM_USER);
+            const configSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'Config').mockImplementation(async () => {
+                configAttempts++;
+                if (configAttempts === 1) {
+                    throw new Error('transient catalog config timeout');
+                }
+            });
+            const setConsentSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'SetConsent').mockResolvedValue({
+                Success: true,
+                StatusChanged: true,
+            });
+
+            const bridge = new BizAppsCommonConsentBridge();
+            await bridge.OnConsentChanged(
+                {
+                    Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                    EntityName: 'MJ_BizApps_Common: People',
+                    SenderID: SENDER_ORG_A_ID,
+                    ChannelID: EMAIL_CHANNEL_ID,
+                    State: 'Opted Out',
+                    ConsentAt: new Date('2026-12-22T15:00:00Z'),
+                    Source: 'One-Click Header',
+                },
+                SYSTEM_USER,
+            );
+            expect(configAttempts).toBe(2);
+            expect(setConsentSpy).toHaveBeenCalledTimes(1);
+
+            // Second scenario: persistent Config failure throws after 2 attempts and writes nothing.
+            setConsentSpy.mockClear();
+            configAttempts = 0;
+            configSpy.mockImplementation(async () => {
+                configAttempts++;
+                throw new Error('persistent catalog config failure');
+            });
+            await expect(
+                bridge.OnConsentChanged(
+                    {
+                        Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                        EntityName: 'MJ_BizApps_Common: People',
+                        SenderID: SENDER_ORG_A_ID,
+                        ChannelID: EMAIL_CHANNEL_ID,
+                        State: 'Opted Out',
+                        ConsentAt: new Date('2026-12-22T15:00:00Z'),
+                        Source: 'One-Click Header',
+                    },
+                    SYSTEM_USER,
+                ),
+            ).rejects.toThrow(/persistent catalog config failure/);
+            expect(configAttempts).toBe(2);
+            expect(setConsentSpy).not.toHaveBeenCalled();
+        });
+
+        it('on Opted Out with omitted ChannelID, a failed channel metadata lookup logs and continues without a channel filter instead of losing the opt-out', async () => {
+            const provider = makeMockProvider({
+                methods: [{ ID: METHOD_1_ID, PersonID: PERSON_ID, Value: 'chan-fail@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID }],
+                commLogs: [
+                    {
+                        ID: COMM_LOG_ID,
+                        RecipientAddress: 'chan-fail@example.test',
+                        CommunicationProviderMessageTypeID: 'aaaa1111-1111-4111-8111-111111111111',
+                    },
+                ],
+            });
+            const origRv = provider.RunView.bind(provider);
+            provider.RunView = vi.fn(async (params: { EntityName: string }, user?: UserInfo) => {
+                if (params.EntityName === 'MJ: Communication Provider Message Types') {
+                    throw new Error('transient provider message type outage');
+                }
+                return origRv(params as never, user);
+            });
+            Metadata.Provider = provider;
+            vi.spyOn(WellKnownUserSource.Instance, 'GetSystemUser').mockResolvedValue(SYSTEM_USER);
+            vi.spyOn(ContactPreferenceEngine.Instance, 'Config').mockResolvedValue(undefined);
+            const optOutSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'OptOutByValue').mockResolvedValue({
+                Matched: 1,
+                MatchedIDs: [METHOD_1_ID],
+                Changed: 1,
+                Errors: [],
+            });
+
+            const bridge = new BizAppsCommonConsentBridge();
+            await bridge.OnConsentChanged(
+                {
+                    Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                    EntityName: 'MJ_BizApps_Common: People',
+                    SenderID: SENDER_ORG_A_ID,
+                    CommunicationLogID: COMM_LOG_ID,
+                    State: 'Opted Out',
+                    ConsentAt: new Date('2026-12-22T15:00:00Z'),
+                    Source: 'One-Click Header',
+                },
+                SYSTEM_USER,
+            );
+            expect(optOutSpy).toHaveBeenCalledTimes(1);
+            // Channel filter fell back to null (undefined/null contact type IDs) rather than throwing and losing the opt-out
+            expect(optOutSpy.mock.calls[0][0]).toBe('chan-fail@example.test');
+            expect(optOutSpy.mock.calls[0][1]).toMatchObject({ Purpose: null, RequestingOrganizationID: ORG_A_ID });
+        });
     });
 });

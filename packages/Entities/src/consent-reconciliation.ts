@@ -230,9 +230,6 @@ export interface WiderOptOutMatch {
     RecordedByUserID: string | null;
 }
 
-/** @deprecated Prefer {@link WiderOptOutMatch}. */
-export type NewerWiderOptOutMatch = WiderOptOutMatch;
-
 type WiderConsentRow = {
     ID: string;
     ConsentStatus: string;
@@ -350,9 +347,6 @@ export async function FindWiderOptOutAtOrAfter(
 
     return newest;
 }
-
-/** Alias retained for callers importing the previous helper name. */
-export const FindNewerWiderOptOut = FindWiderOptOutAtOrAfter;
 
 export interface ReconcileWideOptOutParams {
     ContactMethodID: string;

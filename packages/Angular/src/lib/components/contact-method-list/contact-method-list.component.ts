@@ -821,10 +821,11 @@ export class ContactMethodListComponent {
      * with the method: an existing installation-wide row is updated when its status changed, and
      * a new row is created when a purpose was given a status for the first time.
      *
-     * General (`ConsentPurposeID = null`) is always processed and timestamped before specific
-     * purposes with strictly increasing timestamps so a single form submission setting both
-     * General = Opted Out and a specific purpose = Opted In cannot undo itself regardless of
-     * collection order or millisecond clock granularity.
+     * History rows and timestamps are NOT created in the browser — the server assigns authoritative
+     * timestamps when saving interactive edits so browser clock skew cannot drop opt-outs or
+     * outrank later unsubscribes. General (`ConsentPurposeID = null`) is kept before specific
+     * purposes in the `Consents` collection order so a single submission setting both
+     * General = Opted Out and a specific purpose = Opted In saves General first.
      */
     private async applyConsentsFromForm(cm: mjBizAppsCommonContactMethodEntity, form: ContactFormData): Promise<void> {
         if (!this.isConsentType(form.TypeID)) {
@@ -837,29 +838,56 @@ export class ContactMethodListComponent {
             { key: GENERAL_CONSENT_KEY, purposeID: null },
             ...this.ConsentPurposes.map((p) => ({ key: p.ID, purposeID: p.ID })),
         ];
-        const baseTimestampMs = Date.now();
-        let changeIndex = 0;
-        const applyChange = async (row: mjBizAppsCommonContactMethodConsentEntity, wanted: ContactConsentStatus): Promise<void> => {
-            row.ConsentStatus = wanted;
-            const consentEntity = row as unknown as ContactMethodConsentEntity;
-            if (typeof consentEntity.RecordConsentChange === 'function') {
-                const hist = await consentEntity.RecordConsentChange(null, new Date(baseTimestampMs + changeIndex), null);
-                hist.NewConsentStatus = wanted;
-            }
-            changeIndex++;
-        };
         for (const { key, purposeID } of keys) {
             const wanted = form.Consents[key] ?? ContactMethodConsentEntity.UnspecifiedStatus;
             const existing = cm.Consents.Items.find((r) => r.RequestingOrganizationID == null && UUIDsEqual(r.ConsentPurposeID, purposeID));
             if (existing) {
                 if (existing.ConsentStatus !== wanted) {
-                    await applyChange(existing, wanted);
+                    existing.ConsentStatus = wanted;
                 }
             } else if (wanted !== ContactMethodConsentEntity.UnspecifiedStatus) {
                 const row = await cm.Consents.Create();
                 row.ConsentPurposeID = purposeID;
                 row.RequestingOrganizationID = null;
-                await applyChange(row, wanted);
+                row.ConsentStatus = wanted;
+            }
+        }
+        this.orderGeneralConsentsFirst(cm);
+    }
+
+    /**
+     * Ensures General (`ConsentPurposeID == null`) consent rows precede purpose-specific rows in
+     * `cm.Consents` so `RelatedRecordCollection.ContributeSaveWork` saves them in that order.
+     */
+    private orderGeneralConsentsFirst(cm: mjBizAppsCommonContactMethodEntity): void {
+        const items = cm.Consents.Items;
+        let seenSpecific = false;
+        let needsReorder = false;
+        for (const row of items) {
+            if (row.ConsentPurposeID == null) {
+                if (seenSpecific) {
+                    needsReorder = true;
+                    break;
+                }
+            } else {
+                seenSpecific = true;
+            }
+        }
+        if (!needsReorder) {
+            return;
+        }
+        const generalRows = items.filter((r) => r.ConsentPurposeID == null);
+        const specificRows = items.filter((r) => r.ConsentPurposeID != null);
+        if (cm.IsSaved && cm.Consents.Removed.length === 0) {
+            cm.Consents.SetLoadedItems([...generalRows, ...specificRows]);
+            return;
+        }
+        if (!cm.IsSaved) {
+            for (const row of specificRows) {
+                if (!row.IsSaved) {
+                    cm.Consents.Remove(row);
+                    cm.Consents.Add(row);
+                }
             }
         }
     }

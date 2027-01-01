@@ -487,10 +487,14 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
             'loading consent reference catalogs',
         );
 
-        // Configure ContactPreferenceEngine as the caller (catalog reads); individual write calls
-        // below run on an isolated write provider under System privileges.
+        // Configure ContactPreferenceEngine as the caller (catalog reads), retrying once on
+        // transient read failure; individual write calls below run on an isolated write provider
+        // under System privileges.
         const engine = ContactPreferenceEngine.Instance;
-        await engine.Config(false, contextUser, provider);
+        await this.retryOnce(
+            () => engine.Config(false, contextUser, provider),
+            'configuring ContactPreferenceEngine catalogs',
+        );
 
         // Event has PreferenceID == null (unsubscribe-all / global scope -> Purpose = null).
         const purposeName: string | null = null;

@@ -218,8 +218,6 @@ function readRawICalUID(raw: Record<string, unknown> | null | undefined): string
     return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-// IsDatabaseProvider is imported directly from '@mj-biz-apps/common-entities/provider-utils' at each call site.
-
 const NOT_A_DATABASE_PROVIDER = 'This provider cannot open a transaction; ActivityWriter is server-only.';
 
 /** A single-row lookup: found / not found, or the read itself failed. */

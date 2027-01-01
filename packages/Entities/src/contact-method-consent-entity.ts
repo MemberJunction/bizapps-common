@@ -134,9 +134,22 @@ export class ContactMethodConsentEntity extends mjBizAppsCommonContactMethodCons
         return row;
     }
 
+    /**
+     * Timestamp assigned when `Save()` automatically appends a history row for a direct status
+     * change. Subclasses (such as the server entity) may override this to ensure strictly
+     * monotonic server timestamps across sequential saves within one request.
+     */
+    protected resolveAutoHistoryTimestamp(): Date {
+        return new Date();
+    }
+
     public override async Save(options?: EntitySaveOptions): Promise<boolean> {
         if (this.ConsentStatusChanged && !this.HasPendingConsentChange) {
-            await this.RecordConsentChange(this.PendingConsentSource, new Date(), this.PendingConsentDetails);
+            await this.RecordConsentChange(
+                this.PendingConsentSource,
+                this.resolveAutoHistoryTimestamp(),
+                this.PendingConsentDetails,
+            );
         }
         return super.Save(options);
     }

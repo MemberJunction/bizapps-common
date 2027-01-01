@@ -82,11 +82,8 @@ export async function WithIsolatedConsentWriteProvider<T>(
             'WithIsolatedConsentWriteProvider: CreateIndependentInstance() did not return an isolated provider instance.',
         );
     }
-    let taskSucceeded = false;
     try {
-        const result = await task(isolated);
-        taskSucceeded = true;
-        return result;
+        return await task(isolated);
     } finally {
         const releaseFn = (isolated as Partial<DatabaseProviderBase>).ReleaseIndependentInstance;
         if (typeof releaseFn === 'function') {
@@ -95,9 +92,6 @@ export async function WithIsolatedConsentWriteProvider<T>(
             } catch (releaseErr) {
                 const msg = releaseErr instanceof Error ? releaseErr.message : String(releaseErr);
                 LogError(`WithIsolatedConsentWriteProvider: ReleaseIndependentInstance failed: ${msg}`);
-                if (!taskSucceeded) {
-                    // Preserve the original task error when task already threw.
-                }
             }
         }
     }

@@ -12,83 +12,171 @@ const PURPOSE_MKT = '22222222-2222-4222-8222-222222222222';
 const PURPOSE_NEWS = '33333333-3333-4333-8333-333333333333';
 
 interface FakeConsentRow {
+    IsSaved: boolean;
     ConsentPurposeID: string | null;
     RequestingOrganizationID: string | null;
     ConsentStatus: string;
-    history: Array<{ NewConsentStatus: string; ConsentStatusAt: Date }>;
-    RecordConsentChange: (source: unknown, at: Date, details: unknown) => Promise<{ NewConsentStatus: string; ConsentStatusAt: Date }>;
+    RecordConsentChange: ReturnType<typeof vi.fn>;
 }
 
-function makeConsentRow(purposeID: string | null, status: string): FakeConsentRow {
-    const history: Array<{ NewConsentStatus: string; ConsentStatusAt: Date }> = [];
+function makeConsentRow(purposeID: string | null, status: string, isSaved = true): FakeConsentRow {
     return {
+        IsSaved: isSaved,
         ConsentPurposeID: purposeID,
         RequestingOrganizationID: null,
         ConsentStatus: status,
-        history,
-        RecordConsentChange: async (_source, at) => {
-            const entry = { NewConsentStatus: status, ConsentStatusAt: at };
-            history.push(entry);
-            return entry;
-        },
+        RecordConsentChange: vi.fn(async () => {
+            throw new Error('Browser form must NOT stamp history rows with the browser clock');
+        }),
     };
 }
 
-describe('ContactMethodListComponent — staff consent submission ordering', () => {
-    it('timestamps General before specific purposes with strictly increasing dates even when Marketing appears before General in Consents.Items', async () => {
-        const cdr = { detectChanges: vi.fn(), markForCheck: vi.fn() } as unknown as ChangeDetectorRef;
-        const injector = Injector.create({ providers: [{ provide: ChangeDetectorRef, useValue: cdr }] });
-        const comp = runInInjectionContext(injector, () => new ContactMethodListComponent());
-        comp.ContactTypes = [
-            { ID: EMAIL_TYPE_ID, Name: 'Email', CommunicationBaseMessageTypeID: 'bmt-email' } as never,
-        ];
-        comp.ConsentPurposes = [
-            { ID: PURPOSE_MKT, Name: 'Marketing' } as never,
-            { ID: PURPOSE_NEWS, Name: 'Newsletter' } as never,
-        ];
+function makeFakeConsentsCollection(initial: FakeConsentRow[]) {
+    let items: FakeConsentRow[] = [...initial];
+    const removed: FakeConsentRow[] = [];
+    return {
+        IsLoaded: true,
+        get Items() {
+            return items;
+        },
+        get Removed() {
+            return removed;
+        },
+        Load: vi.fn(async () => true),
+        Create: vi.fn(async () => {
+            const row = makeConsentRow(null, 'Not Specified', false);
+            items.push(row);
+            return row;
+        }),
+        Remove: vi.fn((item: FakeConsentRow) => {
+            const idx = items.indexOf(item);
+            if (idx >= 0) items.splice(idx, 1);
+        }),
+        Add: vi.fn((item: FakeConsentRow) => {
+            items.push(item);
+            return item;
+        }),
+        SetLoadedItems: vi.fn((next: FakeConsentRow[]) => {
+            items = [...next];
+        }),
+    };
+}
 
-        // Put Marketing BEFORE General in Consents.Items (the order that previously could invert outcomes).
-        const mktRow = makeConsentRow(PURPOSE_MKT, 'Not Specified');
-        const generalRow = makeConsentRow(null, 'Not Specified');
-        const untouchedNewsRow = makeConsentRow(PURPOSE_NEWS, 'Opted In');
+function makeComponent(): ContactMethodListComponent {
+    const cdr = { detectChanges: vi.fn(), markForCheck: vi.fn() } as unknown as ChangeDetectorRef;
+    const injector = Injector.create({ providers: [{ provide: ChangeDetectorRef, useValue: cdr }] });
+    const comp = runInInjectionContext(injector, () => new ContactMethodListComponent());
+    comp.ContactTypes = [
+        { ID: EMAIL_TYPE_ID, Name: 'Email', CommunicationBaseMessageTypeID: 'bmt-email' } as never,
+    ];
+    comp.ConsentPurposes = [
+        { ID: PURPOSE_MKT, Name: 'Marketing' } as never,
+        { ID: PURPOSE_NEWS, Name: 'Newsletter' } as never,
+    ];
+    return comp;
+}
+
+async function applyForm(
+    comp: ContactMethodListComponent,
+    cm: mjBizAppsCommonContactMethodEntity,
+    consents: Record<string, string>,
+): Promise<void> {
+    await (
+        comp as unknown as {
+            applyConsentsFromForm(
+                cm: mjBizAppsCommonContactMethodEntity,
+                form: { TypeID: string; Value: string; Label: string; IsPrimary: boolean; Consents: Record<string, string> },
+            ): Promise<void>;
+        }
+    ).applyConsentsFromForm(cm, {
+        TypeID: EMAIL_TYPE_ID,
+        Value: 'staff-order@example.test',
+        Label: '',
+        IsPrimary: false,
+        Consents: consents,
+    });
+}
+
+describe('ContactMethodListComponent — staff consent submission ordering & server-assigned timestamps', () => {
+    it('places General before specific purposes in Consents collection order without stamping browser history dates', async () => {
+        const comp = makeComponent();
+        const mktRow = makeConsentRow(PURPOSE_MKT, 'Not Specified', true);
+        const untouchedNewsRow = makeConsentRow(PURPOSE_NEWS, 'Opted In', true);
+        const generalRow = makeConsentRow(null, 'Not Specified', true);
+        const collection = makeFakeConsentsCollection([mktRow, untouchedNewsRow, generalRow]);
 
         const cm = {
             IsSaved: true,
-            Consents: {
-                IsLoaded: true,
-                Items: [mktRow, untouchedNewsRow, generalRow] as unknown as mjBizAppsCommonContactMethodConsentEntity[],
-                Load: vi.fn(async () => true),
-                Create: vi.fn(async () => makeConsentRow(null, 'Not Specified')),
-            },
+            Consents: collection,
         } as unknown as mjBizAppsCommonContactMethodEntity;
 
-        await (
-            comp as unknown as {
-                applyConsentsFromForm(
-                    cm: mjBizAppsCommonContactMethodEntity,
-                    form: { TypeID: string; Value: string; Label: string; IsPrimary: boolean; Consents: Record<string, string> },
-                ): Promise<void>;
-            }
-        ).applyConsentsFromForm(cm, {
-            TypeID: EMAIL_TYPE_ID,
-            Value: 'staff-order@example.test',
-            Label: '',
-            IsPrimary: false,
-            Consents: {
-                [GENERAL_CONSENT_KEY]: 'Opted Out',
-                [PURPOSE_MKT]: 'Opted In',
-                [PURPOSE_NEWS]: 'Opted In', // unchanged -> must NOT be queued with a newer timestamp
-            },
+        await applyForm(comp, cm, {
+            [GENERAL_CONSENT_KEY]: 'Opted Out',
+            [PURPOSE_MKT]: 'Opted In',
+            [PURPOSE_NEWS]: 'Opted In',
         });
 
         expect(generalRow.ConsentStatus).toBe('Opted Out');
         expect(mktRow.ConsentStatus).toBe('Opted In');
-        expect(generalRow.history).toHaveLength(1);
-        expect(mktRow.history).toHaveLength(1);
-        expect(untouchedNewsRow.history).toHaveLength(0);
-        // General is strictly earlier than Marketing so General's cascade never closes the simultaneous Marketing opt-in
-        expect(generalRow.history[0].ConsentStatusAt.getTime()).toBeLessThan(
-            mktRow.history[0].ConsentStatusAt.getTime(),
-        );
+        // Zero browser-side RecordConsentChange calls — server assigns timestamps
+        expect(generalRow.RecordConsentChange).not.toHaveBeenCalled();
+        expect(mktRow.RecordConsentChange).not.toHaveBeenCalled();
+        expect(untouchedNewsRow.RecordConsentChange).not.toHaveBeenCalled();
+        // General is now strictly before Marketing and Newsletter in Consents.Items
+        expect(collection.Items[0]).toBe(generalRow);
+        expect(collection.Items.map((r) => r.ConsentPurposeID)).toEqual([null, PURPOSE_MKT, PURPOSE_NEWS]);
+    });
+
+    it('edit twice before saving (Opted In then Opted Out) leaves final status Opted Out with zero queued browser history rows', async () => {
+        const comp = makeComponent();
+        const mktRow = makeConsentRow(PURPOSE_MKT, 'Opted In', true);
+        const generalRow = makeConsentRow(null, 'Not Specified', true);
+        const collection = makeFakeConsentsCollection([mktRow, generalRow]);
+        const cm = {
+            IsSaved: true,
+            Consents: collection,
+        } as unknown as mjBizAppsCommonContactMethodEntity;
+
+        // First edit: General -> Opted In
+        await applyForm(comp, cm, {
+            [GENERAL_CONSENT_KEY]: 'Opted In',
+            [PURPOSE_MKT]: 'Opted In',
+        });
+        // Second edit before save: General -> Opted Out
+        await applyForm(comp, cm, {
+            [GENERAL_CONSENT_KEY]: 'Opted Out',
+            [PURPOSE_MKT]: 'Opted In',
+        });
+
+        expect(generalRow.ConsentStatus).toBe('Opted Out');
+        expect(generalRow.RecordConsentChange).not.toHaveBeenCalled();
+        expect(collection.Items[0]).toBe(generalRow);
+    });
+
+    it('reorders General before specific purposes on an unsaved ContactMethod even when Marketing was created first', async () => {
+        const comp = makeComponent();
+        const collection = makeFakeConsentsCollection([]);
+        const cm = {
+            IsSaved: false,
+            Consents: collection,
+        } as unknown as mjBizAppsCommonContactMethodEntity;
+
+        // First edit: only Marketing specified -> creates Marketing at index 0
+        await applyForm(comp, cm, {
+            [GENERAL_CONSENT_KEY]: 'Not Specified',
+            [PURPOSE_MKT]: 'Opted In',
+        });
+        expect(collection.Items.map((r) => r.ConsentPurposeID)).toEqual([PURPOSE_MKT]);
+
+        // Second edit before save: General set to Opted Out -> created then moved ahead of Marketing
+        await applyForm(comp, cm, {
+            [GENERAL_CONSENT_KEY]: 'Opted Out',
+            [PURPOSE_MKT]: 'Opted In',
+        });
+        expect(collection.Items.map((r) => r.ConsentPurposeID)).toEqual([null, PURPOSE_MKT]);
+        expect(collection.SetLoadedItems).not.toHaveBeenCalled();
+        for (const row of collection.Items) {
+            expect(row.RecordConsentChange).not.toHaveBeenCalled();
+        }
     });
 });

@@ -63,12 +63,12 @@ packages/ActivitySync/src/limits.config.ts,116,60_000,DEFAULT_ACTIVITY_SYNC_LIMI
 packages/ActivitySync/src/external-key.ts,29,255,ICAL_UID_MAX_LENGTH,ProtocolLimit,AnnotatedProtocolLimit,Activity.ICalUID NVARCHAR(255)/VARCHAR(255) column width cap (// ProtocolLimit:)
 packages/ActivitySync/src/writer.ts,45,60_000,ICAL_OCCURRENCE_TOLERANCE_MS,Tuning,NoChange,60s start-time window for recurring calendar occurrence matching across mailboxes
 packages/ActivitySync/src/writer.ts,52,50,MAX_DEDUPE_CANDIDATE_ROWS,ResourceGuard,NoChange,Bounds ICalUID candidate lookup after recurring start-time window filtering
-packages/ActivitySync/src/writer.ts,708,200,fillSyncFields Activity.Title slice(0 200),ProtocolLimit,AnnotatedProtocolLimit,Truncates synced email subject to fit Activity.Title field constraint (// ProtocolLimit:)
-packages/ActivitySync/src/writer.ts,734,500,fillManualFields Activity.Title slice(0 500),ProtocolLimit,AnnotatedProtocolLimit,Truncates manual activity title to fit Activity.Title nvarchar(500) schema width (// ProtocolLimit:)
+packages/ActivitySync/src/writer.ts,706,200,fillSyncFields Activity.Title slice(0 200),ProtocolLimit,AnnotatedProtocolLimit,Truncates synced email subject to fit Activity.Title field constraint (// ProtocolLimit:)
+packages/ActivitySync/src/writer.ts,732,500,fillManualFields Activity.Title slice(0 500),ProtocolLimit,AnnotatedProtocolLimit,Truncates manual activity title to fit Activity.Title nvarchar(500) schema width (// ProtocolLimit:)
 packages/ActivitySync/src/column-width.ts,12,500,ACTIVITY_LOCATION_MAX_LENGTH,ProtocolLimit,AnnotatedProtocolLimit,Activity.Location nvarchar(500) schema width; a longer meeting location is cut to fit (// ProtocolLimit:)
 packages/ActivitySync/src/column-width.ts,14,320,IDENTITY_VALUE_MAX_LENGTH,ProtocolLimit,AnnotatedProtocolLimit,ActivityLink.IdentityValue nvarchar(320) schema width; a longer address gets no link (// ProtocolLimit:)
-packages/ActivitySync/src/writer.ts,872,1,buildDedupeQueries exact ExternalID RunView MaxRows,Tuning,NoChange,Single-record exact (SourceSystem ExternalID) dedupe lookup cap
-packages/ActivitySync/src/writer.ts,1014,1,runPreWriteReads ActivityType RunView MaxRows,Tuning,NoChange,Single-record ActivityType lookup cap
+packages/ActivitySync/src/writer.ts,870,1,buildDedupeQueries exact ExternalID RunView MaxRows,Tuning,NoChange,Single-record exact (SourceSystem ExternalID) dedupe lookup cap
+packages/ActivitySync/src/writer.ts,1012,1,runPreWriteReads ActivityType RunView MaxRows,Tuning,NoChange,Single-record ActivityType lookup cap
 packages/CoreEntitiesServer/src/CompanyOrganizationMirrorServer.ts,62,25,MAX_LOOKUP_CANDIDATES RunView MaxRows,Tuning,NoChange,Bounded candidate lookup cap for Company-Organization mirror deduplication
 packages/CoreEntitiesServer/src/entity-guards.ts,87,1,findSingleRecord RunView MaxRows,Tuning,NoChange,Single-record existence lookup cap
 packages/Entities/src/limits.config.ts,51,100,DEFAULT_COMMON_ENTITIES_LIMITS.ResourceGuards.MaxReportingChainDepth,ResourceGuard,ResolvedInResolver,Traversal depth cap preventing infinite recursion/cycles in supervisor reporting chain (wired to PersonEntity.ts)
