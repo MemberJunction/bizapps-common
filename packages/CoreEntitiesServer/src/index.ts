@@ -16,6 +16,7 @@ export { PersonEntityServer } from './PersonEntityServer.js';
 export { ActivityEntityServer } from './ActivityEntityServer.js';
 export { ActivityLinkEntityServer, KeyMatchesPrimaryKeys } from './ActivityLinkEntityServer.js';
 export { ActivitySyncConnectionEntityServer } from './ActivitySyncConnectionEntityServer.js';
+export { ContactMethodConsentEntityServer } from './ContactMethodConsentEntityServer.js';
 export {
     CompanyOrganizationMirrorEntityServer,
     MirrorCompanyToOrganization,

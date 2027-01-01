@@ -26,6 +26,7 @@ import type {
     mjBizAppsCommonActivityEntity,
     mjBizAppsCommonActivityLinkEntity,
 } from '@mj-biz-apps/common-entities';
+import { IsDatabaseProvider } from '@mj-biz-apps/common-entities/provider-utils';
 import { IsUniqueConstraintError } from '@mj-biz-apps/common-entities/sql-error-utils';
 
 import { AcquireActivityRowLock, AcquireICalUIDTransactionLock, WithActivityKeyLock } from './activity-lock.js';
@@ -219,17 +220,7 @@ function readRawICalUID(raw: Record<string, unknown> | null | undefined): string
     return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-/**
- * True when the provider can open a transaction — i.e. it is a server-side database provider.
- * Duck-typed rather than `instanceof`: two installed copies of `@memberjunction/core` would make a
- * real provider fail an `instanceof DatabaseProviderBase` check.
- */
-export function IsDatabaseProvider(provider: IMetadataProvider): provider is DatabaseProviderBase {
-    return (
-        'BeginEntityTransaction' in provider &&
-        typeof (provider as DatabaseProviderBase).BeginEntityTransaction === 'function'
-    );
-}
+export { IsDatabaseProvider };
 
 const NOT_A_DATABASE_PROVIDER = 'This provider cannot open a transaction; ActivityWriter is server-only.';
 

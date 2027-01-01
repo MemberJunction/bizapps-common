@@ -19,6 +19,8 @@ export * from './person-user-link.js';
 export * from './sender-identity.js';
 export * from './CompanySenderIdentityEntity.js';
 export * from './contact-method-consent-entity.js';
+export * from './provider-utils.js';
+export * from './consent-reconciliation.js';
 export * from './contact-preference-engine.js';
 export * from './company-organization-mirror.js';
 export * from './company-organization-sync.operation.js';
