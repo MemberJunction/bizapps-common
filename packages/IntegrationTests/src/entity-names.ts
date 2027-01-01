@@ -33,6 +33,14 @@ export const COMMON_ENTITIES = {
     ActivitySyncRun: 'MJ_BizApps_Common: Activity Sync Runs',
     ActivitySyncRunDetail: 'MJ_BizApps_Common: Activity Sync Run Details',
     CompanySenderIdentity: 'MJ_BizApps_Common: Company Sender Identities',
+    ExternalIdentityType: 'MJ_BizApps_Common: External Identity Types',
+    ExternalIdentity: 'MJ_BizApps_Common: External Identities',
+    OrganizationJobsPage: 'MJ_BizApps_Common: Organization Jobs Pages',
+    OrganizationJobPosting: 'MJ_BizApps_Common: Organization Job Postings',
+    OrganizationJobCrawlRun: 'MJ_BizApps_Common: Organization Job Crawl Runs',
+    PositionChangeEventType: 'MJ_BizApps_Common: Position Change Event Types',
+    PositionChangeMatchMethod: 'MJ_BizApps_Common: Position Change Match Methods',
+    PersonPositionChangeEvent: 'MJ_BizApps_Common: Person Position Change Events',
 } as const;
 
 /** Email / name suffix that identifies COM-WORLD rows for cleanup. */

@@ -1,0 +1,41 @@
+[
+  {
+    "fields": {
+      "Name": "Moved Organization",
+      "Code": "MovedOrganization",
+      "Description": "Person transitioned from one primary employer organization to a different organization.",
+      "IconClass": "fa-solid fa-building-circle-arrow-right",
+      "DefaultPriority": "High",
+      "IsActive": true
+    },
+    "primaryKey": {
+      "ID": "90198566-0760-492A-AF5D-C5BB110B823B"
+    }
+  },
+  {
+    "fields": {
+      "Name": "Changed Title",
+      "Code": "ChangedTitle",
+      "Description": "Person changed job title or role within the same employer organization.",
+      "IconClass": "fa-solid fa-id-badge",
+      "DefaultPriority": "Medium",
+      "IsActive": true
+    },
+    "primaryKey": {
+      "ID": "9E9966FA-7157-46CF-99FD-0BAA439B7028"
+    }
+  },
+  {
+    "fields": {
+      "Name": "New Top Executive",
+      "Code": "NewTopExecutive",
+      "Description": "Person assumed the top staff executive role (such as CEO, Executive Director, or President & CEO) at an organization.",
+      "IconClass": "fa-solid fa-crown",
+      "DefaultPriority": "Critical",
+      "IsActive": true
+    },
+    "primaryKey": {
+      "ID": "B3C8C4E9-7D11-49FE-8602-5C40A2C66CBB"
+    }
+  }
+]

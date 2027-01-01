@@ -34,9 +34,12 @@ const H = vi.hoisted(() => ({
     loadInboxActions: vi.fn(),
     loadJobFunctionProcessor: vi.fn(),
     loadRecordDigests: vi.fn(),
+    loadExternalIdentityDrivers: vi.fn(),
 }));
 
-vi.mock('@mj-biz-apps/common-entities', () => ({}));
+vi.mock('@mj-biz-apps/common-entities', () => ({
+    LoadExternalIdentityDrivers: H.loadExternalIdentityDrivers,
+}));
 vi.mock('@mj-biz-apps/common-actions', () => ({}));
 vi.mock('@mj-biz-apps/common-core-entities-server', () => ({}));
 vi.mock('@mj-biz-apps/common-activity-sync', () => ({ LoadActivitySyncEngine: H.loadEngine }));

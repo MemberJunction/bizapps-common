@@ -26,6 +26,7 @@ export * from './reporting-chain.js';
 export * from './limits.config.js';
 export * from './PersonEntity.js';
 export * from './activity-withdrawal.js';
+export * from './external-identity-driver.js';
 
 /**
  * This function is used to force the generated entities to be loaded. This is necessary because of the way that tree shaking works in webpack.

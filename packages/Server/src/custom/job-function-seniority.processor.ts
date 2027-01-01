@@ -152,6 +152,8 @@ export function ValidateJobFunctionSeniorityPayload(
     const hasRelationshipFunction = outputNames.has('JobFunction');
     const hasSeniority = outputNames.has('SeniorityLevel');
     const hasIsTopExecutive = outputNames.has('IsTopExecutive');
+    const hasIsTopExecutiveRole = outputNames.has('IsTopExecutiveRole');
+    const hasIsExecutiveRole = outputNames.has('IsExecutiveRole');
 
     const normalized: Record<string, unknown> = { ...payload };
 
@@ -219,32 +221,72 @@ export function ValidateJobFunctionSeniorityPayload(
         }
     }
 
+    const topExecFieldNames: string[] = [];
     if (hasIsTopExecutive) {
-        const isTopExecutive = normalized['IsTopExecutive'];
+        topExecFieldNames.push('IsTopExecutive');
+    }
+    if (hasIsTopExecutiveRole) {
+        topExecFieldNames.push('IsTopExecutiveRole');
+    }
+
+    if (hasIsExecutiveRole) {
+        const isExecRole = normalized['IsExecutiveRole'];
+        if (typeof isExecRole !== 'boolean') {
+            return {
+                valid: false,
+                errorMessage: 'IsExecutiveRole must be a strict boolean (true or false).',
+            };
+        }
+        const isExecRoleConfidence = normalized['IsExecutiveRoleConfidence'];
+        if (!isValidConfidence(isExecRoleConfidence)) {
+            return {
+                valid: false,
+                errorMessage: 'IsExecutiveRoleConfidence must be a finite number between 0 and 1.',
+            };
+        }
+        if (hasSeniority && isUnknownSeniority(normalized['SeniorityLevel'])) {
+            if (isExecRole) {
+                return {
+                    valid: false,
+                    errorMessage: "Abstention with SeniorityLevel 'Unknown' must return IsExecutiveRole as false.",
+                };
+            }
+            if (isExecRoleConfidence >= MIN_CLASSIFICATION_CONFIDENCE) {
+                return {
+                    valid: false,
+                    errorMessage: `Abstention with SeniorityLevel 'Unknown' requires IsExecutiveRoleConfidence < ${MIN_CLASSIFICATION_CONFIDENCE}.`,
+                };
+            }
+        }
+    }
+
+    for (const topExecFieldName of topExecFieldNames) {
+        const topExecConfFieldName = `${topExecFieldName}Confidence`;
+        const isTopExecutive = normalized[topExecFieldName];
         if (typeof isTopExecutive !== 'boolean') {
             return {
                 valid: false,
-                errorMessage: 'IsTopExecutive must be a strict boolean (true or false).',
+                errorMessage: `${topExecFieldName} must be a strict boolean (true or false).`,
             };
         }
-        const isTopExecutiveConfidence = normalized['IsTopExecutiveConfidence'];
+        const isTopExecutiveConfidence = normalized[topExecConfFieldName];
         if (!isValidConfidence(isTopExecutiveConfidence)) {
             return {
                 valid: false,
-                errorMessage: 'IsTopExecutiveConfidence must be a finite number between 0 and 1.',
+                errorMessage: `${topExecConfFieldName} must be a finite number between 0 and 1.`,
             };
         }
         if (hasSeniority && isUnknownSeniority(normalized['SeniorityLevel'])) {
             if (isTopExecutive) {
                 return {
                     valid: false,
-                    errorMessage: "Abstention with SeniorityLevel 'Unknown' must return IsTopExecutive as false.",
+                    errorMessage: `Abstention with SeniorityLevel 'Unknown' must return ${topExecFieldName} as false.`,
                 };
             }
             if (isTopExecutiveConfidence >= MIN_CLASSIFICATION_CONFIDENCE) {
                 return {
                     valid: false,
-                    errorMessage: `Abstention with SeniorityLevel 'Unknown' requires IsTopExecutiveConfidence < ${MIN_CLASSIFICATION_CONFIDENCE}.`,
+                    errorMessage: `Abstention with SeniorityLevel 'Unknown' requires ${topExecConfFieldName} < ${MIN_CLASSIFICATION_CONFIDENCE}.`,
                 };
             }
         }
@@ -260,7 +302,7 @@ export function ValidateJobFunctionSeniorityPayload(
                 ) {
                     return {
                         valid: false,
-                        errorMessage: `Confident IsTopExecutive=true requires a compatible SeniorityLevel with SeniorityConfidence >= ${MIN_CLASSIFICATION_CONFIDENCE} (got '${seniorityStr}', confidence ${String(seniorityConf)}).`,
+                        errorMessage: `Confident ${topExecFieldName}=true requires a compatible SeniorityLevel with SeniorityConfidence >= ${MIN_CLASSIFICATION_CONFIDENCE} (got '${seniorityStr}', confidence ${String(seniorityConf)}).`,
                     };
                 }
             }
@@ -275,9 +317,15 @@ export function ValidateJobFunctionSeniorityPayload(
                 ) {
                     return {
                         valid: false,
-                        errorMessage: `Confident IsTopExecutive=true requires JobFunction 'Executive' with JobFunctionConfidence >= ${MIN_CLASSIFICATION_CONFIDENCE} (got '${String(jobFn)}', confidence ${String(jobFnConf)}).`,
+                        errorMessage: `Confident ${topExecFieldName}=true requires JobFunction 'Executive' with JobFunctionConfidence >= ${MIN_CLASSIFICATION_CONFIDENCE} (got '${String(jobFn)}', confidence ${String(jobFnConf)}).`,
                     };
                 }
+            }
+            if (hasIsExecutiveRole && normalized['IsExecutiveRole'] !== true) {
+                return {
+                    valid: false,
+                    errorMessage: `Confident ${topExecFieldName}=true requires IsExecutiveRole=true.`,
+                };
             }
         }
     }

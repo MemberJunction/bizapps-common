@@ -7,7 +7,7 @@
  */
 
 // Import entity and action packages to trigger @RegisterClass decorators
-import '@mj-biz-apps/common-entities';
+import { LoadExternalIdentityDrivers } from '@mj-biz-apps/common-entities';
 import '@mj-biz-apps/common-actions';
 
 // Server-side entity subclasses — must come after common-entities so
@@ -87,6 +87,8 @@ export function LoadBizAppsCommonServer(): void {
     // Registers BizApps Common's Record Digest source providers (`common.person.relationships`,
     // `common.party.activities`, `common.org.people`, `common.org.relationships`).
     LoadCommonRecordDigestProviders();
+    // Registers built-in External Identity provider drivers (Apollo, LinkedIn) with ClassFactory.
+    LoadExternalIdentityDrivers();
 }
 
 export { SyncActivitiesAction, LoadSyncActivitiesAction } from './custom/sync-activities.action.js';
@@ -248,3 +250,64 @@ export {
     type CommonMoverSyncProvider,
     type CommonApolloMoverSyncAdapterConfig,
 } from './custom/apollo-mover-sync-adapter.js';
+export {
+    EXTERNAL_IDENTITY_ENTITIES,
+    CommonExternalIdentityEntityStore,
+} from './custom/external-identity-entity-store.js';
+export {
+    ORGANIZATION_JOB_CRAWLER_ENTITIES,
+    REPOST_LINKING_WINDOW_DAYS,
+    CONSECUTIVE_MISSES_TO_CLOSE,
+    DEFAULT_MEMBER_BOARD_REJECT_THRESHOLD,
+    NormalizeJobTitle,
+    ComputeJobPostingContentHash,
+    ComputeJobPostingSignalFingerprint,
+    EmployerMatchesTargetOrganization,
+    DetectATSVendor,
+    EvaluateURLMemberJobBoardRisk,
+    EvaluatePageMemberJobBoardRisk,
+    EvaluatePostingMemberJobBoardRisk,
+    ClassifyJobPostingTitleDeterministic,
+    ReconcileObservedPostings,
+    OrganizationJobCrawlerService,
+    type OrganizationJobCrawlerProvider,
+    type JobWorkMode,
+    type RobotsPolicyStatus,
+    type JobsPageClassification,
+    type TargetOrganizationProfile,
+    type ObservedJobPostingInput,
+    type JobsPageFetchResult,
+    type JobsPageFetcher,
+    type JobPostingTitleClassification,
+    type JobPostingTitleClassifier,
+    type JobClassificationTaxonomyLookup,
+    type URLMemberBoardAssessment,
+    type PageMemberBoardAssessment,
+    type PostingMemberBoardAssessment,
+    type ExistingPostingSnapshot,
+    type PostingReconciliationPlan,
+    type CrawlPageOutcome,
+    type OrganizationJobCrawlerConfig,
+} from './custom/organization-job-crawler.service.js';
+export {
+    POSITION_CHANGE_ENTITIES,
+    DEFAULT_WARMTH_MEANINGFULNESS_THRESHOLD,
+    DEFAULT_MIN_MEANINGFUL_ACTIVITIES,
+    DEFAULT_WARMTH_LOOKBACK_DAYS,
+    NormalizePositionChangeMatchMethod,
+    ResolvePositionChangeEventTypeCode,
+    ComputePositionChangeIdempotencyKey,
+    EvaluateActivityWarmth,
+    ComputePositionChangePriority,
+    PositionChangeEvaluator,
+    type PositionChangeEventTypeCode,
+    type PositionChangeMatchMethodCode,
+    type PositionChangePriority,
+    type PositionChangeAlertStatus,
+    type PositionChangeEvaluatorProvider,
+    type PositionChangeCandidateInput,
+    type PersonActivityWarmthSummary,
+    type PositionChangeAlertDispatcher,
+    type PositionChangeEvaluationResult,
+    type PositionChangeEvaluatorConfig,
+} from './custom/position-change-evaluator.service.js';
