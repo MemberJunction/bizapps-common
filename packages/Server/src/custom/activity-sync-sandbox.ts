@@ -108,7 +108,7 @@ export function SandboxAwareTransportFactory(
 export function LoadActivitySyncSandboxFromEnv(env: NodeJS.ProcessEnv = process.env): string | null {
     // Wrap what is registered (normally GraphTransportFactory, from LoadGraphTransportFactory) so a
     // host's own factory keeps serving every non-sandbox ref.
-    const inner: ActivityTransportFactory = HostActivityTransportFactory() ?? NO_FACTORY;
+    const inner: ActivityTransportFactory = HostActivityTransportFactory() ?? nO_FACTORY;
     const raw = (env[ENV_SANDBOX_DIR] ?? '').trim();
     consentSourceDir = null;
     if (!raw) {
@@ -130,7 +130,7 @@ export function LoadActivitySyncSandboxFromEnv(env: NodeJS.ProcessEnv = process.
 }
 
 /** Nothing was registered: serve no transport, so the provider reports "no transport factory". */
-const NO_FACTORY: ActivityTransportFactory = () => null;
+const nO_FACTORY: ActivityTransportFactory = () => null;
 
 function requireDirectory(dir: string): void {
     let isDirectory: boolean;

@@ -105,7 +105,7 @@ export async function RunQualificationCascade(
             return verdict;
         }
     }
-    return AbstainedVerdict(stages, defaultPolicy);
+    return abstainedVerdict(stages, defaultPolicy);
 }
 
 /**
@@ -132,7 +132,7 @@ export function AssertInferenceRunsLast(stages: readonly IQualificationStage[]):
 }
 
 /** The verdict when every stage abstained. Names the policy so an operator can see why. */
-function AbstainedVerdict(
+function abstainedVerdict(
     stages: readonly IQualificationStage[],
     defaultPolicy: QualificationPolicy,
 ): QualificationVerdict {

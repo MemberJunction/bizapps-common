@@ -15,7 +15,7 @@ export class FixtureActivitySyncProvider extends BaseActivitySyncProvider {
     public readonly ProviderTypeCode = 'Generic';
     public readonly IsLive = false;
     public readonly Calls: ActivitySourceQuery[] = [];
-    public fetchedAt: Date = new Date();
+    public fetchedAt: Date = new Date();  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
 
     public constructor(
         private readonly items: NormalizedItem[] = [],

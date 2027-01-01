@@ -67,14 +67,14 @@ export function GraphTransportFactory(context: ActivityTransportContext): Activi
     const shared = {
         CredentialName: credentialName,
         ContextUser: context.ContextUser,
-        GetCredentialEngine: () => CredentialLoader(context.ContextUser),
+        GetCredentialEngine: () => credentialLoader(context.ContextUser),
     };
 
     if (isCalendar) {
         return new GraphCalendarTransport(
             MJGraphCalendarTransportDeps({
                 ...shared,
-                GetCommunicationProvider: ResolveCommunicationProviderForEvents,
+                GetCommunicationProvider: resolveCommunicationProviderForEvents,
             }),
         );
     }
@@ -82,7 +82,7 @@ export function GraphTransportFactory(context: ActivityTransportContext): Activi
     return new GraphCommunicationTransport(
         MJGraphTransportDeps({
             ...shared,
-            GetCommunicationProvider: ResolveCommunicationProvider,
+            GetCommunicationProvider: resolveCommunicationProvider,
         }),
     );
 }
@@ -95,7 +95,7 @@ export function GraphTransportFactory(context: ActivityTransportContext): Activi
  * credentials. `EnsureLoaded` is idempotent and joins an in-flight load rather than starting a
  * second, so paying it per resolution costs nothing after the first.
  */
-function CredentialLoader(contextUser?: UserInfo) {
+function credentialLoader(contextUser?: UserInfo) {
     return {
         async getCredential<T>(name: string, options?: Record<string, unknown>): Promise<{ values: T }> {
             const user = (options?.contextUser as UserInfo | undefined) ?? contextUser;
@@ -122,7 +122,7 @@ function CredentialLoader(contextUser?: UserInfo) {
  * `Config()` has loaded its five metadata entities first. That is a sending-side prerequisite this
  * read-only path has no use for, so the two lines are mirrored here rather than paying the load.
  */
-function ResolveCommunicationProvider(name: string): GraphMessageReader | null {
+function resolveCommunicationProvider(name: string): GraphMessageReader | null {
     const instance = MJGlobal.Instance.ClassFactory.CreateInstance<BaseCommunicationProvider>(
         BaseCommunicationProvider,
         name,
@@ -140,8 +140,8 @@ function ResolveCommunicationProvider(name: string): GraphMessageReader | null {
  * instance of the BASE class when no registration matches, so a missing provider comes back truthy
  * and answers nothing usefully. That check is load-bearing and must not exist in two places.
  */
-function ResolveCommunicationProviderForEvents(name: string): GraphEventReader | null {
-    return ResolveCommunicationProvider(name) as unknown as GraphEventReader | null;
+function resolveCommunicationProviderForEvents(name: string): GraphEventReader | null {
+    return resolveCommunicationProvider(name) as unknown as GraphEventReader | null;
 }
 
 /**

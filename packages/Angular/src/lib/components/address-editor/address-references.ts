@@ -27,7 +27,7 @@ export type AddressReference = Pick<RecordDependency, 'RelatedEntityName' | 'Fie
  * @param references - Result of `GetRecordDependencies` for the Address
  * @param removedLinkID - ID of the AddressLink being deleted
  */
-export function otherAddressReferences(references: AddressReference[], removedLinkID: string): AddressReference[] {
+export function otherAddressReferences(references: AddressReference[], removedLinkID: string): AddressReference[] {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
     return references.filter(ref => !isRemovedLink(ref, removedLinkID));
 }
 

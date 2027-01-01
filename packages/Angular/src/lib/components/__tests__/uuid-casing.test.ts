@@ -84,8 +84,8 @@ describe('CommonRelationshipGraphComponent', () => {
             RelationshipType: 'Employee',
         } as unknown as DirectoryRelationshipRow;
 
-        (component as unknown as { BuildGraphFromRelationships(rows: DirectoryRelationshipRow[]): void })
-            .BuildGraphFromRelationships([row]);
+        (component as unknown as { buildGraphFromRelationships(rows: DirectoryRelationshipRow[]): void })
+            .buildGraphFromRelationships([row]);
 
         const people = component.Nodes.filter((n) => n.Category === 'person');
         expect(people).toHaveLength(1);

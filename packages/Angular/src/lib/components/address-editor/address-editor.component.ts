@@ -274,7 +274,7 @@ export class AddressEditorComponent {
      * For new addresses: triggers when City or State are empty.
      * For edits: triggers when the postal code changed from the original value.
      */
-    async onPostalCodeBlur(): Promise<void> {
+    async onPostalCodeBlur(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const postalCode = this.EditForm.PostalCode?.trim();
         // UX: Require at least 3 characters before triggering Google Geocoding postal lookup.
         if (!postalCode || postalCode.length < 3) return;
@@ -440,7 +440,7 @@ export class AddressEditorComponent {
      * @param typeID - The AddressType record ID to look up
      * @returns The CSS class string for the icon (e.g., `'fa-solid fa-home'`)
      */
-    getAddressTypeIcon(typeID: string): string {
+    getAddressTypeIcon(typeID: string): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const addrType = this.AddressTypes.find(t => UUIDsEqual(t.ID, typeID));
         return AddressEditorComponent.resolveIconClass(addrType?.IconClass);
     }
@@ -461,7 +461,7 @@ export class AddressEditorComponent {
      * has actually used. It is a safety net; the real fix is correcting the seed
      * (`metadata/address-types/.address-types.json`), which this change also does.
      */
-    static resolveIconClass(iconClass: string | null | undefined): string {
+    static resolveIconClass(iconClass: string | null | undefined): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const FALLBACK = 'fa-solid fa-location-dot';
         const cls = (iconClass ?? '').trim();
         if (!cls) return FALLBACK;
@@ -484,7 +484,7 @@ export class AddressEditorComponent {
      * @returns A formatted string such as `'123 Main St, Suite 200'`, or `''` for a
      * location-only address with no street lines
      */
-    formatAddressLine1(address: mjBizAppsCommonAddressEntity): string {
+    formatAddressLine1(address: mjBizAppsCommonAddressEntity): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         return [address.Line1, address.Line2].filter(Boolean).join(', ');
     }
 
@@ -497,7 +497,7 @@ export class AddressEditorComponent {
      * @param address - The Address entity to format
      * @returns A formatted string such as `'San Francisco, CA, 94105, US'`
      */
-    formatAddressLine2(address: mjBizAppsCommonAddressEntity): string {
+    formatAddressLine2(address: mjBizAppsCommonAddressEntity): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         return [address.City, address.StateProvince, address.PostalCode, address.Country].filter(Boolean).join(', ');
     }
 
@@ -508,7 +508,7 @@ export class AddressEditorComponent {
      * address type, and auto-checks the "Primary" flag when no addresses
      * exist yet.
      */
-    onAdd(): void {
+    onAdd(): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.EditForm = this.createEmptyForm();
         if (this.AddressTypes.length > 0) {
             this.EditForm.TypeID = this.AddressTypes[0].ID;
@@ -528,7 +528,7 @@ export class AddressEditorComponent {
      *
      * @param index - The zero-based index of the address item in {@link AddressItems}
      */
-    onEdit(index: number): void {
+    onEdit(index: number): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const item = this.AddressItems[index];
         this.EditForm = {
             // The select matches options with ===, so use the option's own ID spelling.
@@ -549,7 +549,7 @@ export class AddressEditorComponent {
     /**
      * Cancels the current add or edit operation and returns to display mode.
      */
-    onCancelEdit(): void {
+    onCancelEdit(): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.EditingIndex = null;
         this.cdr.detectChanges();
     }
@@ -561,7 +561,7 @@ export class AddressEditorComponent {
      * When the "Primary" flag is set, all other addresses for the same
      * parent record are demoted. After saving, the address list is reloaded.
      */
-    async onSave(): Promise<void> {
+    async onSave(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!this.EditForm.Line1 || !this.EditForm.City) return;
         // Both are NOT NULL uniqueidentifier columns on AddressLink; saving without them
         // produced "Conversion failed when converting from a character string to
@@ -676,7 +676,7 @@ export class AddressEditorComponent {
      *
      * @param index - The zero-based index of the address item in {@link AddressItems}
      */
-    async onSetPrimary(index: number): Promise<void> {
+    async onSetPrimary(index: number): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.Saving = true;
         this.cdr.detectChanges();
 
@@ -714,7 +714,7 @@ export class AddressEditorComponent {
      *
      * @param index - The zero-based index of the address item in {@link AddressItems}
      */
-    async onDelete(index: number): Promise<void> {
+    async onDelete(index: number): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const item = this.AddressItems[index];
 
         this.ActionError = null;

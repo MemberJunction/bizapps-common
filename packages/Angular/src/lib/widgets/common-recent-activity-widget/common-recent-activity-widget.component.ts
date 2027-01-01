@@ -175,7 +175,7 @@ export interface CommonRecentActivityItem {
 }
 
 /** Input accepted by {@link BuildRecentActivitySummary}. */
-export interface RecentActivityComputationInput {
+export interface RecentActivityComputationInput {  // case-violation-ok-legacy-back-compat: Legacy exported type contract (>14d) — renaming breaks consumers
     readonly activities: readonly RecentActivityRecordRow[];
     readonly people: readonly RecentPersonRecordRow[];
     readonly organizations: readonly RecentOrganizationRecordRow[];
@@ -569,7 +569,7 @@ export class CommonRecentActivityWidgetComponent extends BaseCommonWidgetCompone
         this.openEntityRecord(item.EntityName, item.RecordID);
     }
 
-    public async loadContent(): Promise<void> {
+    public async loadContent(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const provider = this.resolveProvider();
         if (!provider) {
             this.Summary = BuildRecentActivitySummary({

@@ -346,7 +346,7 @@ function chip(
 }
 
 /** The part of a `MouseEvent` that decides where a chip opens. `MouseEvent` satisfies this. */
-export interface RelatedChipClick {
+export interface RelatedChipClick {  // case-violation-ok-legacy-back-compat: Legacy exported type contract (>14d) — renaming breaks consumers
     ctrlKey: boolean;
     metaKey: boolean;
 }

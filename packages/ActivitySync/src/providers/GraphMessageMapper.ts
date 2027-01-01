@@ -5,16 +5,16 @@
  */
 import type { ActivityDirection, ItemParticipant, NormalizedItem } from '../types.js';
 
-export interface GraphEmailAddress {
+export interface GraphEmailAddress {  // case-violation-ok-legacy-back-compat: Legacy exported type contract (>14d) — renaming breaks consumers
     name?: string | null;
     address?: string | null;
 }
 
-export interface GraphRecipient {
+export interface GraphRecipient {  // case-violation-ok-legacy-back-compat: Legacy exported type contract (>14d) — renaming breaks consumers
     emailAddress?: GraphEmailAddress | null;
 }
 
-export interface GraphMessage {
+export interface GraphMessage {  // case-violation-ok-legacy-back-compat: Legacy exported type contract (>14d) — renaming breaks consumers
     id?: string | null;
     conversationId?: string | null;
     subject?: string | null;

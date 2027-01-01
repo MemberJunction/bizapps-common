@@ -613,12 +613,12 @@ export class CommonDashboardPageComponent implements OnInit, OnDestroy {
         if (!this.destroyed) this.cdr.detectChanges();
     }
 
-    public barHeight(bar: DirectoryDayBar): number {
+    public barHeight(bar: DirectoryDayBar): number {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const max = Math.max(1, ...this.PeoplePerDay.map((item) => item.Value));
         return Math.max(6, (bar.Value / max) * 100);
     }
 
-    public mixWidth(row: DirectoryBarRow): number {
+    public mixWidth(row: DirectoryBarRow): number {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const max = Math.max(1, ...this.OrganizationTypeMix.map((item) => item.Value));
         return (row.Value / max) * 100;
     }

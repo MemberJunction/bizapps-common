@@ -68,14 +68,14 @@ export class PersonJobFunctionsComponent implements OnInit, OnChanges {
     }
 
     /** Unassigned job functions available for quick assignment. */
-    public get unassignedFunctions(): mjBizAppsCommonJobFunctionEntity[] {
+    public get unassignedFunctions(): mjBizAppsCommonJobFunctionEntity[] {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         return this.AvailableFunctions.filter(
             (f) => !this.Items.some((item) => UUIDsEqual(item.JobFunctionID, f.ID))
         );
     }
 
     /** Reload both available functions catalog and assigned person functions. */
-    public async loadAll(): Promise<void> {
+    public async loadAll(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!this.PersonID) {
             this.Items = [];
             this.cdr.markForCheck();
@@ -122,7 +122,7 @@ export class PersonJobFunctionsComponent implements OnInit, OnChanges {
     }
 
     /** Add a selected job function to the person. */
-    public async onAddFunction(): Promise<void> {
+    public async onAddFunction(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!this.PersonID || !this.SelectedFunctionIDToAdd || this.Saving) return;
 
         this.Saving = true;
@@ -164,7 +164,7 @@ export class PersonJobFunctionsComponent implements OnInit, OnChanges {
     }
 
     /** Remove an assigned job function. */
-    public async onRemove(item: mjBizAppsCommonPersonJobFunctionEntity): Promise<void> {
+    public async onRemove(item: mjBizAppsCommonPersonJobFunctionEntity): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (this.Saving) return;
 
         this.Saving = true;
@@ -193,19 +193,19 @@ export class PersonJobFunctionsComponent implements OnInit, OnChanges {
     }
 
     /** Move a function up one position. */
-    public async onMoveUp(index: number): Promise<void> {
+    public async onMoveUp(index: number): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (index <= 0 || this.Saving) return;
         await this.swapPositions(index, index - 1);
     }
 
     /** Move a function down one position. */
-    public async onMoveDown(index: number): Promise<void> {
+    public async onMoveDown(index: number): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (index >= this.Items.length - 1 || this.Saving) return;
         await this.swapPositions(index, index + 1);
     }
 
     /** Promote any function directly to #1 (Primary). */
-    public async onSetPrimary(index: number): Promise<void> {
+    public async onSetPrimary(index: number): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (index === 0 || this.Saving) return;
 
         this.Saving = true;
@@ -267,7 +267,7 @@ export class PersonJobFunctionsComponent implements OnInit, OnChanges {
     }
 
     /** Format confidence score as a percentage. */
-    public formatConfidence(score: number | null | undefined): string {
+    public formatConfidence(score: number | null | undefined): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (score == null) return '';
         return `${Math.round(score * 100)}%`;
     }

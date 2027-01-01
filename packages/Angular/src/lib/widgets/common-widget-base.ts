@@ -58,7 +58,7 @@ export type CommonPrimitiveIconName =
  * while providing catalog fields (`id`, `title`, `description`, `category`, `icon`,
  * `kind`, `classRegistrationKey`, `supportedSurfaces`, `defaultSpan`, and `sourceApp`).
  */
-export interface CommonWidgetDiscoveryMetadata
+export interface CommonWidgetDiscoveryMetadata  // case-violation-ok-legacy-back-compat: Legacy exported type contract (>14d) — renaming breaks consumers
     extends Omit<WidgetDiscoveryMetadata, 'SupportedSurfaces'> {
     readonly SupportedSurfaces: readonly CommonWidgetSurface[];
     readonly id: string;
@@ -78,7 +78,7 @@ export interface CommonWidgetDiscoveryMetadata
 }
 
 /** Clamps a numeric setting into an integer within `[min, max]`. */
-export function clampBoundedInteger(
+export function clampBoundedInteger(  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
     value: number | undefined,
     fallback: number,
     min: number,
@@ -92,7 +92,7 @@ export function clampBoundedInteger(
 }
 
 /** Strips Markdown syntax so card and row excerpts always render clean plain text. */
-export function stripMarkdownPreview(raw: string | null | undefined): string {
+export function stripMarkdownPreview(raw: string | null | undefined): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
     if (!raw) return '';
     return raw
         .replace(/```[\s\S]*?```/g, ' ')
@@ -106,7 +106,7 @@ export function stripMarkdownPreview(raw: string | null | undefined): string {
 }
 
 /** Parses a `Date` or ISO timestamp string to epoch milliseconds, returning `0` when absent or invalid. */
-export function parseTimestampMs(raw: Date | string | null | undefined): number {
+export function parseTimestampMs(raw: Date | string | null | undefined): number {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
     if (raw instanceof Date) {
         const ms = raw.getTime();
         return Number.isFinite(ms) ? ms : 0;
@@ -119,7 +119,7 @@ export function parseTimestampMs(raw: Date | string | null | undefined): number 
 }
 
 /** Formats an epoch timestamp (ms) into a concise relative label (e.g., `Just now`, `5m ago`, `2h ago`, `Nov 29`). */
-export function formatRelativeTime(timestampMs: number, nowMs: number = Date.now()): string {
+export function formatRelativeTime(timestampMs: number, nowMs: number = Date.now()): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
     if (timestampMs <= 0) {
         return 'Recently';
     }

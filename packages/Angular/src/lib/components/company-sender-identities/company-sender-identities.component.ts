@@ -98,7 +98,7 @@ export class CompanySenderIdentitiesComponent implements OnInit {
     }
 
     /** Set default is offered only on a Mailbox row that is not already the default. */
-    public canSetDefault(row: CompanySenderIdentityEntity): boolean {
+    public canSetDefault(row: CompanySenderIdentityEntity): boolean {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         return row.Kind === 'Mailbox' && !row.IsDefault;
     }
 
@@ -106,7 +106,7 @@ export class CompanySenderIdentitiesComponent implements OnInit {
      * Reload the company's rows (one RunView). A load that finishes after the input moved to
      * another company is dropped, so a slow answer for the old company never overwrites the new one.
      */
-    public async loadAll(): Promise<void> {
+    public async loadAll(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const companyId = this.CompanyID;
         this.Loading = true;
         this.Error = null;
@@ -127,7 +127,7 @@ export class CompanySenderIdentitiesComponent implements OnInit {
     }
 
     /** Add a Mailbox or Domain row. Refuses a malformed address before anything is saved. */
-    public async addRow(kind: SenderIdentityKind, address: string, displayName: string | null): Promise<boolean> {
+    public async addRow(kind: SenderIdentityKind, address: string, displayName: string | null): Promise<boolean> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const normalized = NormalizeSenderIdentity(kind, address, displayName);
         // The unique index on (CompanyID, Address) is the real guard; this check only spares the
         // operator the server's raw SQL error text for the common case of re-adding a listed address.
@@ -162,7 +162,7 @@ export class CompanySenderIdentitiesComponent implements OnInit {
      * Make `row` the company's default Mailbox. The current default is demoted first and saved,
      * then `row` is promoted: the database allows one default per company, so the order matters.
      */
-    public async setDefault(row: CompanySenderIdentityEntity): Promise<boolean> {
+    public async setDefault(row: CompanySenderIdentityEntity): Promise<boolean> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!this.canSetDefault(row)) {
             return false;
         }
@@ -183,7 +183,7 @@ export class CompanySenderIdentitiesComponent implements OnInit {
     }
 
     /** Delete `row` after the user confirms. */
-    public async removeRow(row: CompanySenderIdentityEntity): Promise<boolean> {
+    public async removeRow(row: CompanySenderIdentityEntity): Promise<boolean> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const confirmed = await this.confirm.ConfirmDelete({
             title: 'Remove sender',
             message: `Remove "${row.Address}" from this company's email senders?`,
@@ -206,12 +206,12 @@ export class CompanySenderIdentitiesComponent implements OnInit {
     }
 
     /** Template handler for the add form's Add button. */
-    public async onAdd(): Promise<void> {
+    public async onAdd(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const displayName = this.NewKind === 'Mailbox' ? this.NewDisplayName : null;
         await this.addRow(this.NewKind, this.NewAddress, displayName);
     }
 
-    public openAddForm(kind: SenderIdentityKind): void {
+    public openAddForm(kind: SenderIdentityKind): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.resetAddForm();
         this.NewKind = kind;
         this.ShowAddForm = true;
@@ -220,7 +220,7 @@ export class CompanySenderIdentitiesComponent implements OnInit {
     }
 
     /** Close the add form. Its validation error goes with it, so a stale message never lingers. */
-    public cancelAdd(): void {
+    public cancelAdd(): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.resetAddForm();
         this.Error = null;
         this.cdr.detectChanges();

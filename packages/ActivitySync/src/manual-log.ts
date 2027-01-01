@@ -58,7 +58,7 @@ export interface LogActivityParseResult {
 
 class ParamReader {
     private readonly byName = new Map<string, unknown>();
-    public readonly errors: string[] = [];
+    public readonly errors: string[] = [];  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
 
     public constructor(values: Record<string, unknown>) {
         for (const [name, value] of Object.entries(values)) {
@@ -66,12 +66,12 @@ class ParamReader {
         }
     }
 
-    public raw(name: string): unknown {
+    public raw(name: string): unknown {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const value = this.byName.get(name.toLowerCase());
         return value === null || value === undefined || value === '' ? undefined : value;
     }
 
-    public string(name: string): string | undefined {
+    public string(name: string): string | undefined {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const value = this.raw(name);
         if (value === undefined) return undefined;
         if (typeof value !== 'string') {
@@ -82,7 +82,7 @@ class ParamReader {
         return trimmed.length > 0 ? trimmed : undefined;
     }
 
-    public date(name: string): Date | undefined {
+    public date(name: string): Date | undefined {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const value = this.raw(name);
         if (value === undefined) return undefined;
         const parsed = value instanceof Date ? value : typeof value === 'string' ? new Date(value) : undefined;
@@ -93,7 +93,7 @@ class ParamReader {
         return parsed;
     }
 
-    public oneOf<T extends string>(name: string, allowed: readonly T[]): T | undefined {
+    public oneOf<T extends string>(name: string, allowed: readonly T[]): T | undefined {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const value = this.string(name);
         if (value === undefined) return undefined;
         const match = allowed.find((candidate) => candidate.toLowerCase() === value.toLowerCase());
@@ -105,7 +105,7 @@ class ParamReader {
     }
 
     /** An object param that may arrive as a real object or as a JSON string. */
-    public object(name: string): unknown {
+    public object(name: string): unknown {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const value = this.raw(name);
         if (value === undefined) return undefined;
         if (typeof value === 'object') return value;

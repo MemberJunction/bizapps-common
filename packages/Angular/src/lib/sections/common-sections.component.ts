@@ -138,7 +138,7 @@ export class CommonRelationshipGraphResource extends BaseResourceComponent {
         });
     }
 
-    public onNavigate(event: FormNavigationEvent): void {
+    public onNavigate(event: FormNavigationEvent): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!this.navService) return;
         if (event.Kind === 'record' && event.EntityName && event.PrimaryKey) {
             this.navService.OpenEntityRecord(event.EntityName, event.PrimaryKey);

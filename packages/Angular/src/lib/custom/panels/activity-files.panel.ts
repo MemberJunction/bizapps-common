@@ -263,7 +263,7 @@ export class ActivityFilesPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
         }
     }
 
-    public async loadFiles(): Promise<void> {
+    public async loadFiles(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const sequence = ++this.loadSequence;
         const recordId = this.Record?.ID?.trim() ?? '';
         if (!recordId || !this.Record?.IsSaved || !IsValidUUID(recordId)) {
@@ -327,13 +327,13 @@ export class ActivityFilesPanel extends BaseFormPanel<mjBizAppsCommonActivityEnt
         }
     }
 
-    public getKindTone(kind: ActivityFileRow['Kind']): PrimitiveTone {
+    public getKindTone(kind: ActivityFileRow['Kind']): PrimitiveTone {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (kind === 'Body') return 'info';
         if (kind === 'Attachment') return 'warning';
         return 'neutral';
     }
 
-    public getFileIcon(file: ActivityFileRow): string {
+    public getFileIcon(file: ActivityFileRow): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (file.Kind === 'Body') return 'fa-solid fa-file-lines';
         if (file.Kind === 'Ics') return 'fa-solid fa-calendar-check';
         const name = (file.File || '').toLowerCase();

@@ -395,7 +395,7 @@ export class ContactMethodListComponent {
      * @param typeID - The ContactType record ID to look up
      * @returns The CSS class string for the icon (e.g., `'fa-solid fa-envelope'`)
      */
-    getContactTypeIcon(typeID: string): string {
+    getContactTypeIcon(typeID: string): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const ct = this.ContactTypes.find(t => UUIDsEqual(t.ID, typeID));
         return ct?.IconClass || 'fa-solid fa-circle-info';
     }
@@ -409,7 +409,7 @@ export class ContactMethodListComponent {
      * @param typeID - The ContactType record ID to look up
      * @returns A CSS class string such as `'icon-email'` or `'icon-linkedin'`
      */
-    getIconColorClass(typeID: string): string {
+    getIconColorClass(typeID: string): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const ct = this.ContactTypes.find(t => UUIDsEqual(t.ID, typeID));
         if (!ct) return 'icon-default';
         const key = ct.Name.toLowerCase();
@@ -423,7 +423,7 @@ export class ContactMethodListComponent {
      * @param cm - The contact method entity to format
      * @returns A string such as `'Work · Email'` or just `'Email'`
      */
-    getContactMeta(cm: mjBizAppsCommonContactMethodEntity): string {
+    getContactMeta(cm: mjBizAppsCommonContactMethodEntity): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const parts: string[] = [];
         if (cm.Label) parts.push(cm.Label);
         if (cm.ContactType) parts.push(cm.ContactType);
@@ -437,7 +437,7 @@ export class ContactMethodListComponent {
      * @param typeID - The ContactType record ID to look up
      * @returns A placeholder string such as `'Enter email address...'`
      */
-    getPlaceholder(typeID: string): string {
+    getPlaceholder(typeID: string): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const ct = this.ContactTypes.find(t => UUIDsEqual(t.ID, typeID));
         if (!ct) return 'Enter value...';
         const name = ct.Name.toLowerCase();
@@ -454,7 +454,7 @@ export class ContactMethodListComponent {
      * @param typeID - The ContactType record ID to check
      * @returns `true` for LinkedIn, Twitter/X, and Website types; `false` otherwise
      */
-    isLinkType(typeID: string): boolean {
+    isLinkType(typeID: string): boolean {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const ct = this.ContactTypes.find(t => UUIDsEqual(t.ID, typeID));
         if (!ct) return false;
         return this.linkTypeNames.has(ct.Name.toLowerCase());
@@ -466,13 +466,13 @@ export class ContactMethodListComponent {
      *
      * @param typeID - The ContactType record ID to check
      */
-    isConsentType(typeID: string): boolean {
+    isConsentType(typeID: string): boolean {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const ct = this.ContactTypes.find(t => UUIDsEqual(t.ID, typeID));
         return !!ct?.CommunicationBaseMessageTypeID;
     }
 
     /** The consent rows a method has, in purpose order, general and installation-wide rows first. */
-    getConsents(cm: mjBizAppsCommonContactMethodEntity): mjBizAppsCommonContactMethodConsentEntity[] {
+    getConsents(cm: mjBizAppsCommonContactMethodEntity): mjBizAppsCommonContactMethodConsentEntity[] {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         return [...this.consentRowsFor(cm)].sort((a, b) => {
             const rank = this.getPurposeRank(a.ConsentPurposeID) - this.getPurposeRank(b.ConsentPurposeID);
             if (rank !== 0) return rank;
@@ -511,13 +511,13 @@ export class ContactMethodListComponent {
     }
 
     /** The badge text for a consent row: its purpose (or General), and the requesting organization when there is one. */
-    getConsentBadgeText(consent: mjBizAppsCommonContactMethodConsentEntity): string {
+    getConsentBadgeText(consent: mjBizAppsCommonContactMethodConsentEntity): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const purpose = this.purposeName(consent.ConsentPurposeID);
         return consent.RequestingOrganization ? `${purpose} · ${consent.RequestingOrganization}` : purpose;
     }
 
     /** The badge colour class for a consent status. */
-    getConsentBadgeClass(status: ContactConsentStatus): string {
+    getConsentBadgeClass(status: ContactConsentStatus): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         switch (status) {
             case 'Opted In': return 'consent-in';
             case 'Opted Out': return 'consent-out';
@@ -526,7 +526,7 @@ export class ContactMethodListComponent {
     }
 
     /** The Font Awesome icon for a consent status. */
-    getConsentIcon(status: ContactConsentStatus): string {
+    getConsentIcon(status: ContactConsentStatus): string {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         switch (status) {
             case 'Opted In': return 'fa-solid fa-check';
             case 'Opted Out': return 'fa-solid fa-ban';
@@ -540,7 +540,7 @@ export class ContactMethodListComponent {
      *
      * @param cm - The contact method whose badges are being hovered
      */
-    async onShowConsentHistory(cm: mjBizAppsCommonContactMethodEntity): Promise<void> {
+    async onShowConsentHistory(cm: mjBizAppsCommonContactMethodEntity): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.ConsentHistoryFor = cm.ID;
         const cached = this.consentHistoryCache.get(NormalizeUUID(cm.ID));
         if (cached) {
@@ -561,7 +561,7 @@ export class ContactMethodListComponent {
     }
 
     /** Closes the consent history. */
-    onHideConsentHistory(): void {
+    onHideConsentHistory(): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.ConsentHistoryFor = null;
         this.cdr.detectChanges();
     }
@@ -606,7 +606,7 @@ export class ContactMethodListComponent {
      *
      * @param value - The text to copy to the clipboard
      */
-    onCopyValue(value: string): void {
+    onCopyValue(value: string): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         navigator.clipboard.writeText(value).catch(() => {
             // Fallback: silently fail
         });
@@ -625,7 +625,7 @@ export class ContactMethodListComponent {
      *
      * @param value - The URL string to open
      */
-    onOpenLink(value: string): void {
+    onOpenLink(value: string): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         let url = value;
         if (!url.startsWith('http://') && !url.startsWith('https://')) {
             url = 'https://' + url;
@@ -639,7 +639,7 @@ export class ContactMethodListComponent {
      * Resets the add form to defaults and pre-selects the first available
      * contact type.
      */
-    onShowAdd(): void {
+    onShowAdd(): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.AddForm = this.createEmptyForm();
         if (this.ContactTypes.length > 0) {
             this.AddForm.TypeID = this.ContactTypes[0].ID;
@@ -655,7 +655,7 @@ export class ContactMethodListComponent {
     /**
      * Closes the inline add form without saving.
      */
-    onCancelAdd(): void {
+    onCancelAdd(): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.ShowAddForm = false;
         this.cdr.detectChanges();
     }
@@ -666,7 +666,7 @@ export class ContactMethodListComponent {
      * When the "Primary" flag is set, other primaries of the same contact
      * type are demoted first. The contact list is reloaded after saving.
      */
-    async onSaveAdd(): Promise<void> {
+    async onSaveAdd(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!this.AddForm.Value) return;
 
         this.Saving = true;
@@ -733,7 +733,7 @@ export class ContactMethodListComponent {
      *
      * @param cm - The contact method entity to edit
      */
-    onEdit(cm: mjBizAppsCommonContactMethodEntity): void {
+    onEdit(cm: mjBizAppsCommonContactMethodEntity): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         const consents: Record<string, ContactConsentStatus> = {};
         const unspecified = ContactMethodConsentEntity.UnspecifiedStatus;
         consents[GENERAL_CONSENT_KEY] = this.findUnscopedConsent(cm, null)?.ConsentStatus ?? unspecified;
@@ -757,7 +757,7 @@ export class ContactMethodListComponent {
     /**
      * Cancels the current edit operation and returns to display mode.
      */
-    onCancelEdit(): void {
+    onCancelEdit(): void {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.EditingId = null;
         this.cdr.detectChanges();
     }
@@ -768,7 +768,7 @@ export class ContactMethodListComponent {
      * When the "Primary" flag is newly set, other primaries of the same
      * contact type are demoted first. The contact list is reloaded after saving.
      */
-    async onSaveEdit(): Promise<void> {
+    async onSaveEdit(): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         if (!this.EditForm.Value || !this.EditingId) return;
 
         this.Saving = true;
@@ -857,7 +857,7 @@ export class ContactMethodListComponent {
      *
      * @param cm - The contact method entity to promote
      */
-    async onSetPrimary(cm: mjBizAppsCommonContactMethodEntity): Promise<void> {
+    async onSetPrimary(cm: mjBizAppsCommonContactMethodEntity): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.Saving = true;
         this.cdr.detectChanges();
 
@@ -894,7 +894,7 @@ export class ContactMethodListComponent {
      *
      * @param cm - The contact method entity to delete
      */
-    async onDelete(cm: mjBizAppsCommonContactMethodEntity): Promise<void> {
+    async onDelete(cm: mjBizAppsCommonContactMethodEntity): Promise<void> {  // case-violation-ok-legacy-back-compat: Legacy public API (>14d) — preserved for backwards compatibility
         this.Saving = true;
         this.cdr.detectChanges();
 
