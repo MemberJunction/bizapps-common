@@ -34,7 +34,8 @@ import {
 import { ContactConsentSource, ContactConsentStatus, ContactMethodConsentEntity } from './contact-method-consent-entity.js';
 import {
     AcquireContactMethodRowLock,
-    FindNewerWiderOptOut,
+    ClearSkipConsentReconcile,
+    FindWiderOptOutAtOrAfter,
     MarkSkipConsentReconcile,
     ReconcileWideOptOutCascade,
 } from './consent-reconciliation.js';
@@ -543,7 +544,7 @@ export class ContactPreferenceEngine extends BaseEngine<ContactPreferenceEngine>
         recordedByUserID: string | null | undefined,
         contextUser?: UserInfo,
     ): Promise<ConsentChangeResult> {
-        const isNarrowOptIn = status === 'Opted In' && (purposeID !== null || requestingOrganizationID !== null);
+        const isNarrowNonOptOut = status !== 'Opted Out' && (purposeID !== null || requestingOrganizationID !== null);
 
         for (let attempt = 1; attempt <= MAX_CONSENT_UNIQUE_RETRIES; attempt++) {
             const consent = await this.findOrCreateConsent(
@@ -555,8 +556,8 @@ export class ContactPreferenceEngine extends BaseEngine<ContactPreferenceEngine>
             );
 
             let statusChanged = false;
-            const newerWiderOptOut = isNarrowOptIn
-                ? await FindNewerWiderOptOut(
+            const widerOptOut = isNarrowNonOptOut
+                ? await FindWiderOptOutAtOrAfter(
                       writeProvider,
                       contactMethodID,
                       purposeID,
@@ -566,62 +567,57 @@ export class ContactPreferenceEngine extends BaseEngine<ContactPreferenceEngine>
                   )
                 : null;
 
-            if (newerWiderOptOut) {
-                // An older narrow Opted In arrived after a strictly newer wider Opted Out (t2 > t1):
-                // - If the narrow row does not exist yet: create it as 'Opted Out' with two history
-                //   entries (t1 Opted In + t2 cascaded Opted Out).
-                // - If it already exists as 'Opted Out': record the t1 Opted In in history only
-                //   (plus t2 Opted Out if history has no entry >= t2 so ResolveCurrentStatus stays
-                //   'Opted Out').
-                // - If it exists with another status older than t2: move to 'Opted Out' with both
-                //   t1 Opted In and t2 Opted Out history entries.
+            if (widerOptOut) {
+                // A narrow non-Opted Out write (Opted In or Not Specified) is at or before a
+                // strictly wider Opted Out (t2 >= t1): preserve both the incoming history row and
+                // the effective Opted Out state so arrival order never changes the outcome.
                 const wasAlreadyOptedOut = consent.IsSaved && consent.ConsentStatus === 'Opted Out';
                 if (!consent.IsSaved) {
                     consent.ConsentStatus = 'Opted Out';
-                    const optInHist = await consent.RecordConsentChange(source, at, details);
-                    optInHist.NewConsentStatus = 'Opted In';
+                    const incomingHist = await consent.RecordConsentChange(source, at, details);
+                    incomingHist.NewConsentStatus = status;
                     if (recordedByUserID !== undefined) {
-                        optInHist.RecordedByUserID = recordedByUserID;
+                        incomingHist.RecordedByUserID = recordedByUserID;
                     }
                     const cascadeHist = await consent.RecordConsentChange(
-                        newerWiderOptOut.Source,
-                        newerWiderOptOut.At,
-                        newerWiderOptOut.Details,
+                        widerOptOut.Source,
+                        widerOptOut.At,
+                        widerOptOut.Details,
                     );
                     cascadeHist.NewConsentStatus = 'Opted Out';
-                    cascadeHist.RecordedByUserID = newerWiderOptOut.RecordedByUserID;
+                    cascadeHist.RecordedByUserID = widerOptOut.RecordedByUserID;
                     statusChanged = false;
                 } else if (wasAlreadyOptedOut) {
-                    const optInHist = await consent.RecordConsentChange(source, at, details);
-                    optInHist.NewConsentStatus = 'Opted In';
+                    const incomingHist = await consent.RecordConsentChange(source, at, details);
+                    incomingHist.NewConsentStatus = status;
                     if (recordedByUserID !== undefined) {
-                        optInHist.RecordedByUserID = recordedByUserID;
+                        incomingHist.RecordedByUserID = recordedByUserID;
                     }
                     if (consent.IsLatestChange(at)) {
                         const cascadeHist = await consent.RecordConsentChange(
-                            newerWiderOptOut.Source,
-                            newerWiderOptOut.At,
-                            newerWiderOptOut.Details,
+                            widerOptOut.Source,
+                            widerOptOut.At,
+                            widerOptOut.Details,
                         );
                         cascadeHist.NewConsentStatus = 'Opted Out';
-                        cascadeHist.RecordedByUserID = newerWiderOptOut.RecordedByUserID;
+                        cascadeHist.RecordedByUserID = widerOptOut.RecordedByUserID;
                     }
                     statusChanged = false;
                 } else {
-                    const optInHist = await consent.RecordConsentChange(source, at, details);
-                    optInHist.NewConsentStatus = 'Opted In';
+                    const incomingHist = await consent.RecordConsentChange(source, at, details);
+                    incomingHist.NewConsentStatus = status;
                     if (recordedByUserID !== undefined) {
-                        optInHist.RecordedByUserID = recordedByUserID;
+                        incomingHist.RecordedByUserID = recordedByUserID;
                     }
-                    if (consent.IsLatestChange(newerWiderOptOut.At)) {
+                    if (consent.IsLatestChange(widerOptOut.At)) {
                         consent.ConsentStatus = 'Opted Out';
                         const cascadeHist = await consent.RecordConsentChange(
-                            newerWiderOptOut.Source,
-                            newerWiderOptOut.At,
-                            newerWiderOptOut.Details,
+                            widerOptOut.Source,
+                            widerOptOut.At,
+                            widerOptOut.Details,
                         );
                         cascadeHist.NewConsentStatus = 'Opted Out';
-                        cascadeHist.RecordedByUserID = newerWiderOptOut.RecordedByUserID;
+                        cascadeHist.RecordedByUserID = widerOptOut.RecordedByUserID;
                         statusChanged = true;
                     }
                 }
@@ -650,6 +646,8 @@ export class ContactPreferenceEngine extends BaseEngine<ContactPreferenceEngine>
             } catch (err) {
                 saved = false;
                 errorMessage = err instanceof Error ? err.message : String(err);
+            } finally {
+                ClearSkipConsentReconcile(consent);
             }
             if (saved) {
                 return { Success: true, StatusChanged: statusChanged };

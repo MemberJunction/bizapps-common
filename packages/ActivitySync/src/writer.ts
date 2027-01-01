@@ -28,7 +28,6 @@ import type {
 } from '@mj-biz-apps/common-entities';
 import { IsDatabaseProvider } from '@mj-biz-apps/common-entities/provider-utils';
 import { IsUniqueConstraintError } from '@mj-biz-apps/common-entities/sql-error-utils';
-
 import { AcquireActivityRowLock, AcquireICalUIDTransactionLock, WithActivityKeyLock } from './activity-lock.js';
 import type { ResolvedParty, UnresolvedParty, ActivityWriteContext } from './BaseActivitySyncExtension.js';
 import { ACTIVITY_LOCATION_MAX_LENGTH, FitToWidth, IDENTITY_VALUE_MAX_LENGTH } from './column-width.js';
@@ -38,7 +37,6 @@ import { ExternalKey, ICalUIDKey } from './external-key.js';
 import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from './limits.config.js';
 import { EscapeText, RequireUUID } from './sql.js';
 import type { ActivityDirection, ActivityIdentityKind, ActivityLinkRole, NormalizedItem } from './types.js';
-
 /**
  * Maximum start-time difference (in milliseconds) considered the same occurrence when matching
  * recurring calendar items by `ICalUID` across mailboxes.
@@ -220,7 +218,7 @@ function readRawICalUID(raw: Record<string, unknown> | null | undefined): string
     return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-export { IsDatabaseProvider };
+// IsDatabaseProvider is imported directly from '@mj-biz-apps/common-entities/provider-utils' at each call site.
 
 const NOT_A_DATABASE_PROVIDER = 'This provider cannot open a transaction; ActivityWriter is server-only.';
 

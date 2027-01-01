@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Metadata, type IMetadataProvider, type IRunViewProvider, type RunViewParams } from '@memberjunction/core';
 import { ConsentRow, ContactPreferenceEngine } from '../contact-preference-engine.js';
-import { IsDatabaseProvider } from '../provider-utils.js';
+import type { ContactConsentStatus } from '../contact-method-consent-entity.js';
+import { IsDatabaseProvider, IsInAmbientTransaction } from '../provider-utils.js';
 import { IsUniqueConstraintError } from '../sql-error-utils.js';
 
 const METHOD = '11111111-1111-1111-1111-111111111111';
@@ -30,8 +31,9 @@ describe('ContactPreferenceEngine.ResolveConsentForScope', () => {
         expect(resolve(rows, { PurposeID: PURPOSE, RequestingOrganizationID: ORG_A.toLowerCase() })?.ConsentStatus).toBe('Opted In');
     });
 
-    it('rung 2 vs rung 3 (Option R): Opted Out wins over Opted In when both (purpose, null) and (null, org) exist; decided status beats Not Specified; ties return rung 2', () => {
-        // Order changed on purpose (Option R): when both (purpose, null) and (null, org) exist,
+    it('prefers Opted Out over Opted In when both (purpose, null) and (null, org) exist; decided status beats Not Specified; ties return (purpose, null)', () => {
+        // When both (purpose, null) and (null, org) exist without an exact (purpose, org) row,
+        // Opted Out beats Opted In and any decided status beats Not Specified.
         // an org-wide opt-out beats a general-org purpose opt-in so a staff-recorded (Marketing, null)
         // opt-in can never shadow a sender-scoped (null, Org B) unsubscribe-all.
         const statuses: Array<ConsentRow['ConsentStatus']> = ['Opted Out', 'Opted In', 'Not Specified'];
@@ -294,12 +296,15 @@ describe('ContactPreferenceEngine unconditional wide opt-out cascade and concurr
         ConsentPurposeID: string | null;
         RequestingOrganizationID: string | null;
         ConsentStatus: 'Opted In' | 'Opted Out' | 'Not Specified';
+        __mj_UpdatedAt?: Date;
         history: Array<{ NewConsentStatus: string; ConsentStatusAt: Date; RecordedByUserID: string | null }>;
     }
 
     function makeInMemoryConsentEngine(options?: {
         initial?: InMemoryConsentRecord[];
         transactional?: boolean;
+        dialect?: 'mssql' | 'postgresql';
+        clientPlatformKey?: string;
         failFirstSaveWith?: string;
         injectRaceRowOnFirstSave?: InMemoryConsentRecord;
         failCascadeForID?: string;
@@ -387,9 +392,10 @@ describe('ContactPreferenceEngine unconditional wide opt-out cascade and concurr
         const matchesFilter = (rec: InMemoryConsentRecord, filter: string): boolean => {
             const cmMatch = filter.match(/ContactMethodID='([^']+)'/i);
             if (cmMatch && rec.ContactMethodID.toLowerCase() !== cmMatch[1].toLowerCase()) return false;
+            if (/ConsentStatus\s*<>\s*'Opted Out'/i.test(filter) && rec.ConsentStatus === 'Opted Out') return false;
             if (/ConsentStatus='Opted In'/i.test(filter) && rec.ConsentStatus !== 'Opted In') return false;
             if (/ConsentStatus='Opted Out'/i.test(filter) && rec.ConsentStatus !== 'Opted Out') return false;
-            // Wider-scope OR clauses used by FindNewerWiderOptOut
+            // Wider-scope OR clauses used by FindWiderOptOutAtOrAfter
             const widerOr = filter.match(/AND \((.+)\)$/i);
             if (widerOr && widerOr[1].includes('ConsentPurposeID IS NULL AND RequestingOrganizationID IS NULL')) {
                 const branches = widerOr[1].split(/\s+OR\s+/i);
@@ -409,22 +415,38 @@ describe('ContactPreferenceEngine unconditional wide opt-out cascade and concurr
             return true;
         };
 
+        const executedSql: Array<{ query: string; params: unknown[] }> = [];
+        const operationTrace: string[] = [];
+
         const provider: Record<string, unknown> = {
+            EntityByName: () => ({ SchemaName: '__mj_BizAppsCommon', BaseTable: 'ContactMethod' }),
+            ...(options?.clientPlatformKey ? { PlatformKey: options.clientPlatformKey } : {}),
             RunView: vi.fn(async (params: RunViewParams) => {
                 runViewCalls.push(params);
+                operationTrace.push(`RunView:${params.EntityName}`);
                 const filter = typeof params.ExtraFilter === 'string' ? params.ExtraFilter : '';
+                if (params.EntityName === 'MJ_BizApps_Common: Contact Methods') {
+                    return { Success: true, Results: [{ ID: METHOD }] };
+                }
                 if (params.EntityName === 'MJ_BizApps_Common: Contact Method Consent Histories') {
-                    const idMatches = Array.from(filter.matchAll(/'([^']+)'/g)).map((m) => m[1].toLowerCase());
+                    const inMatch = filter.match(/ContactMethodConsentID IN \(([^)]+)\)/i);
+                    const idMatches = inMatch
+                        ? Array.from(inMatch[1].matchAll(/'([^']+)'/g)).map((m) => m[1].toLowerCase())
+                        : [];
+                    const onlyOptedOut = /NewConsentStatus='Opted Out'/i.test(filter);
                     const rows = store
                         .filter((r) => idMatches.includes(r.ID.toLowerCase()))
                         .flatMap((r) =>
-                            r.history.map((h) => ({
-                                ContactMethodConsentID: r.ID,
-                                ConsentStatusAt: h.ConsentStatusAt,
-                                ConsentSource: 'Unsubscribe Link',
-                                ConsentDetails: null,
-                                RecordedByUserID: h.RecordedByUserID,
-                            })),
+                            r.history
+                                .filter((h) => !onlyOptedOut || h.NewConsentStatus === 'Opted Out')
+                                .map((h) => ({
+                                    ContactMethodConsentID: r.ID,
+                                    ConsentStatusAt: h.ConsentStatusAt,
+                                    ConsentSource: 'Unsubscribe Link',
+                                    ConsentDetails: null,
+                                    RecordedByUserID: h.RecordedByUserID,
+                                    NewConsentStatus: h.NewConsentStatus,
+                                })),
                         );
                     return { Success: true, Results: rows };
                 }
@@ -432,7 +454,11 @@ describe('ContactPreferenceEngine unconditional wide opt-out cascade and concurr
                 if (params.ResultType === 'simple') {
                     return {
                         Success: true,
-                        Results: hits.map((r) => ({ ID: r.ID })),
+                        Results: hits.map((r) => ({
+                            ID: r.ID,
+                            ConsentStatus: r.ConsentStatus,
+                            __mj_UpdatedAt: r.__mj_UpdatedAt ?? null,
+                        })),
                     };
                 }
                 return {
@@ -454,6 +480,18 @@ describe('ContactPreferenceEngine unconditional wide opt-out cascade and concurr
         };
 
         if (options?.transactional) {
+            const isPg = options.dialect === 'postgresql';
+            provider.PlatformKey = isPg ? 'postgresql' : 'sqlserver';
+            provider.QuoteSchemaAndView = isPg
+                ? (s: string, t: string) => `"${s}"."${t}"`
+                : (s: string, t: string) => `[${s}].[${t}]`;
+            provider.QuoteIdentifier = isPg ? (c: string) => `"${c}"` : (c: string) => `[${c}]`;
+            provider.BuildParameterPlaceholder = isPg ? (i: number) => `$${i + 1}` : (i: number) => `@p${i}`;
+            provider.ExecuteSQL = vi.fn(async (query: string, params: unknown[] = []) => {
+                executedSql.push({ query, params });
+                operationTrace.push(`ExecuteSQL:${query}`);
+                return [{ ID: METHOD }];
+            });
             provider.SupportsEntityTransactions = true;
             provider.BeginEntityTransaction = vi.fn(async () => {
                 txBegins++;
@@ -487,6 +525,8 @@ describe('ContactPreferenceEngine unconditional wide opt-out cascade and concurr
             engine,
             store,
             runViewCalls,
+            executedSql,
+            operationTrace,
             txStats: () => ({ txBegins, txCommits, txRollbacks }),
         };
     }
@@ -676,7 +716,7 @@ describe('ContactPreferenceEngine unconditional wide opt-out cascade and concurr
         expect(runViewCalls.some((c) => c.CacheLocal === false)).toBe(true);
     });
 
-    it('Should-fix 3: older narrow Opted In arriving after a strictly newer wider Opted Out creates narrow row as Opted Out with two history entries (t1 + t2) and keeps history-only if already Opted Out', async () => {
+    it('older narrow Opted In arriving after a strictly newer wider Opted Out creates narrow row as Opted Out with two history entries (t1 + t2) and keeps history-only if already Opted Out', async () => {
         const t1 = new Date('2026-12-10T00:00:00Z');
         const t2 = new Date('2026-12-20T00:00:00Z');
         const { engine, store } = makeInMemoryConsentEngine({
@@ -727,7 +767,7 @@ describe('ContactPreferenceEngine unconditional wide opt-out cascade and concurr
         expect(narrow?.history[2]).toMatchObject({ NewConsentStatus: 'Opted In', ConsentStatusAt: t0 });
     });
 
-    it('Blocker 2: SetConsent acquires CreateIndependentInstance when target provider is shared Metadata.Provider and refuses if unavailable', async () => {
+    it('SetConsent acquires CreateIndependentInstance when target provider is shared Metadata.Provider, joins ambient transactions, survives release errors after commit, and refuses if unavailable', async () => {
         const original = Metadata.Provider;
         try {
             const { engine, txStats } = makeInMemoryConsentEngine({ transactional: true });
@@ -743,9 +783,11 @@ describe('ContactPreferenceEngine unconditional wide opt-out cascade and concurr
                 SupportsEntityTransactions: true,
                 BeginEntityTransaction: sharedBegin,
                 CreateIndependentInstance: createIndependentSpy,
+                TransactionScopeCacheKey: null,
             } as unknown as IMetadataProvider;
 
             expect(IsDatabaseProvider(sharedProvider)).toBe(true);
+            expect(IsInAmbientTransaction(sharedProvider)).toBe(false);
             Metadata.Provider = sharedProvider;
 
             const ok = await engine.SetConsent({
@@ -762,10 +804,45 @@ describe('ContactPreferenceEngine unconditional wide opt-out cascade and concurr
             expect(txStats()).toEqual({ txBegins: 1, txCommits: 1, txRollbacks: 0 });
             expect(releaseSpy).toHaveBeenCalledTimes(1);
 
-            // Without CreateIndependentInstance, refuses instead of opening a tx on Metadata.Provider
+            // ReleaseIndependentInstance throwing after commit must NOT report the committed write as failed
+            releaseSpy.mockRejectedValueOnce(new Error('pool already closing'));
+            const okDespiteReleaseErr = await engine.SetConsent({
+                ContactMethodID: METHOD,
+                Purpose: 'Marketing',
+                RequestingOrganizationID: ORG_A,
+                Status: 'Opted Out',
+                Source: 'Unsubscribe Link',
+                Provider: sharedProvider,
+            });
+            expect(okDespiteReleaseErr.Success).toBe(true);
+
+            // When Metadata.Provider is already inside an active ambient transaction, join it directly
+            const { engine: ambientEngine, txStats: ambientStats } = makeInMemoryConsentEngine({ transactional: true });
+            const ambientShared = (ambientEngine as unknown as { ProviderToUse: IMetadataProvider }).ProviderToUse;
+            const ambientCreate = vi.fn(async () => {
+                throw new Error('MUST NOT ACQUIRE SECOND INSTANCE INSIDE AMBIENT TX');
+            });
+            (ambientShared as unknown as Record<string, unknown>).CreateIndependentInstance = ambientCreate;
+            (ambientShared as unknown as Record<string, unknown>).TransactionScopeCacheKey = 'tx:1:1';
+            expect(IsInAmbientTransaction(ambientShared)).toBe(true);
+            Metadata.Provider = ambientShared;
+            const ambientRes = await ambientEngine.SetConsent({
+                ContactMethodID: METHOD,
+                Purpose: 'Marketing',
+                RequestingOrganizationID: ORG_A,
+                Status: 'Opted Out',
+                Source: 'Staff',
+                Provider: ambientShared,
+            });
+            expect(ambientRes.Success).toBe(true);
+            expect(ambientCreate).not.toHaveBeenCalled();
+            expect(ambientStats().txBegins).toBe(1);
+
+            // Without CreateIndependentInstance (outside ambient tx), refuses instead of opening tx on Metadata.Provider
             const brokenShared = {
                 SupportsEntityTransactions: true,
                 BeginEntityTransaction: sharedBegin,
+                TransactionScopeCacheKey: null,
             } as unknown as IMetadataProvider;
             Metadata.Provider = brokenShared;
             const refused = await engine.SetConsent({
@@ -782,5 +859,184 @@ describe('ContactPreferenceEngine unconditional wide opt-out cascade and concurr
         } finally {
             Metadata.Provider = original;
         }
+    });
+
+    it('client provider with PlatformKey=sqlserver and no transaction or ExecuteSQL methods (GraphQLDataProvider shape) succeeds for SetConsent and OptOutByValue', async () => {
+        const { engine, store } = makeInMemoryConsentEngine({
+            transactional: false,
+            clientPlatformKey: 'sqlserver',
+        });
+        const clientProvider = (engine as unknown as { ProviderToUse: IMetadataProvider }).ProviderToUse;
+        expect(IsDatabaseProvider(clientProvider)).toBe(false);
+
+        const setRes = await engine.SetConsent({
+            ContactMethodID: METHOD,
+            Purpose: 'Marketing',
+            RequestingOrganizationID: ORG_A,
+            Status: 'Opted In',
+            Source: 'Web Form',
+        });
+        expect(setRes.Success).toBe(true);
+        expect(store).toHaveLength(1);
+
+        const optOutRes = await engine.OptOutByValue(
+            'client@example.test',
+            { Purpose: null, RequestingOrganizationID: ORG_A },
+            'Unsubscribe Link',
+        );
+        expect(optOutRes.Errors).toEqual([]);
+        expect(optOutRes.Matched).toBe(1);
+        expect(store.find((r) => r.ConsentPurposeID === PURPOSE)?.ConsentStatus).toBe('Opted Out');
+    });
+
+    it('acquires ContactMethod row lock before any consent read/write on both SQL Server (UPDLOCK, HOLDLOCK) and PostgreSQL (FOR UPDATE)', async () => {
+        for (const dialect of ['mssql', 'postgresql'] as const) {
+            const { engine, executedSql, operationTrace } = makeInMemoryConsentEngine({
+                transactional: true,
+                dialect,
+            });
+            const res = await engine.SetConsent({
+                ContactMethodID: METHOD,
+                Purpose: null,
+                RequestingOrganizationID: ORG_A,
+                Status: 'Opted Out',
+                Source: 'Unsubscribe Link',
+            });
+            expect(res.Success).toBe(true);
+            expect(executedSql).toHaveLength(1);
+            expect(executedSql[0].params).toEqual([METHOD]);
+            if (dialect === 'postgresql') {
+                expect(executedSql[0].query).toBe(
+                    'SELECT "ID" FROM "__mj_BizAppsCommon"."ContactMethod" WHERE "ID" = $1 FOR UPDATE',
+                );
+            } else {
+                expect(executedSql[0].query).toBe(
+                    'SELECT [ID] FROM [__mj_BizAppsCommon].[ContactMethod] WITH (UPDLOCK, HOLDLOCK) WHERE [ID] = @p0',
+                );
+            }
+            // Mutation-sensitive ordering check: lock executes strictly BEFORE any RunView consent read
+            const firstLockIdx = operationTrace.findIndex((t) => t.startsWith('ExecuteSQL:'));
+            const firstViewIdx = operationTrace.findIndex((t) => t.startsWith('RunView:'));
+            expect(firstLockIdx).toBe(0);
+            expect(firstViewIdx).toBeGreaterThan(firstLockIdx);
+        }
+    });
+
+    describe('arrival-order invariance across all wide/narrow permutations (SetConsent)', () => {
+        const t1 = new Date('2026-12-10T00:00:00Z');
+        const t2 = new Date('2026-12-15T00:00:00Z');
+        const t3 = new Date('2026-12-20T00:00:00Z');
+
+        type Step = {
+            label: string;
+            purpose: string | null;
+            status: ContactConsentStatus;
+            at: Date;
+        };
+
+        function permutations<T>(arr: T[]): T[][] {
+            if (arr.length <= 1) return [arr];
+            const out: T[][] = [];
+            for (let i = 0; i < arr.length; i++) {
+                const rest = [...arr.slice(0, i), ...arr.slice(i + 1)];
+                for (const p of permutations(rest)) {
+                    out.push([arr[i], ...p]);
+                }
+            }
+            return out;
+        }
+
+        const scenarios: Array<{ name: string; steps: Step[]; expectedNarrow: ContactConsentStatus }> = [
+            {
+                name: 'narrow In t1, wide Out t2, wide In t3 -> narrow stays Opted Out in every order',
+                steps: [
+                    { label: 'narrow-In-t1', purpose: 'Marketing', status: 'Opted In', at: t1 },
+                    { label: 'wide-Out-t2', purpose: null, status: 'Opted Out', at: t2 },
+                    { label: 'wide-In-t3', purpose: null, status: 'Opted In', at: t3 },
+                ],
+                expectedNarrow: 'Opted Out',
+            },
+            {
+                name: 'narrow In and wide Out at exact same timestamp t1 -> Opted Out wins in both orders',
+                steps: [
+                    { label: 'narrow-In-t1', purpose: 'Marketing', status: 'Opted In', at: t1 },
+                    { label: 'wide-Out-t1', purpose: null, status: 'Opted Out', at: t1 },
+                ],
+                expectedNarrow: 'Opted Out',
+            },
+            {
+                name: 'narrow In t1, narrow Not Specified t2, wide Out t3 -> narrow ends Opted Out in every order',
+                steps: [
+                    { label: 'narrow-In-t1', purpose: 'Marketing', status: 'Opted In', at: t1 },
+                    { label: 'narrow-NS-t2', purpose: 'Marketing', status: 'Not Specified', at: t2 },
+                    { label: 'wide-Out-t3', purpose: null, status: 'Opted Out', at: t3 },
+                ],
+                expectedNarrow: 'Opted Out',
+            },
+        ];
+
+        for (const scenario of scenarios) {
+            it(scenario.name, async () => {
+                for (const order of permutations(scenario.steps)) {
+                    const { engine, store } = makeInMemoryConsentEngine({ transactional: true });
+                    for (const step of order) {
+                        const res = await engine.SetConsent({
+                            ContactMethodID: METHOD,
+                            Purpose: step.purpose,
+                            RequestingOrganizationID: ORG_A,
+                            Status: step.status,
+                            Source: 'Staff',
+                            At: step.at,
+                        });
+                        expect(res.Success).toBe(true);
+                    }
+                    const narrow = store.find(
+                        (r) => r.ConsentPurposeID === PURPOSE && r.RequestingOrganizationID === ORG_A,
+                    );
+                    expect(
+                        narrow?.ConsentStatus,
+                        `order [${order.map((s) => s.label).join(' -> ')}]`,
+                    ).toBe(scenario.expectedNarrow);
+                }
+            });
+        }
+
+        it('undated wide Opted Out (no history rows) falls back to __mj_UpdatedAt: blocks earlier/tied narrow In and allows genuinely later narrow In', async () => {
+            const { engine: e1, store: s1 } = makeInMemoryConsentEngine({
+                transactional: true,
+                initial: [
+                    {
+                        ID: 'c-undated-wide-out',
+                        ContactMethodID: METHOD,
+                        ConsentPurposeID: null,
+                        RequestingOrganizationID: ORG_A,
+                        ConsentStatus: 'Opted Out',
+                        __mj_UpdatedAt: t2,
+                        history: [],
+                    },
+                ],
+            });
+            const earlier = await e1.SetConsent({
+                ContactMethodID: METHOD,
+                Purpose: 'Marketing',
+                RequestingOrganizationID: ORG_A,
+                Status: 'Opted In',
+                Source: 'Web Form',
+                At: t1,
+            });
+            expect(earlier.Success).toBe(true);
+            expect(s1.find((r) => r.ConsentPurposeID === PURPOSE)?.ConsentStatus).toBe('Opted Out');
+
+            const later = await e1.SetConsent({
+                ContactMethodID: METHOD,
+                Purpose: 'Marketing',
+                RequestingOrganizationID: ORG_A,
+                Status: 'Opted In',
+                Source: 'Web Form',
+                At: t3,
+            });
+            expect(later.Success).toBe(true);
+            expect(s1.find((r) => r.ConsentPurposeID === PURPOSE)?.ConsentStatus).toBe('Opted In');
+        });
     });
 });

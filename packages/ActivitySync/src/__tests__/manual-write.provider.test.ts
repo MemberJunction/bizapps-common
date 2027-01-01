@@ -39,7 +39,8 @@ vi.mock('@memberjunction/core', () => ({
     LogError: H.logError,
 }));
 
-import { ActivityWriter, IsDatabaseProvider, type WriteManualActivityInput } from '../writer.js';
+import { IsDatabaseProvider } from '@mj-biz-apps/common-entities/provider-utils';
+import { ActivityWriter, type WriteManualActivityInput } from '../writer.js';
 
 const USER = { ID: 'user-1' } as UserInfo;
 

@@ -43,10 +43,10 @@ import { ACTIVITY_SYNC_ENTITIES } from './entity-names.js';
 import { ExternalKey, ICalUIDKey } from './external-key.js';
 import { EscapeText, RequireUUID, UuidInList } from './sql.js';
 import type { ActivityDirection } from './types.js';
+import { IsDatabaseProvider } from '@mj-biz-apps/common-entities/provider-utils';
 import {
     ActivityWriter,
     ICAL_OCCURRENCE_TOLERANCE_MS,
-    IsDatabaseProvider,
     type ActivityLinkSpec,
     type ActivityStatusValue,
     type ActivityVisibilityValue,

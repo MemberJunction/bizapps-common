@@ -26,7 +26,8 @@ vi.mock('@memberjunction/actions', () => ({ BaseAction: class {} }));
 
 import type { IMetadataProvider } from '@memberjunction/core';
 import type { ActionResultSimple, RunActionParams } from '@memberjunction/actions-base';
-import { ActivitySyncEngine, IsDatabaseProvider, type FleetRunResult } from '@mj-biz-apps/common-activity-sync';
+import { IsDatabaseProvider } from '@mj-biz-apps/common-entities/provider-utils';
+import { ActivitySyncEngine, type FleetRunResult } from '@mj-biz-apps/common-activity-sync';
 import { ReadConnectionIDs, ReadDryRun, SyncActivitiesAction } from '../custom/sync-activities.action';
 
 class TestableAction extends SyncActivitiesAction {

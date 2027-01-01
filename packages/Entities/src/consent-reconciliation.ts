@@ -6,19 +6,19 @@
  * 1. **Parent row lock (`AcquireContactMethodRowLock`):** Acquires a database row lock on
  *    `ContactMethod` (`WITH (UPDLOCK, HOLDLOCK)` on SQL Server, `FOR UPDATE` on PostgreSQL) inside
  *    the open entity transaction so concurrent updates/cascades for the same contact method
- *    serialize cleanly across workers (mirrors `AcquireActivityRowLock` in `activity-lock.ts`).
+ *    serialize cleanly across workers. Client / non-database providers (such as
+ *    `GraphQLDataProvider`) skip locking cleanly.
  * 2. **Strictly-narrower wide opt-out cascade (`ReconcileWideOptOutCascade`):** On a wide
- *    `'Opted Out'` (`Purpose == null` and/or `RequestingOrganizationID == null`), loads strictly
- *    narrower `'Opted In'` rows and their latest history timestamps in ONE batched query, moving
- *    each row whose latest history is not newer than `At` to `'Opted Out'`.
- * 3. **Older narrow opt-in reconciliation (`FindNewerWiderOptOut`):** On a narrow `'Opted In'`
- *    (`Purpose != null` or `RequestingOrganizationID != null`), checks strictly wider `'Opted Out'`
- *    rows and their latest history timestamps in ONE batched query. If a strictly wider `'Opted Out'`
- *    has a strictly newer timestamp `t2 > at`, the caller preserves the `'Opted Out'` effective
- *    status while recording full history (`t1` opt-in + `t2` cascaded opt-out when absent).
- *
- * Under Option R (`ResolveConsentForScope` read-time rule for rung 2 vs rung 3), no `(Purpose, Org)`
- * row materialization is needed or performed here.
+ *    `'Opted Out'` (`Purpose == null` and/or `RequestingOrganizationID == null`), loads every
+ *    strictly narrower row whose status is not already `'Opted Out'` and its latest history in ONE
+ *    batched query, moving each row whose latest history is not strictly newer than `At` to
+ *    `'Opted Out'`.
+ * 3. **Wider opt-out lookup for narrow non-opt-out writes (`FindWiderOptOutAtOrAfter`):** On a
+ *    narrow non-`'Opted Out'` write (`Purpose != null` or `RequestingOrganizationID != null`) dated
+ *    `at`, inspects ALL strictly wider rows on the same contact method — regardless of their
+ *    current status — for any `'Opted Out'` history entry at or after `at` (`t2 >= at`), falling
+ *    back to the row's own `__mj_UpdatedAt` when an `'Opted Out'` row has no history entries. This
+ *    guarantees arrival order never changes the resulting narrow consent state.
  */
 import {
     RunView,
@@ -29,19 +29,24 @@ import {
 import { EscapeSQLString, IsValidUUID } from '@memberjunction/global';
 import type { mjBizAppsCommonContactMethodConsentHistoryEntity } from './generated/entity_subclasses';
 import { ContactMethodConsentEntity, type ContactConsentSource } from './contact-method-consent-entity.js';
+import { IsDatabaseProvider } from './provider-utils.js';
 
 const CONTACT_METHODS_ENTITY = 'MJ_BizApps_Common: Contact Methods';
 const CONSENTS_ENTITY = 'MJ_BizApps_Common: Contact Method Consents';
 const CONSENT_HISTORIES_ENTITY = 'MJ_BizApps_Common: Contact Method Consent Histories';
 
 /**
- * Re-entrancy guard attached to cascaded child `ContactMethodConsentEntity` instances during
- * reconciliation so `ContactMethodConsentEntityServer.Save` does not re-enter reconciliation.
+ * Re-entrancy guard attached to `ContactMethodConsentEntity` instances during reconciliation so
+ * `ContactMethodConsentEntityServer.Save` does not recurse. Always cleared in `finally`.
  */
 export const SKIP_CONSENT_RECONCILE = Symbol.for('mj.bizapps.common.skipConsentReconcile');
 
 export function MarkSkipConsentReconcile(entity: ContactMethodConsentEntity): void {
     (entity as unknown as Record<symbol, boolean>)[SKIP_CONSENT_RECONCILE] = true;
+}
+
+export function ClearSkipConsentReconcile(entity: ContactMethodConsentEntity): void {
+    delete (entity as unknown as Record<symbol, boolean>)[SKIP_CONSENT_RECONCILE];
 }
 
 export function ShouldSkipConsentReconcile(entity: ContactMethodConsentEntity): boolean {
@@ -69,6 +74,12 @@ function requireSqlExecutor(
     provider: IMetadataProvider,
     operationName: string,
 ): TransactionalSqlProvider | null {
+    // Client providers (such as GraphQLDataProvider, whose inherited ProviderBase.PlatformKey
+    // defaults to 'sqlserver') and non-transactional unit-test stubs are not database providers
+    // and do not acquire SQL row locks.
+    if (!IsDatabaseProvider(provider)) {
+        return null;
+    }
     const execCandidate: unknown = Reflect.get(provider, 'ExecuteSQL');
     const platformCandidate: unknown = Reflect.get(provider, 'PlatformKey');
     if (typeof execCandidate === 'function') {
@@ -83,21 +94,17 @@ function requireSqlExecutor(
             PlatformKey: typeof platformCandidate === 'string' ? platformCandidate : undefined,
         };
     }
-    if (typeof platformCandidate === 'string' && platformCandidate.length > 0) {
-        throw new Error(
-            `${operationName}: database provider '${platformCandidate}' does not expose ExecuteSQL for transactional locking.`,
-        );
-    }
-    // In-memory unit-test stub with neither ExecuteSQL nor PlatformKey.
-    return null;
+    throw new Error(
+        `${operationName}: database provider '${typeof platformCandidate === 'string' ? platformCandidate : 'unknown'}' does not expose ExecuteSQL for transactional locking.`,
+    );
 }
 
 /**
  * Acquires a database row lock on `ContactMethod` inside an already-open transaction so concurrent
  * consent writes and cascades for the same contact method serialize cleanly across processes.
  *
- * Returns `true` when the row was locked (or on an in-memory stub without SQL execution), and
- * `false` if the contact method row does not exist.
+ * Returns `true` when the row was locked (or on a non-database client provider / unit-test stub),
+ * and `false` if the contact method row does not exist.
  */
 export async function AcquireContactMethodRowLock(
     provider: IMetadataProvider,
@@ -148,7 +155,7 @@ export async function AcquireContactMethodRowLock(
 
 type HistorySummaryRow = Pick<
     mjBizAppsCommonContactMethodConsentHistoryEntity,
-    'ContactMethodConsentID' | 'ConsentStatusAt' | 'ConsentSource' | 'ConsentDetails' | 'RecordedByUserID'
+    'ContactMethodConsentID' | 'ConsentStatusAt' | 'ConsentSource' | 'ConsentDetails' | 'RecordedByUserID' | 'NewConsentStatus'
 >;
 
 export interface LatestConsentHistorySummary {
@@ -156,6 +163,7 @@ export interface LatestConsentHistorySummary {
     Source: ContactConsentSource;
     Details: string | null;
     RecordedByUserID: string | null;
+    NewConsentStatus?: string;
 }
 
 function parseHistoryDate(value: Date | string | null | undefined): Date | null {
@@ -185,7 +193,7 @@ export async function LoadLatestHistorySummariesByConsentID(
         {
             EntityName: CONSENT_HISTORIES_ENTITY,
             ExtraFilter: `ContactMethodConsentID IN (${idList})`,
-            Fields: ['ContactMethodConsentID', 'ConsentStatusAt', 'ConsentSource', 'ConsentDetails', 'RecordedByUserID'],
+            Fields: ['ContactMethodConsentID', 'ConsentStatusAt', 'ConsentSource', 'ConsentDetails', 'RecordedByUserID', 'NewConsentStatus'],
             OrderBy: 'ConsentStatusAt DESC',
             ResultType: 'simple',
             CacheLocal: false,
@@ -207,13 +215,14 @@ export async function LoadLatestHistorySummariesByConsentID(
                 Source: row.ConsentSource,
                 Details: row.ConsentDetails ?? null,
                 RecordedByUserID: row.RecordedByUserID ?? null,
+                NewConsentStatus: row.NewConsentStatus,
             });
         }
     }
     return result;
 }
 
-export interface NewerWiderOptOutMatch {
+export interface WiderOptOutMatch {
     WiderConsentID: string;
     At: Date;
     Source: ContactConsentSource;
@@ -221,24 +230,37 @@ export interface NewerWiderOptOutMatch {
     RecordedByUserID: string | null;
 }
 
+/** @deprecated Prefer {@link WiderOptOutMatch}. */
+export type NewerWiderOptOutMatch = WiderOptOutMatch;
+
+type WiderConsentRow = {
+    ID: string;
+    ConsentStatus: string;
+    __mj_UpdatedAt?: Date | string | null;
+};
+
 /**
- * For a narrow `'Opted In'` (`purposeID != null || requestingOrganizationID != null`) dated `at`,
- * checks strictly wider `'Opted Out'` rows on the same contact method:
+ * For a narrow non-`'Opted Out'` write (`purposeID != null || requestingOrganizationID != null`)
+ * dated `at`, inspects ALL strictly wider rows on the same contact method (regardless of their
+ * current status):
  * - `(purpose, org)` -> `(purpose, null)`, `(null, org)`, `(null, null)`
  * - `(purpose, null)` -> `(null, null)`
  * - `(null, org)` -> `(null, null)`
  *
- * Returns the newest strictly wider `'Opted Out'` whose latest `ConsentStatusAt` is strictly
- * newer than `at` (`t2 > at`), or `null` if none exists.
+ * Returns the newest strictly wider `'Opted Out'` **history entry** whose `ConsentStatusAt >= at`
+ * (covering ties and wider rows that later moved back to `'Opted In'` / `'Not Specified'`). For
+ * an `'Opted Out'` wider row with no `'Opted Out'` history entries, falls back to its own
+ * `__mj_UpdatedAt` timestamp so a genuinely later opt-in still succeeds while earlier/tied writes
+ * respect the opt-out. Returns `null` when no matching wider opt-out exists.
  */
-export async function FindNewerWiderOptOut(
+export async function FindWiderOptOutAtOrAfter(
     provider: IMetadataProvider,
     contactMethodID: string,
     purposeID: string | null,
     requestingOrganizationID: string | null,
     at: Date,
     contextUser?: UserInfo,
-): Promise<NewerWiderOptOutMatch | null> {
+): Promise<WiderOptOutMatch | null> {
     if (purposeID === null && requestingOrganizationID === null) {
         return null;
     }
@@ -250,48 +272,87 @@ export async function FindNewerWiderOptOut(
     }
 
     const rv = new RunView(provider as unknown as IRunViewProvider);
-    const widerRes = await rv.RunView<{ ID: string }>(
+    const widerRes = await rv.RunView<WiderConsentRow>(
         {
             EntityName: CONSENTS_ENTITY,
-            ExtraFilter: `ContactMethodID='${EscapeSQLString(contactMethodID)}' AND ConsentStatus='Opted Out' AND (${clauses.join(' OR ')})`,
-            Fields: ['ID'],
+            ExtraFilter: `ContactMethodID='${EscapeSQLString(contactMethodID)}' AND (${clauses.join(' OR ')})`,
+            Fields: ['ID', 'ConsentStatus', '__mj_UpdatedAt'],
             ResultType: 'simple',
             CacheLocal: false,
         },
         contextUser,
     );
     if (!widerRes.Success) {
-        throw new Error(`FindNewerWiderOptOut: could not read wider consents: ${widerRes.ErrorMessage}`);
+        throw new Error(`FindWiderOptOutAtOrAfter: could not read wider consents: ${widerRes.ErrorMessage}`);
     }
     const widerRows = widerRes.Results ?? [];
     if (widerRows.length === 0) {
         return null;
     }
 
-    const latestByConsent = await LoadLatestHistorySummariesByConsentID(
-        provider,
-        widerRows.map((r) => r.ID),
+    const idList = widerRows.map((r) => `'${EscapeSQLString(r.ID)}'`).join(',');
+    const histRes = await rv.RunView<HistorySummaryRow>(
+        {
+            EntityName: CONSENT_HISTORIES_ENTITY,
+            ExtraFilter: `ContactMethodConsentID IN (${idList}) AND NewConsentStatus='Opted Out'`,
+            Fields: ['ContactMethodConsentID', 'ConsentStatusAt', 'ConsentSource', 'ConsentDetails', 'RecordedByUserID', 'NewConsentStatus'],
+            OrderBy: 'ConsentStatusAt DESC',
+            ResultType: 'simple',
+            CacheLocal: false,
+        },
         contextUser,
     );
+    if (!histRes.Success) {
+        throw new Error(`FindWiderOptOutAtOrAfter: could not read wider consent histories: ${histRes.ErrorMessage}`);
+    }
 
-    let newest: NewerWiderOptOutMatch | null = null;
-    for (const row of widerRows) {
-        const hist = latestByConsent.get(row.ID.toLowerCase());
-        if (!hist) continue;
-        if (hist.At.getTime() > at.getTime()) {
-            if (!newest || hist.At.getTime() > newest.At.getTime()) {
+    const rowsWithOptOutHistory = new Set<string>();
+    let newest: WiderOptOutMatch | null = null;
+
+    for (const h of histRes.Results ?? []) {
+        const cidKey = h.ContactMethodConsentID.toLowerCase();
+        rowsWithOptOutHistory.add(cidKey);
+        const histAt = parseHistoryDate(h.ConsentStatusAt);
+        if (!histAt) continue;
+        if (histAt.getTime() >= at.getTime()) {
+            if (!newest || histAt.getTime() > newest.At.getTime()) {
                 newest = {
-                    WiderConsentID: row.ID,
-                    At: hist.At,
-                    Source: hist.Source,
-                    Details: hist.Details,
-                    RecordedByUserID: hist.RecordedByUserID,
+                    WiderConsentID: h.ContactMethodConsentID,
+                    At: histAt,
+                    Source: h.ConsentSource,
+                    Details: h.ConsentDetails ?? null,
+                    RecordedByUserID: h.RecordedByUserID ?? null,
                 };
             }
         }
     }
+
+    // Undated Opted Out wider rows (no 'Opted Out' history entry): use the row's own __mj_UpdatedAt
+    // as its effective timestamp so earlier/tied narrow opt-ins remain blocked while a genuinely
+    // later narrow opt-in still succeeds.
+    for (const row of widerRows) {
+        if (row.ConsentStatus !== 'Opted Out') continue;
+        if (rowsWithOptOutHistory.has(row.ID.toLowerCase())) continue;
+        const updatedAt = parseHistoryDate(row.__mj_UpdatedAt);
+        if (!updatedAt) continue;
+        if (updatedAt.getTime() >= at.getTime()) {
+            if (!newest || updatedAt.getTime() > newest.At.getTime()) {
+                newest = {
+                    WiderConsentID: row.ID,
+                    At: updatedAt,
+                    Source: 'Staff',
+                    Details: null,
+                    RecordedByUserID: null,
+                };
+            }
+        }
+    }
+
     return newest;
 }
+
+/** Alias retained for callers importing the previous helper name. */
+export const FindNewerWiderOptOut = FindWiderOptOutAtOrAfter;
 
 export interface ReconcileWideOptOutParams {
     ContactMethodID: string;
@@ -306,12 +367,13 @@ export interface ReconcileWideOptOutParams {
 
 /**
  * Cascades a wide `'Opted Out'` (`PurposeID == null` and/or `RequestingOrganizationID == null`) to
- * every strictly narrower `'Opted In'` row on the same contact method whose latest history
- * timestamp is not newer than `At`.
+ * every strictly narrower row on the same contact method whose status is not already `'Opted Out'`
+ * and whose latest history timestamp is not strictly newer than `At`.
  *
- * Uses ONE batched history query across all narrower rows and marks every cascaded child row with
- * `SKIP_CONSENT_RECONCILE` so `ContactMethodConsentEntityServer.Save` does not recurse.
- * Throws if any cascaded save fails so an enclosing entity transaction rolls back atomically.
+ * Uses ONE batched history query across all narrower rows and wraps each cascaded save with
+ * `SKIP_CONSENT_RECONCILE` (cleared in `finally`) so `ContactMethodConsentEntityServer.Save` does
+ * not recurse. Throws if any cascaded save fails so an enclosing entity transaction rolls back
+ * atomically.
  */
 export async function ReconcileWideOptOutCascade(
     provider: IMetadataProvider,
@@ -345,7 +407,7 @@ export async function ReconcileWideOptOutCascade(
     const res = await rv.RunView<ContactMethodConsentEntity>(
         {
             EntityName: CONSENTS_ENTITY,
-            ExtraFilter: `ContactMethodID='${EscapeSQLString(ContactMethodID)}' AND ConsentStatus='Opted In' AND ${scopeClause}`,
+            ExtraFilter: `ContactMethodID='${EscapeSQLString(ContactMethodID)}' AND ConsentStatus <> 'Opted Out' AND ${scopeClause}`,
             ResultType: 'entity_object',
             CacheLocal: false,
         },
@@ -381,7 +443,12 @@ export async function ReconcileWideOptOutCascade(
             hist.RecordedByUserID = RecordedByUserID;
         }
         MarkSkipConsentReconcile(row);
-        const saved = await row.Save();
+        let saved = false;
+        try {
+            saved = await row.Save();
+        } finally {
+            ClearSkipConsentReconcile(row);
+        }
         if (!saved) {
             cascadeErrors.push(
                 `narrowerConsent=${row.ID}: ${row.LatestResult?.CompleteMessage ?? 'unknown error'}`,

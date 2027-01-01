@@ -5,14 +5,22 @@
  * `@memberjunction/core` would make a real server provider fail an `instanceof DatabaseProviderBase`
  * check.
  *
- * `WithIsolatedConsentWriteProvider` ensures consent transactions never open on the process-global
- * `Metadata.Provider` (which would capture concurrent callers' queries, #195): when given
- * `Metadata.Provider` and it is a database provider, it acquires an independent instance via
- * `CreateIndependentInstance()` and releases it in `finally`. Per-request providers created by
- * `MJServer` (`context.providers`) are already distinct from `Metadata.Provider` and run directly
- * without double-wrapping.
+ * `IsInAmbientTransaction` inspects the public `TransactionScopeCacheKey` getter exposed by
+ * `DatabaseProviderBase` (non-null only when the calling async scope already owns an active
+ * transaction on that provider).
+ *
+ * `WithIsolatedConsentWriteProvider` ensures consent transactions never open a new transaction on
+ * the process-global `Metadata.Provider` (which would capture concurrent callers' queries):
+ * - Non-database providers (client / GraphQL / unit-test stubs) run directly.
+ * - Distinct per-request or caller-isolated database providers run directly.
+ * - If the caller already holds an active ambient transaction on `Metadata.Provider`
+ *   (`IsInAmbientTransaction(requestedProvider)`), joins that transaction directly so a second
+ *   connection cannot deadlock against the caller's own locks.
+ * - Otherwise, acquires an independent instance via `CreateIndependentInstance()` and releases it
+ *   in `finally` (logging any release error without masking a committed write).
  */
 import {
+    LogError,
     Metadata,
     type DatabaseProviderBase,
     type IEntityDataProvider,
@@ -35,15 +43,22 @@ export function IsDatabaseProvider(
 }
 
 /**
- * Runs `task` on an isolated provider that is safe for opening an entity transaction:
- * - If `requestedProvider` is NOT a database provider (e.g. browser/network provider or unit-test
- *   stub), runs `task(requestedProvider)` directly.
- * - If `requestedProvider` IS a database provider and is distinct from the process-global
- *   `Metadata.Provider` (e.g. an `MJServer` per-request provider or a caller-created independent
- *   instance), runs `task(requestedProvider)` directly.
- * - If `requestedProvider === Metadata.Provider`, acquires an independent instance via
- *   `CreateIndependentInstance()` and releases it in `finally` (never opening a transaction on
- *   shared `Metadata.Provider`; throws if `CreateIndependentInstance` is unavailable).
+ * True when the calling async scope is already inside an active transaction on `provider`.
+ * Reads `DatabaseProviderBase.TransactionScopeCacheKey`, which is public and returns `null`
+ * outside an active transaction.
+ */
+export function IsInAmbientTransaction(
+    provider: IMetadataProvider | IEntityDataProvider | null | undefined,
+): boolean {
+    if (!provider || typeof provider !== 'object') {
+        return false;
+    }
+    const key: unknown = Reflect.get(provider, 'TransactionScopeCacheKey');
+    return typeof key === 'string' && key.length > 0;
+}
+
+/**
+ * Runs `task` on a provider that is safe for transactional consent writes.
  */
 export async function WithIsolatedConsentWriteProvider<T>(
     requestedProvider: IMetadataProvider,
@@ -52,7 +67,7 @@ export async function WithIsolatedConsentWriteProvider<T>(
     if (!IsDatabaseProvider(requestedProvider)) {
         return task(requestedProvider);
     }
-    if (requestedProvider !== Metadata.Provider) {
+    if (requestedProvider !== Metadata.Provider || IsInAmbientTransaction(requestedProvider)) {
         return task(requestedProvider);
     }
     const createFn = (requestedProvider as Partial<DatabaseProviderBase>).CreateIndependentInstance;
@@ -67,12 +82,23 @@ export async function WithIsolatedConsentWriteProvider<T>(
             'WithIsolatedConsentWriteProvider: CreateIndependentInstance() did not return an isolated provider instance.',
         );
     }
+    let taskSucceeded = false;
     try {
-        return await task(isolated);
+        const result = await task(isolated);
+        taskSucceeded = true;
+        return result;
     } finally {
         const releaseFn = (isolated as Partial<DatabaseProviderBase>).ReleaseIndependentInstance;
         if (typeof releaseFn === 'function') {
-            await releaseFn.call(isolated);
+            try {
+                await releaseFn.call(isolated);
+            } catch (releaseErr) {
+                const msg = releaseErr instanceof Error ? releaseErr.message : String(releaseErr);
+                LogError(`WithIsolatedConsentWriteProvider: ReleaseIndependentInstance failed: ${msg}`);
+                if (!taskSucceeded) {
+                    // Preserve the original task error when task already threw.
+                }
+            }
         }
     }
 }

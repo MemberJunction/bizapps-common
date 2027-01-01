@@ -246,7 +246,7 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
             return { State: 'Unknown' };
         }
 
-        // T-1: Common does not model topic-level preferences (PreferenceID != null); MJ Core's
+        // Common does not model topic-level preferences (PreferenceID != null); MJ Core's
         // CommunicationPrincipalPreference table remains the sole authority for topic checks.
         if (ctx.PreferenceID != null && ctx.PreferenceID.trim().length > 0) {
             return { State: 'Unknown' };
@@ -264,7 +264,7 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
         }
 
         // 2. Purpose mapping per MessageClass.
-        const purposeResolution = this.resolvePurposeForMessageClass(ctx.MessageClass, refData.purposes, false, ctx.Now);
+        const purposeResolution = this.resolvePurposeForMessageClass(ctx.MessageClass, refData.purposes, ctx.Now);
         if (purposeResolution.shortCircuit) {
             return purposeResolution.shortCircuit;
         }
@@ -352,9 +352,9 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
                 });
                 if (resolved?.ConsentStatus === 'Opted Out') {
                     optedOutConsents.push(resolved);
-                    // Option R tie-break for timestamp: when no exact (Purpose, Org) row exists
-                    // and BOTH rung 2 (Purpose, null) and rung 3 (null, Org) are 'Opted Out',
-                    // include both so max(ConsentStatusAt) takes the later of the two timestamps.
+                    // Timestamp tie-break across matching scopes: when no exact (Purpose, Org) row
+                    // exists and both (Purpose, null) and (null, Org) are 'Opted Out', include both
+                    // so max(ConsentStatusAt) takes the later of the two timestamps.
                     if (purposeID !== null) {
                         const exact = mine.find(
                             (c) =>
@@ -450,7 +450,7 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
         if (event.State === 'Pending') {
             return;
         }
-        // T-1: Topic-level consent events (PreferenceID != null) are not written to Common;
+        // Topic-level consent events (PreferenceID != null) are not written to Common;
         // MJ Core's CommunicationPrincipalPreference table remains the sole authority for topics.
         if (event.PreferenceID != null && event.PreferenceID.trim().length > 0) {
             LogStatus(
@@ -480,8 +480,12 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
         const systemUser = await WellKnownUserSource.Instance.GetSystemUser(provider);
         const writeUser = systemUser ?? contextUser;
         const rv = RunView.FromMetadataProvider(provider);
-        // Reference catalogs and sender-to-organization mapping run as the caller.
-        const refData = await this.getReferenceData(provider, rv, contextUser);
+        // Reference catalogs and sender-to-organization mapping run as the caller. Retry once on
+        // transient read failure, then throw rather than continuing with a null organization.
+        const refData = await this.retryOnce(
+            () => this.getReferenceData(provider, rv, contextUser),
+            'loading consent reference catalogs',
+        );
 
         // Configure ContactPreferenceEngine as the caller (catalog reads); individual write calls
         // below run on an isolated write provider under System privileges.
@@ -491,9 +495,13 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
         // Event has PreferenceID == null (unsubscribe-all / global scope -> Purpose = null).
         const purposeName: string | null = null;
 
-        // Resolve RequestingOrganizationID from event.SenderID (as caller).
+        // Resolve RequestingOrganizationID from event.SenderID (as caller), retrying once on
+        // transient failure and throwing if it still fails (never widening to null org).
         const requestingOrgID = event.SenderID
-            ? await this.resolveSenderOrganizationID(event.SenderID, provider, rv, refData, contextUser)
+            ? await this.retryOnce(
+                  () => this.resolveSenderOrganizationID(event.SenderID!, provider, rv, refData, contextUser),
+                  `resolving sender organization for SenderID=${event.SenderID}`,
+              )
             : null;
         const senderUnmapped = Boolean(event.SenderID) && requestingOrgID === null;
         // Never widen an unmapped SenderID opt-in to all organizations (RequestingOrganizationID = null).
@@ -515,19 +523,52 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
         }
 
         const logReadUser = await this.resolveCommunicationLogReadUser(provider, contextUser);
-        const logDetails = event.CommunicationLogID
-            ? await this.loadCommunicationLogDetails(event.CommunicationLogID, rv, logReadUser)
-            : null;
+        let logDetails: {
+            recipientAddress: string | null;
+            providerMessageTypeID: string | null;
+            endpointID: string | null;
+        } | null = null;
+        if (event.CommunicationLogID) {
+            if (event.State === 'Opted Out') {
+                // On Opted Out, a failed CommunicationLog lookup must not lose the opt-out in
+                // Common: log the error and continue without an address/channel filter.
+                try {
+                    logDetails = await this.loadCommunicationLogDetails(event.CommunicationLogID, rv, logReadUser);
+                } catch (err) {
+                    const msg = err instanceof Error ? err.message : String(err);
+                    LogError(`BizAppsCommonConsentBridge: continuing Opted Out sync after log lookup failure: ${msg}`);
+                    logDetails = null;
+                }
+            } else {
+                logDetails = await this.loadCommunicationLogDetails(event.CommunicationLogID, rv, logReadUser);
+            }
+        }
         const recipientAddress = logDetails?.recipientAddress ?? null;
 
         // Resolve channel ID: prefer event.ChannelID; if missing (e.g. double-opt-in confirm),
         // derive from CommunicationLog (ProviderMessageType -> BaseMessageType, or Endpoint -> BaseMessageType).
-        const effectiveChannelID = await this.resolveEventChannelID(
-            event.ChannelID ?? null,
-            logDetails,
-            rv,
-            logReadUser,
-        );
+        let effectiveChannelID: string | null = null;
+        if (event.State === 'Opted Out') {
+            try {
+                effectiveChannelID = await this.resolveEventChannelID(
+                    event.ChannelID ?? null,
+                    logDetails,
+                    rv,
+                    logReadUser,
+                );
+            } catch (err) {
+                const msg = err instanceof Error ? err.message : String(err);
+                LogError(`BizAppsCommonConsentBridge: continuing Opted Out sync after channel lookup failure: ${msg}`);
+                effectiveChannelID = null;
+            }
+        } else {
+            effectiveChannelID = await this.resolveEventChannelID(
+                event.ChannelID ?? null,
+                logDetails,
+                rv,
+                logReadUser,
+            );
+        }
 
         // An Opted In event MUST NOT widen across channels when no channel can be resolved.
         if (event.State === 'Opted In' && !effectiveChannelID) {
@@ -783,10 +824,19 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
         return found?.Name ?? null;
     }
 
+    private async retryOnce<T>(fn: () => Promise<T>, label: string): Promise<T> {
+        try {
+            return await fn();
+        } catch (firstErr) {
+            const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+            LogError(`BizAppsCommonConsentBridge: ${label} failed on first attempt (${msg}); retrying once.`);
+            return await fn();
+        }
+    }
+
     private resolvePurposeForMessageClass(
         messageClass: MessageClass,
         purposes: ReadonlyArray<ConsentPurposeRow>,
-        hasPreference: boolean,
         now: Date,
     ): { purposeID: string | null; shortCircuit?: ExternalConsentDecision } {
         const findByName = (name: string): string | null => {
@@ -813,17 +863,6 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
         if (messageClass === 'Transactional') {
             const id = findByName('Transactional');
             if (!id) {
-                if (hasPreference) {
-                    return {
-                        purposeID: null,
-                        shortCircuit: {
-                            State: 'Opted Out',
-                            ConsentAt: now,
-                            Reason: "Common consent purpose 'Transactional' is not configured.",
-                            Source: BRIDGE_SOURCE_LABEL,
-                        },
-                    };
-                }
                 return { purposeID: null, shortCircuit: { State: 'Unknown' } };
             }
             return { purposeID: id };
