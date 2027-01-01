@@ -570,7 +570,9 @@ describe('Error isolation', () => {
         const provider = makeProvider({ hasActionCompletedAt: true });
         const engine = new ActivitySyncEngine(undefined, undefined, undefined, null, null, undefined, {
             Dispatch: async (params) => {
-                attempted.push(params.userId);
+                if (params.userId) {
+                    attempted.push(params.userId);
+                }
                 if (params.userId === OWNER_USER_ID) {
                     throw new Error('NotificationEngine transport crashed');
                 }
