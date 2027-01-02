@@ -109,3 +109,9 @@ export function NormalizeStored(value: unknown): string | null {
     const text = String(value).trim();
     return text === '' ? null : text;
 }
+
+/** True when the user holds the MJ Developer role. */
+export function HasDeveloperRole(user: UserInfo | null | undefined): boolean {
+    if (!user || !Array.isArray(user.UserRoles)) return false;
+    return user.UserRoles.some((r) => r?.Role?.trim().toLowerCase() === 'developer');
+}

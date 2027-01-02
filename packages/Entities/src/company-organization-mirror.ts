@@ -45,6 +45,7 @@ let registeredDeletePolicy: CompanyMirrorDeletePolicy | null = null;
 
 /** Machine-readable error codes emitted by Company <-> Organization mirror synchronization. */
 export type CompanyMirrorErrorCode =
+    | 'UNAUTHORIZED'
     | 'INVALID_COMPANY_ID'
     | 'INVALID_COMPANY_DATA'
     | 'ORGANIZATION_LOOKUP_FAILED'

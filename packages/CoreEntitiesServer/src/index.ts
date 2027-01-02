@@ -33,4 +33,4 @@ export {
     ChangedRoutingFields,
     SettingsWithoutWatermark,
 } from './activity-sync-connection-routing.js';
-export { IsOwnerUser, IsSystemUser, SYSTEM_USER_ID } from './entity-guards.js';
+export { HasDeveloperRole, IsOwnerUser, IsSystemUser, SYSTEM_USER_ID } from './entity-guards.js';
