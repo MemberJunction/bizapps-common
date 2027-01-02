@@ -16,6 +16,7 @@
  */
 import { RunView, type IMetadataProvider, type UserInfo } from '@memberjunction/core';
 import { NormalizeUUID, UUIDMap } from '@memberjunction/global';
+import { SaveActivityWithdrawal } from '@mj-biz-apps/common-entities/dist/activity-withdrawal-save.js';
 import type { mjBizAppsCommonActivityEntity, mjBizAppsCommonActivityLinkEntity } from '@mj-biz-apps/common-entities';
 
 import { AcquireActivityRowLock, WithActivityKeyLock } from './activity-lock.js';
@@ -1150,9 +1151,15 @@ export class DatabaseConsentStore implements ConsentStore {
                 activity.Details = null;
                 // A meeting's address or online-meeting link: arranged by the owner, so content like the rest.
                 activity.Location = null;
+                activity.SentimentScore = null;
+                activity.MeaningfulnessScore = null;
+                activity.MeaningfulnessScoredAt = null;
+                activity.MeaningfulnessReason = null;
                 // Private whatever the connection's Settings.Visibility: nobody else needs to see a withdrawn row.
                 activity.Visibility = 'Private';
-                if (!(await activity.Save())) throw new Error(activity.LatestResult?.CompleteMessage ?? 'save failed');
+                // The withdrawal trigger scrubs earlier snapshots inside this transaction.
+                // Suppress the post-update diff which would reintroduce the old values.
+                if (!(await SaveActivityWithdrawal(activity))) throw new Error(activity.LatestResult?.CompleteMessage ?? 'save failed');
                 await scope.Commit();
                 return null;
             } catch (e) {

@@ -1,6 +1,7 @@
 import { BaseEntity, RunView, type EntitySaveOptions } from '@memberjunction/core';
 import { EscapeSQLString, RegisterClass, UUIDsEqual } from '@memberjunction/global';
-import { CommonEngine, mjBizAppsCommonActivityEntity } from '@mj-biz-apps/common-entities';
+import { ConsumeActivityWithdrawal } from '@mj-biz-apps/common-entities/dist/activity-withdrawal-save.js';
+import { CommonEngine, IsWithdrawnActivity, mjBizAppsCommonActivityEntity } from '@mj-biz-apps/common-entities';
 import { MetadataOf, NormalizeStored, ReadOwnStoredRow, RefuseSave } from './entity-guards.js';
 
 /** M2: Uniform ASCII-only whitespace trim + ASCII A-Z lowercase matching SQL Server, PG, and ICalUIDKey. */
@@ -24,6 +25,11 @@ function normalizeAsciiICalUID(value: string): string {
 @RegisterClass(BaseEntity, 'MJ_BizApps_Common: Activities')
 export class ActivityEntityServer extends mjBizAppsCommonActivityEntity {
     public override async Save(options?: EntitySaveOptions): Promise<boolean> {
+        // Reserve the entire namespace on creates and updates, regardless of
+        // client-supplied old values, dirty flags, user role or save options.
+        if (IsWithdrawnActivity(this.ExternalID?.trimStart().toLowerCase()) && !ConsumeActivityWithdrawal(this, options)) {
+            return RefuseSave(this, 'The withdrawn: ExternalID prefix is reserved for Activity Sync withdrawal.');
+        }
         const refusal = await this.stampLogger();
         if (refusal) return RefuseSave(this, refusal);
         // Canonicalize ICalUID via ASCII-only trim/lowercase and enforce Meeting-only ICalUID invariant

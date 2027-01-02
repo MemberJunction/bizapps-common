@@ -90,7 +90,7 @@ export const MAX_WITHDRAW_CHECKS = DEFAULT_ACTIVITY_SYNC_LIMITS.ResourceGuards.M
 
 /** A withdrawn activity keeps its row (deal links, notes, holds) but gives up its dedupe key. */
 // Intentional copy of ACTIVITY_WITHDRAWN_* in common-entities, which the readers (the Angular feed)
-// use. This package imports common-entities for types only, so it keeps its own value;
+// use. Keep this module independent of entity registration at runtime.
 // withdrawal-marker.test.ts fails if the two drift.
 export const WITHDRAWN_PREFIX = 'withdrawn:';
 export const WITHDRAWN_TITLE = '(withdrawn by the mailbox owner)';
