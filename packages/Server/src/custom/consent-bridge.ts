@@ -12,7 +12,11 @@
  * a principal's contact methods on the channel:
  *
  * - **Any** contact method on the channel resolves to `'Opted Out'` -> returns `'Opted Out'`
- *   with `ConsentAt = max(ConsentStatusAt)` across opted-out methods.
+ *   with `ConsentAt = max(ConsentStatusAt)` across opted-out methods (applies to both class-level
+ *   and topic-named `PreferenceID != null` checks so Common opt-outs block Marketing sends).
+ * - Else when `PreferenceID != null` (topic-named query) -> returns `{ State: 'Unknown' }`
+ *   (Common never grants topic-specific `'Opted In'`; MJ Core's `CommunicationPrincipalPreference`
+ *   remains the sole authority for topic opt-ins).
  * - Else **every** contact method on the channel (at least one) resolves to `'Opted In'` ->
  *   returns `'Opted In'` with `ConsentAt = min(ConsentStatusAt)` (strictly conservative for both
  *   recency comparison and `ConsentExpiry`).
@@ -246,11 +250,10 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
             return { State: 'Unknown' };
         }
 
-        // Common does not model topic-level preferences (PreferenceID != null); MJ Core's
-        // CommunicationPrincipalPreference table remains the sole authority for topic checks.
-        if (ctx.PreferenceID != null && ctx.PreferenceID.trim().length > 0) {
-            return { State: 'Unknown' };
-        }
+        // Topic-named queries (PreferenceID != null): a Common 'Opted Out' still blocks the send
+        // (fail-closed), while 'Opted In' is never returned so MJ Core's CommunicationPrincipalPreference
+        // remains the sole authority for topic-specific opt-in.
+        const hasPreference = ctx.PreferenceID != null && ctx.PreferenceID.trim().length > 0;
 
         const rv = RunView.FromMetadataProvider(provider);
         const refData = await this.getReferenceData(provider, rv, contextUser);
@@ -352,16 +355,16 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
                 });
                 if (resolved?.ConsentStatus === 'Opted Out') {
                     optedOutConsents.push(resolved);
-                    // Timestamp tie-break across matching scopes: when no exact (Purpose, Org) row
-                    // exists and both (Purpose, null) and (null, Org) are 'Opted Out', include both
-                    // so max(ConsentStatusAt) takes the later of the two timestamps.
+                    // Timestamp tie-break across matching scopes: when no decided exact (Purpose, Org) row
+                    // exists (absent or 'Not Specified') and both (Purpose, null) and (null, Org) are
+                    // 'Opted Out', include both so max(ConsentStatusAt) takes the later timestamp.
                     if (purposeID !== null) {
                         const exact = mine.find(
                             (c) =>
                                 UUIDsEqual(c.ConsentPurposeID, purposeID) &&
                                 UUIDsEqual(c.RequestingOrganizationID, requestingOrgID),
                         );
-                        if (!exact) {
+                        if (!exact || exact.ConsentStatus === 'Not Specified') {
                             const rung3 = mine.find(
                                 (c) =>
                                     c.ConsentPurposeID === null &&
@@ -410,6 +413,12 @@ export class BizAppsCommonConsentBridge extends BaseCommunicationConsentBridge {
                     : 'Contact method is opted out in BizApps Common (fail-closed across organizations for unmapped sender).',
                 Source: BRIDGE_SOURCE_LABEL,
             };
+        }
+
+        // Topic-named queries never return 'Opted In' from Common; MJ Core's
+        // CommunicationPrincipalPreference remains the sole authority for topic opt-in.
+        if (hasPreference) {
+            return { State: 'Unknown' };
         }
 
         if (!hasUnspecifiedMethod && optedInConsents.length === methods.length) {

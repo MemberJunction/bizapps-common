@@ -85,6 +85,87 @@ describe('ContactPreferenceEngine.ResolveConsentForScope', () => {
         expect(resolve([], { PurposeID: PURPOSE })).toBeNull();
         expect(resolve([consent('Opted Out', PURPOSE, ORG_A)], {})).toBeNull();
     });
+
+    it('Not Specified never hides a wider Opted Out or Opted In row at any rung', () => {
+        // Exact (P, O) = Not Specified looks past to (null, O) Opted Out, (P, null) Opted Out, and (null, null) Opted Out
+        expect(
+            resolve(
+                [consent('Not Specified', PURPOSE, ORG_A), consent('Opted Out', null, ORG_A)],
+                { PurposeID: PURPOSE, RequestingOrganizationID: ORG_A },
+            )?.ConsentStatus,
+        ).toBe('Opted Out');
+
+        expect(
+            resolve(
+                [consent('Not Specified', PURPOSE, ORG_A), consent('Opted Out', PURPOSE, null)],
+                { PurposeID: PURPOSE, RequestingOrganizationID: ORG_A },
+            )?.ConsentStatus,
+        ).toBe('Opted Out');
+
+        expect(
+            resolve(
+                [consent('Not Specified', PURPOSE, ORG_A), consent('Opted Out', null, null)],
+                { PurposeID: PURPOSE, RequestingOrganizationID: ORG_A },
+            )?.ConsentStatus,
+        ).toBe('Opted Out');
+
+        // Exact (P, O) = Not Specified with (P, null) = Opted Out and (null, O) = Opted In -> Opted Out
+        expect(
+            resolve(
+                [
+                    consent('Not Specified', PURPOSE, ORG_A),
+                    consent('Opted Out', PURPOSE, null),
+                    consent('Opted In', null, ORG_A),
+                ],
+                { PurposeID: PURPOSE, RequestingOrganizationID: ORG_A },
+            )?.ConsentStatus,
+        ).toBe('Opted Out');
+
+        // Exact (P, O) = Not Specified with wider (null, O) = Opted In -> Opted In
+        expect(
+            resolve(
+                [consent('Not Specified', PURPOSE, ORG_A), consent('Opted In', null, ORG_A)],
+                { PurposeID: PURPOSE, RequestingOrganizationID: ORG_A },
+            )?.ConsentStatus,
+        ).toBe('Opted In');
+
+        // Intermediate (P, null) = Not Specified and (null, O) = Not Specified look past to general (null, null) Opted Out
+        expect(
+            resolve(
+                [
+                    consent('Not Specified', PURPOSE, null),
+                    consent('Not Specified', null, ORG_A),
+                    consent('Opted Out', null, null),
+                ],
+                { PurposeID: PURPOSE, RequestingOrganizationID: ORG_A },
+            )?.ConsentStatus,
+        ).toBe('Opted Out');
+
+        // Purpose-only query: (P, null) = Not Specified looks past to (null, null) Opted Out
+        expect(
+            resolve(
+                [consent('Not Specified', PURPOSE, null), consent('Opted Out', null, null)],
+                { PurposeID: PURPOSE },
+            )?.ConsentStatus,
+        ).toBe('Opted Out');
+
+        // Org-only query: (null, O) = Not Specified looks past to (null, null) Opted Out
+        expect(
+            resolve(
+                [consent('Not Specified', null, ORG_A), consent('Opted Out', null, null)],
+                { RequestingOrganizationID: ORG_A },
+            )?.ConsentStatus,
+        ).toBe('Opted Out');
+
+        // When all matching rows are Not Specified, returns the narrowest Not Specified row
+        const allUnspecified = resolve(
+            [consent('Not Specified', PURPOSE, ORG_A), consent('Not Specified', null, null)],
+            { PurposeID: PURPOSE, RequestingOrganizationID: ORG_A },
+        );
+        expect(allUnspecified?.ConsentStatus).toBe('Not Specified');
+        expect(allUnspecified?.ConsentPurposeID).toBe(PURPOSE);
+        expect(allUnspecified?.RequestingOrganizationID).toBe(ORG_A);
+    });
 });
 
 describe('ContactPreferenceEngine.DecideContact', () => {

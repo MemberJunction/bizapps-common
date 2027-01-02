@@ -754,7 +754,7 @@ describe('BizAppsCommonConsentBridge', () => {
         );
         expect(txNoPref).toEqual({ State: 'Unknown' });
 
-        // Topic-scoped check (PreferenceID set) always answers Unknown so MJ Core remains sole topic authority
+        // Topic-scoped check on Transactional with missing Transactional purpose still answers Unknown
         const txWithPref = await bridge.EvaluateExternalConsent(
             {
                 Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
@@ -1207,6 +1207,7 @@ describe('BizAppsCommonConsentBridge', () => {
                 EntityName: 'MJ_BizApps_Common: People',
                 SenderID: SENDER_ORG_A_ID,
                 ChannelID: EMAIL_CHANNEL_ID,
+                PreferenceID: PREF_MARKETING_ID,
                 MessageClass: 'Marketing',
                 Now: now,
                 Provider: provider,
@@ -1432,16 +1433,17 @@ describe('BizAppsCommonConsentBridge', () => {
         expect(setConsentSpy.mock.calls.every((c) => c[0].ContactMethodID === METHOD_1_ID)).toBe(true);
     });
 
-    it('topic-level events (PreferenceID != null) are not written to Common and EvaluateExternalConsent answers Unknown for topics', async () => {
-        const provider = makeMockProvider({
+    it('topic-named reads (PreferenceID != null) block on Common Opted Out, never return Opted In, and topic events write nothing to Common', async () => {
+        const optOutAt = new Date('2026-12-20T00:00:00Z');
+        const providerOptOut = makeMockProvider({
             methods: [{ ID: METHOD_1_ID, PersonID: PERSON_ID, Value: 'work@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID }],
             consents: [
                 { ID: CONSENT_1_ID, ContactMethodID: METHOD_1_ID, ConsentPurposeID: MARKETING_PURPOSE_ID, RequestingOrganizationID: null, ConsentStatus: 'Opted Out' },
             ],
-            histories: [{ ContactMethodConsentID: CONSENT_1_ID, ConsentStatusAt: new Date('2026-12-20T00:00:00Z') }],
+            histories: [{ ContactMethodConsentID: CONSENT_1_ID, ConsentStatusAt: optOutAt }],
             commLogs: [{ ID: COMM_LOG_ID, RecipientAddress: 'work@example.test' }],
         });
-        Metadata.Provider = provider;
+        Metadata.Provider = providerOptOut;
         vi.spyOn(WellKnownUserSource.Instance, 'GetSystemUser').mockResolvedValue(SYSTEM_USER);
         vi.spyOn(ContactPreferenceEngine.Instance, 'Config').mockResolvedValue(undefined);
         const setConsentSpy = vi.spyOn(ContactPreferenceEngine.Instance, 'SetConsent').mockResolvedValue({ Success: true, StatusChanged: true });
@@ -1449,20 +1451,78 @@ describe('BizAppsCommonConsentBridge', () => {
 
         const bridge = new BizAppsCommonConsentBridge();
 
-        // 1. EvaluateExternalConsent with PreferenceID set -> Unknown (even when Marketing is Opted Out)
-        const evalTopic = await bridge.EvaluateExternalConsent(
+        // 1a. EvaluateExternalConsent with PreferenceID set -> Opted Out when Common has Opted Out
+        const evalTopicOptOut = await bridge.EvaluateExternalConsent(
             {
                 Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
                 EntityName: 'MJ_BizApps_Common: People',
                 ChannelID: EMAIL_CHANNEL_ID,
+                SenderID: SENDER_ORG_A_ID,
                 PreferenceID: PREF_MARKETING_ID,
                 MessageClass: 'Marketing',
                 Now: new Date('2026-12-22T12:00:00Z'),
-                Provider: provider,
+                Provider: providerOptOut,
             },
             ACTING_USER,
         );
-        expect(evalTopic).toEqual({ State: 'Unknown' });
+        expect(evalTopicOptOut.State).toBe('Opted Out');
+        expect(evalTopicOptOut.ConsentAt).toEqual(optOutAt);
+
+        // 1b. EvaluateExternalConsent with PreferenceID set -> Unknown (NEVER Opted In) even when every method is Opted In
+        const providerOptIn = makeMockProvider({
+            methods: [{ ID: METHOD_1_ID, PersonID: PERSON_ID, Value: 'work@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID }],
+            consents: [
+                { ID: CONSENT_1_ID, ContactMethodID: METHOD_1_ID, ConsentPurposeID: MARKETING_PURPOSE_ID, RequestingOrganizationID: ORG_A_ID, ConsentStatus: 'Opted In' },
+            ],
+            histories: [{ ContactMethodConsentID: CONSENT_1_ID, ConsentStatusAt: new Date('2026-12-21T00:00:00Z') }],
+        });
+        const evalTopicOptIn = await bridge.EvaluateExternalConsent(
+            {
+                Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                EntityName: 'MJ_BizApps_Common: People',
+                ChannelID: EMAIL_CHANNEL_ID,
+                SenderID: SENDER_ORG_A_ID,
+                PreferenceID: PREF_MARKETING_ID,
+                MessageClass: 'Marketing',
+                Now: new Date('2026-12-22T12:00:00Z'),
+                Provider: providerOptIn,
+            },
+            ACTING_USER,
+        );
+        expect(evalTopicOptIn).toEqual({ State: 'Unknown' });
+
+        // 1c. Narrow Not Specified row at (Marketing, Org A) does not hide wider Opted Out rows; takes max(ConsentStatusAt) across both intermediate Opted Out rungs
+        const tEarlier = new Date('2026-12-19T00:00:00Z');
+        const tLater = new Date('2026-12-21T12:00:00Z');
+        const CONSENT_3_ID = '50000003-3333-4333-8333-333333333333';
+        const providerNarrowUnspecified = makeMockProvider({
+            methods: [{ ID: METHOD_1_ID, PersonID: PERSON_ID, Value: 'work@example.test', ContactTypeID: EMAIL_WORK_TYPE_ID }],
+            consents: [
+                { ID: CONSENT_1_ID, ContactMethodID: METHOD_1_ID, ConsentPurposeID: MARKETING_PURPOSE_ID, RequestingOrganizationID: ORG_A_ID, ConsentStatus: 'Not Specified' },
+                { ID: CONSENT_2_ID, ContactMethodID: METHOD_1_ID, ConsentPurposeID: MARKETING_PURPOSE_ID, RequestingOrganizationID: null, ConsentStatus: 'Opted Out' },
+                { ID: CONSENT_3_ID, ContactMethodID: METHOD_1_ID, ConsentPurposeID: null, RequestingOrganizationID: ORG_A_ID, ConsentStatus: 'Opted Out' },
+            ],
+            histories: [
+                { ContactMethodConsentID: CONSENT_1_ID, ConsentStatusAt: new Date('2026-12-22T00:00:00Z') },
+                { ContactMethodConsentID: CONSENT_2_ID, ConsentStatusAt: tEarlier },
+                { ContactMethodConsentID: CONSENT_3_ID, ConsentStatusAt: tLater },
+            ],
+        });
+        const evalLookPast = await bridge.EvaluateExternalConsent(
+            {
+                Principal: { EntityID: PEOPLE_ENTITY_ID, RecordID: PERSON_ID },
+                EntityName: 'MJ_BizApps_Common: People',
+                ChannelID: EMAIL_CHANNEL_ID,
+                SenderID: SENDER_ORG_A_ID,
+                PreferenceID: PREF_MARKETING_ID,
+                MessageClass: 'Marketing',
+                Now: new Date('2026-12-22T12:00:00Z'),
+                Provider: providerNarrowUnspecified,
+            },
+            ACTING_USER,
+        );
+        expect(evalLookPast.State).toBe('Opted Out');
+        expect(evalLookPast.ConsentAt).toEqual(tLater);
 
         // 2. OnConsentChanged Opted In with PreferenceID set -> writes nothing
         await bridge.OnConsentChanged(
@@ -1498,7 +1558,7 @@ describe('BizAppsCommonConsentBridge', () => {
 
         expect(setConsentSpy).not.toHaveBeenCalled();
         expect(optOutSpy).not.toHaveBeenCalled();
-        expect(provider.recordedCalls.some((c) => c.entityName === 'MJ: Communication Preferences')).toBe(false);
+        expect(providerOptOut.recordedCalls.some((c) => c.entityName === 'MJ: Communication Preferences')).toBe(false);
     });
 
     it('reads catalogs and sender as contextUser while reading CommunicationLog as System user and passing RecordedByUserID', async () => {

@@ -14,7 +14,7 @@ import { BaseAction } from '@memberjunction/actions';
 import type { ActionParam, ActionResultSimple, RunActionParams } from '@memberjunction/actions-base';
 import { Metadata, type IMetadataProvider, type UserInfo } from '@memberjunction/core';
 import { RegisterClass } from '@memberjunction/global';
-import { IsDatabaseProvider } from '@mj-biz-apps/common-activity-sync';
+import { IsDatabaseProvider } from '@mj-biz-apps/common-entities/provider-utils';
 import {
     UserEmployeePersonSyncService,
     type UserEmployeePersonSyncOptions,

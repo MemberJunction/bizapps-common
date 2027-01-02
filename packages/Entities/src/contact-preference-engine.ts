@@ -199,44 +199,57 @@ export class ContactPreferenceEngine extends BaseEngine<ContactPreferenceEngine>
     }
 
     /**
-     * Of one contact method's consent rows, the row that answers a question, most specific first:
+     * Of one contact method's consent rows, the row that answers a question, most specific first.
      *
-     * 1. this purpose, this organization;
-     * 2. when BOTH (this purpose, any org) and (any purpose, this org) exist, Opted Out wins over
-     *    Opted In (so an org-wide unsubscribe is never shadowed by a general-org purpose opt-in),
-     *    any decided status beats Not Specified, and ties return (this purpose, any org);
-     * 3. otherwise whichever of (this purpose, any org) or (any purpose, this org) exists;
-     * 4. any purpose, any organization (the general row);
-     * 5. nothing, when none of those exist.
+     * `'Not Specified'` never hides a wider decided status (`'Opted Out'` or `'Opted In'`): when a
+     * narrower row is `'Not Specified'`, resolution looks past it to the next wider rung, falling
+     * back to the narrowest `'Not Specified'` row only when no wider row has a decided status.
      *
-     * A question with no purpose checks rung 3 then rung 4; one with no organization checks rung 2
-     * then rung 4. General never means default: a general opt-in loses to a Marketing opt-out for a
-     * Marketing send.
+     * 1. this purpose, this organization (if decided);
+     * 2. peer intermediate scopes `(this purpose, any org)` and `(any purpose, this org)`:
+     *    `'Opted Out'` wins over `'Opted In'` (so an org-wide unsubscribe is never shadowed by a
+     *    general-org purpose opt-in), and ties return `(this purpose, any org)`;
+     * 3. any purpose, any organization (the general row, if decided);
+     * 4. narrowest matching `'Not Specified'` row if all matching rows are `'Not Specified'`;
+     * 5. `null`, when no matching row exists.
+     *
+     * A question with no purpose checks `(null, org)` then `(null, null)`; one with no organization
+     * checks `(purpose, null)` then `(null, null)`. General never means default: a general opt-in
+     * loses to a Marketing opt-out for a Marketing send.
      */
     public static ResolveConsentForScope<T extends ConsentRow>(rows: ReadonlyArray<T>, scope: ConsentScopeKey): T | null {
         const purposeID = scope.PurposeID ?? null;
         const organizationID = scope.RequestingOrganizationID ?? null;
         const find = (p: string | null, o: string | null): T | null =>
             rows.find((r) => UUIDsEqual(r.ConsentPurposeID, p) && UUIDsEqual(r.RequestingOrganizationID, o)) ?? null;
+        const isDecided = (r: T | null): r is T => r !== null && r.ConsentStatus !== 'Not Specified';
+
         if (purposeID && organizationID) {
             const exact = find(purposeID, organizationID);
-            if (exact) return exact;
+            if (isDecided(exact)) return exact;
             const rung2 = find(purposeID, null);
             const rung3 = find(null, organizationID);
-            if (rung2 && rung3) {
-                if (rung2.ConsentStatus === 'Opted Out') return rung2;
-                if (rung3.ConsentStatus === 'Opted Out') return rung3;
-                if (rung2.ConsentStatus === 'Opted In') return rung2;
-                if (rung3.ConsentStatus === 'Opted In') return rung3;
-                return rung2;
-            }
-            return rung2 ?? rung3 ?? find(null, null);
+            if (rung2?.ConsentStatus === 'Opted Out') return rung2;
+            if (rung3?.ConsentStatus === 'Opted Out') return rung3;
+            if (rung2?.ConsentStatus === 'Opted In') return rung2;
+            if (rung3?.ConsentStatus === 'Opted In') return rung3;
+            const general = find(null, null);
+            if (isDecided(general)) return general;
+            return exact ?? rung2 ?? rung3 ?? general;
         }
         if (purposeID) {
-            return find(purposeID, null) ?? find(null, null);
+            const specific = find(purposeID, null);
+            if (isDecided(specific)) return specific;
+            const general = find(null, null);
+            if (isDecided(general)) return general;
+            return specific ?? general;
         }
         if (organizationID) {
-            return find(null, organizationID) ?? find(null, null);
+            const specific = find(null, organizationID);
+            if (isDecided(specific)) return specific;
+            const general = find(null, null);
+            if (isDecided(general)) return general;
+            return specific ?? general;
         }
         return find(null, null);
     }
