@@ -22,9 +22,9 @@ const checks: NamedCheck[] = [
         Fn: async (ctx: IntegrationCheckContext) => {
             const world = await LoadWorld(ctx);
             Assert(!!world.Organizations.RIV, 'Riverside Library missing');
-            Assert(!!world.Organizations.BCP, 'Blue Cypress Press missing');
-            Assert(!!world.Organizations.IMP, 'Blue Cypress Imprint missing');
-            AssertEqual(world.Organizations.IMP.Name, 'Blue Cypress Imprint', 'imprint name');
+            Assert(!!world.Organizations.BCP, 'Beacon Cedar Press missing');
+            Assert(!!world.Organizations.IMP, 'Beacon Cedar Imprint missing');
+            AssertEqual(world.Organizations.IMP.Name, 'Beacon Cedar Imprint', 'imprint name');
             Assert(Object.keys(world.People).length >= 30, `expected ≥30 people, got ${Object.keys(world.People).length}`);
             Assert(!!world.People[`nora.calhoun@${WORLD_EMAIL_DOMAIN}`], 'Nora Calhoun missing');
             Assert(!!world.People[`jordan.blake@${WORLD_EMAIL_DOMAIN}`], 'Jordan Blake missing');

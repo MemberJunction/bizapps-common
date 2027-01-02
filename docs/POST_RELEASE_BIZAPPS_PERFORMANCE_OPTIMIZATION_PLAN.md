@@ -1,18 +1,18 @@
-# Post-AIDP BizApps & MoreCheese Performance and Resource Optimization Plan
+# Post-Release BizApps & MoreCheese Performance and Resource Optimization Plan
 
 > [!IMPORTANT]
-> **Target Owner**: @bg-BC (Boston Gunderson)
-> **Execution Timing**: **Scheduled for execution immediately AFTER AIDP Go-Live**
+> **Target Owner**: Core Maintainers
+> **Execution Timing**: **Scheduled for execution immediately AFTER Production Go-Live**
 > **Scope**: All 19 `MemberJunction/bizapps-*` OpenApp repositories + `MemberJunction/more-cheese` (63 code-level findings across server engines, SQL schemas/migrations, GraphQL operations, and Angular UI components)
 > **Prerequisite Context**: Follows the core MemberJunction framework optimizations in [`MemberJunction/MJ#5912`](https://github.com/MemberJunction/MJ/pull/5912) (Phase 1) and [`MemberJunction/MJ#5915`](https://github.com/MemberJunction/MJ/pull/5915) (Phase 2).
 
 ---
 
-## 1. Executive Context & Why This Runs Post-AIDP Go-Live
+## 1. Executive Context & Why This Runs Post-Go-Live
 
 During the Phase 3 multi-repository performance and resource utilization audit, every `bizapps-*` repository and `more-cheese` was audited end-to-end against live SQL execution plans, server memory/transaction profiles, and Angular change-detection / network waterfall traces.
 
-To protect release stability during the final **AIDP go-live** window, these application-layer optimizations are intentionally staged as a **post-AIDP execution plan**. Once AIDP is live, executing this plan in the prioritized tiers below will:
+To protect release stability during the final **production go-live** window, these application-layer optimizations are intentionally staged as a **post-go-live execution plan**. Once the release is live, executing this plan in the prioritized tiers below will:
 - Eliminate **multi-minute database transaction lock timeouts** and **`1,000–50,000` sequential SQL query storms** in batch/recompute engines (`bizapps-sonar`, `bizapps-fpna`, `bizapps-accounting`, `bizapps-voting`, `bizapps-orders`, `bizapps-common`).
 - Prevent **Node.js and browser tab Out-Of-Memory (OOM) crashes** caused by unbounded `IgnoreMaxRows: true` full-table downloads (`bizapps-sonar`, `bizapps-orders`, `bizapps-forms`, `bizapps-ats`, `bizapps-marketing`, `bizapps-committees`).
 - Fix **critical correctness + performance bugs**, including double Action hook execution on every task completion/cancellation/rejection (`bizapps-tasks`), blocking `PortalSession.Save()` DB writes on every portal HTTP GET request (`bizapps-secure-messaging`), and cross-user unfiltered query bugs (`bizapps-issues`).

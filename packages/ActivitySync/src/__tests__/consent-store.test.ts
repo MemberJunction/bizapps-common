@@ -56,7 +56,7 @@ describe('DatabaseConsentStore RLS-safe reads', () => {
                         ExternalID: '<msg-1@example.com>',
                         ActivitySyncRunID: RUN_A,
                         Decision: 'Included',
-                        Reason: 'Tagged "AIDP"',
+                        Reason: 'Tagged "CRM"',
                         __mj_CreatedAt: '2026-11-01T10:00:00Z',
                     },
                 ],

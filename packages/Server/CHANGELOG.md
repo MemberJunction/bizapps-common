@@ -376,7 +376,7 @@
 ### Patch Changes
 
 - 680a2de: Addresses open again. Every Address single-record load failed with `Cannot query field
-"_mj__Latitude" on type "mjBizAppsCommonAddress_"` (MemberJunction/bc-aidp-next-golive#295).
+"_mj__Latitude" on type "mjBizAppsCommonAddress_"`.
   `vwAddresses` exposes the native coordinates as MJ's geo virtual fields `__mj_Latitude` and
   `__mj_Longitude`, and migration V202609101800 registers both as EntityFields. The client asks for
   every EntityField, but the Address GraphQL type was not regenerated after that migration, so it

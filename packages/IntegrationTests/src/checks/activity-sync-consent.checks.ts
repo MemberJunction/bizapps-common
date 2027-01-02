@@ -1,6 +1,6 @@
 /**
  * activity-sync (consent) — the real `Common.SyncActivities` action on a TAGGED connection:
- * `Settings = {"Consent":{"Mode":"Tagged","Tag":"AIDP"}}`, over the `consent` and `consent-late`
+ * `Settings = {"Consent":{"Mode":"Tagged","Tag":"CRM"}}`, over the `consent` and `consent-late`
  * fixtures. Needs the same sandbox host as the rest of the bundle.
  *
  * THE EXPECTED DECISIONS ARE RESTATED HERE, not read from `build-fixtures.mjs`, for the reason the
@@ -44,7 +44,7 @@ import {
     type SyncSnapshot,
 } from '../sandbox-sync.js';
 
-const TAGGED = { Consent: { Mode: 'Tagged', Tag: 'AIDP', WithdrawWindowDays: 3650 } };
+const TAGGED = { Consent: { Mode: 'Tagged', Tag: 'CRM', WithdrawWindowDays: 3650 } };
 const WITHDRAWN_PREFIX = 'withdrawn:';
 const WITHDRAWN_TITLE = '(withdrawn by the mailbox owner)';
 

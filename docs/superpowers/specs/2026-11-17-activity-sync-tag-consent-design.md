@@ -10,7 +10,7 @@ draft and an out-of-office reply. A mailbox cannot tell a quote from a dinner in
 A per-connection consent mode, in `ActivitySyncConnection.Settings` (no migration):
 
 ```json
-{ "Consent": { "Mode": "Tagged", "Tag": "AIDP", "WithdrawWindowDays": 30 } }
+{ "Consent": { "Mode": "Tagged", "Tag": "CRM", "WithdrawWindowDays": 30 } }
 ```
 
 - `KnownContact` (the default when there is no `Consent` block) keeps today's behaviour.
@@ -128,7 +128,7 @@ abstract class BaseActivityConsentSource {
 A source is registered by key and named per connection. Only a Tagged connection may name one:
 
 ```json
-{ "Consent": { "Mode": "Tagged", "Tag": "AIDP", "SkipTag": "No AIDP", "Sources": ["Sales.OwnedAccounts"] } }
+{ "Consent": { "Mode": "Tagged", "Tag": "CRM", "SkipTag": "No CRM", "Sources": ["Sales.OwnedAccounts"] } }
 ```
 
 A connection without `Sources` behaves exactly as before.
@@ -259,7 +259,7 @@ tagged items are captured, which fails closed.
 - **Adding and removing a category moves `lastModifiedDateTime` and the etag** (20:28:43 tagged, 20:31:59
   untagged, 20:32:53 re-tagged). `changeKey` came back as the same placeholder on every message, so
   it is not used.
-- **`categories/any(c:c eq 'AIDP') and lastModifiedDateTime ge ...`** ran on a full mailbox with no
+- **`categories/any(c:c eq '<Tag>') and lastModifiedDateTime ge ...`** ran on a full mailbox with no
   restriction error and returned exactly the tagged items.
 - **The Inbox and Sent Items copies of one email** have different Graph `id`s, carry their tags
   separately, and share one `internetMessageId`.

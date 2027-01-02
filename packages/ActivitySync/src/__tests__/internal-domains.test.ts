@@ -36,13 +36,13 @@ const p = (address: string): ItemParticipant => ({
 
 describe('parsing what the rule set declares', () => {
     it('reads a JSON array, the documented format', () => {
-        const r = ParseInternalDomains('["bluecypress.io"]', 'Default');
-        expect(r).toEqual({ Ok: true, Domains: ['bluecypress.io'] });
+        const r = ParseInternalDomains('["northstar.example"]', 'Default');
+        expect(r).toEqual({ Ok: true, Domains: ['northstar.example'] });
     });
 
     it('accepts several domains', () => {
-        const r = ParseInternalDomains('["bluecypress.io", "memberjunction.com"]', 'Default');
-        expect(r.Ok && r.Domains).toEqual(['bluecypress.io', 'memberjunction.com']);
+        const r = ParseInternalDomains('["northstar.example", "partner.example"]', 'Default');
+        expect(r.Ok && r.Domains).toEqual(['northstar.example', 'partner.example']);
     });
 
     /**
@@ -51,13 +51,13 @@ describe('parsing what the rule set declares', () => {
      * which is the empty-list failure wearing a different hat.
      */
     it('normalises case and a leading @, matching how addresses are classified', () => {
-        const r = ParseInternalDomains('["@BlueCypress.IO", "  MemberJunction.com  "]', 'Default');
-        expect(r.Ok && r.Domains).toEqual(['bluecypress.io', 'memberjunction.com']);
+        const r = ParseInternalDomains('["@Northstar.Example", "  Partner.Example  "]', 'Default');
+        expect(r.Ok && r.Domains).toEqual(['northstar.example', 'partner.example']);
     });
 
     it('de-duplicates rather than counting a domain twice', () => {
-        const r = ParseInternalDomains('["bluecypress.io", "@bluecypress.io", "BLUECYPRESS.IO"]', 'Default');
-        expect(r.Ok && r.Domains).toEqual(['bluecypress.io']);
+        const r = ParseInternalDomains('["northstar.example", "@northstar.example", "NORTHSTAR.EXAMPLE"]', 'Default');
+        expect(r.Ok && r.Domains).toEqual(['northstar.example']);
     });
 
     it('treats null and blank as "none declared", not as an error', () => {
@@ -67,8 +67,8 @@ describe('parsing what the rule set declares', () => {
     });
 
     it('drops empty entries instead of matching an empty domain', () => {
-        const r = ParseInternalDomains('["bluecypress.io", "", "   ", null]', 'Default');
-        expect(r.Ok && r.Domains).toEqual(['bluecypress.io']);
+        const r = ParseInternalDomains('["northstar.example", "", "   ", null]', 'Default');
+        expect(r.Ok && r.Domains).toEqual(['northstar.example']);
     });
 });
 
@@ -78,14 +78,14 @@ describe('malformed fails the run rather than degrading to empty', () => {
      * column into "sync everything", silently.
      */
     it('refuses text that is not JSON', () => {
-        const r = ParseInternalDomains('bluecypress.io', 'Sales mailboxes');
+        const r = ParseInternalDomains('northstar.example', 'Sales mailboxes');
         expect(r.Ok).toBe(false);
         expect(!r.Ok && r.Issue).toMatch(/Sales mailboxes/);
         expect(!r.Ok && r.Issue).toMatch(/not valid JSON/);
     });
 
     it('refuses valid JSON that is not an array', () => {
-        const r = ParseInternalDomains('{"domain":"bluecypress.io"}', 'Sales mailboxes');
+        const r = ParseInternalDomains('{"domain":"northstar.example"}', 'Sales mailboxes');
         expect(r.Ok).toBe(false);
         expect(!r.Ok && r.Issue).toMatch(/not a JSON array/);
     });
@@ -111,7 +111,7 @@ describe('the warning when rules test participants and nothing defines internal'
     });
 
     it('says nothing once domains are defined', () => {
-        expect(ParticipantScopeWarning([scoped('HasExternal')], ['bluecypress.io'])).toBeNull();
+        expect(ParticipantScopeWarning([scoped('HasExternal')], ['northstar.example'])).toBeNull();
     });
 
     it('says nothing when no rule tests participants', () => {
@@ -129,7 +129,7 @@ describe('the warning when rules test participants and nothing defines internal'
 });
 
 describe('what the empty list actually did, end to end', () => {
-    const internal = p('rep@bluecypress.io');
+    const internal = p('rep@northstar.example');
     const external = p('buyer@customer.com');
 
     /**
@@ -137,34 +137,34 @@ describe('what the empty list actually did, end to end', () => {
      * "only threads with an outside party", and the empty list lets it straight through.
      */
     it('HasExternal matched purely internal mail when the list was empty', () => {
-        const composition = ClassifyParticipants([internal, p('boss@bluecypress.io')], []);
+        const composition = ClassifyParticipants([internal, p('boss@northstar.example')], []);
         expect(MatchesParticipantScope('HasExternal', composition)).toBe(true);
     });
 
     it('and correctly excludes it once the domain is declared', () => {
-        const composition = ClassifyParticipants([internal, p('boss@bluecypress.io')], ['bluecypress.io']);
+        const composition = ClassifyParticipants([internal, p('boss@northstar.example')], ['northstar.example']);
         expect(MatchesParticipantScope('HasExternal', composition)).toBe(false);
     });
 
     it('still catches a genuinely external thread', () => {
-        const composition = ClassifyParticipants([internal, external], ['bluecypress.io']);
+        const composition = ClassifyParticipants([internal, external], ['northstar.example']);
         expect(MatchesParticipantScope('HasExternal', composition)).toBe(true);
     });
 
     /** The mirror image: the scope meant to capture internal-only traffic matched nothing. */
     it('AllInternal matched nothing when the list was empty', () => {
-        const composition = ClassifyParticipants([internal, p('boss@bluecypress.io')], []);
+        const composition = ClassifyParticipants([internal, p('boss@northstar.example')], []);
         expect(MatchesParticipantScope('AllInternal', composition)).toBe(false);
     });
 
     it('and matches once the domain is declared', () => {
-        const composition = ClassifyParticipants([internal, p('boss@bluecypress.io')], ['bluecypress.io']);
+        const composition = ClassifyParticipants([internal, p('boss@northstar.example')], ['northstar.example']);
         expect(MatchesParticipantScope('AllInternal', composition)).toBe(true);
     });
 
     /** A parsed list must be usable directly by the classifier — no second normalisation step. */
     it('feeds ParseInternalDomains straight into ClassifyParticipants', () => {
-        const parsed = ParseInternalDomains('["@BlueCypress.IO"]', 'Default');
+        const parsed = ParseInternalDomains('["@Northstar.Example"]', 'Default');
         const composition = ClassifyParticipants([internal, external], parsed.Ok ? parsed.Domains : []);
         expect(composition).toEqual({ Internal: 1, External: 1, Unknown: 0 });
         expect(MatchesParticipantScope('Mixed', composition)).toBe(true);

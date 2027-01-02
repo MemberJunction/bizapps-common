@@ -9,7 +9,7 @@ classification (`participants.test.ts`), loading `InternalDomains` (`internal-do
 `engine.internal-domains.test.ts`), the Graph mapper, the recorded transport. Nothing pushes one
 fake email through `Common.SyncActivities` → engine → rules → database and checks the outcome.
 `demo/run-demo.mjs` calls `provider.Fetch` only — no rules, no writes. PR #415 states "Not run: the
-integration suite or a live mailbox." Go-live issue bc-aidp-next-golive#459 says nothing has ever
+integration suite or a live mailbox." Downstream rollout readiness noted that nothing has ever
 been synced from a live mailbox.
 
 We want the equivalent of **Stripe test mode** for developers: the same front door (the real action
@@ -73,7 +73,7 @@ Anti-goals (a failure even if it "works")
 | B | In-process vitest with a direct SQL provider calling the engine | Engine, rules, writes; no production change; faster | Skips the action and GraphQL layer — the path a real run takes |
 | Dropped | Engine over an in-memory fake data provider | Fast | Does not prove database writes |
 
-Soham picked **A** on 2026-11-12: it tests the real front door, and the risky part is small and off
+Approach **A** was selected on 2026-11-12: it tests the real front door, and the risky part is small and off
 by default.
 
 ## 5. Design (decided)
@@ -139,8 +139,8 @@ by default.
   `CredentialsRef = "sandbox:<scenario>"`; that one connection runs both the mail and the calendar
   pass. Names carry a run stamp, like `activities.checks.ts` A5.
 - **The rule set is a baseline, not the PROD rule set** (builder check, Q3). The PROD set is not
-  defined yet; it is #459 step 3 (internal domains from IT, confirmed by Johanna, authored with JB
-  and JS). The baseline: exclusions → `Exclude` + `AllInternal` → known-participant match →
+  defined yet; it is deployment-specific configuration (internal domains supplied by IT and
+  authored with stakeholders). The baseline: exclusions → `Exclude` + `AllInternal` → known-participant match →
   `DefaultQualificationPolicy = Exclude`, with no `Include` rules. Item 3 (mixed thread) is
   `Included` through the known-participant stage, because the customer is a COM-WORLD person with a
   ContactMethod (`stages.ts:106-192`). When the PROD set exists, add it as a second rule-set fixture
@@ -206,7 +206,7 @@ database.
 - One database per agent: a private database and a second MJAPI on its own port (the recipe in the
   developer's notes; `test:integration` from the root is broken — bizapps-common#286).
 - No migration and no new metadata expected. If one turns out to be needed, it needs a `minor`
-  changeset written by Soham.
+  changeset written by the maintainer.
 - Security review PR #390 is open on the sync entry points; this change must be described to it.
 
 ## 8. Calls made by the designer (check these)

@@ -97,8 +97,8 @@ export interface ActivityHybridSeedSummary {
 export function GetActivityHybridWorldFixtures(tag = 'COM-HYBRID'): ActivityHybridWorldFixtures {
     const organizations: HybridWorldOrganizationFixture[] = [
         { Key: 'ORG_RIV', Code: 'RIV', Name: `Riverside Advisory Group (${tag})`, OrganizationType: 'Non-Profit', ParentKey: null },
-        { Key: 'ORG_BCP', Code: 'BCP', Name: `Blue Cypress Press (${tag})`, OrganizationType: 'Corporation', ParentKey: null },
-        { Key: 'ORG_IMP', Code: 'IMP', Name: `Blue Cypress Imprint (${tag})`, OrganizationType: 'Corporation', ParentKey: 'ORG_BCP' },
+        { Key: 'ORG_BCP', Code: 'BCP', Name: `Beacon Cedar Press (${tag})`, OrganizationType: 'Corporation', ParentKey: null },
+        { Key: 'ORG_IMP', Code: 'IMP', Name: `Beacon Cedar Imprint (${tag})`, OrganizationType: 'Corporation', ParentKey: 'ORG_BCP' },
         { Key: 'ORG_HH', Code: 'HH', Name: `Harbor House Legal (${tag})`, OrganizationType: 'LLC', ParentKey: null },
         { Key: 'ORG_NGS', Code: 'NGS', Name: `Northgate Health Systems (${tag})`, OrganizationType: 'Educational Institution', ParentKey: null },
     ];
@@ -145,8 +145,8 @@ export function GetActivityHybridWorldFixtures(tag = 'COM-HYBRID'): ActivityHybr
         },
         {
             Key: 'ART_RENEWAL_PROP',
-            Name: `Blue Cypress Annual Renewal Proposal (${tag})`,
-            Description: 'Confidential pricing, expansion tiers, and renewal schedule for Blue Cypress Press.',
+            Name: `Beacon Cedar Annual Renewal Proposal (${tag})`,
+            Description: 'Confidential pricing, expansion tiers, and renewal schedule for Beacon Cedar Press.',
             Visibility: 'System Only',
             RestrictedToAuthorOnly: true,
         },
@@ -170,7 +170,7 @@ export function GetActivityHybridWorldFixtures(tag = 'COM-HYBRID'): ActivityHybr
         {
             Key: 'ACT_FAST_NOTE_2',
             ActivityTypeCode: 'Note',
-            Title: `[${tag}] Quick note on Blue Cypress Imprint print schedule`,
+            Title: `[${tag}] Quick note on Beacon Cedar Imprint print schedule`,
             Description: 'Imprint spring catalog deadline moved to Jan 15. Keep follow-up lightweight.',
             Details: JSON.stringify({ Channel: 'QuickNote', Priority: 'Normal', FastPath: true }),
             Direction: 'Internal',
@@ -254,7 +254,7 @@ export function GetActivityHybridWorldFixtures(tag = 'COM-HYBRID'): ActivityHybr
         {
             Key: 'ACT_FAST_EMAIL_2',
             ActivityTypeCode: 'Email',
-            Title: `[${tag}] Inbound billing question from Blue Cypress Press`,
+            Title: `[${tag}] Inbound billing question from Beacon Cedar Press`,
             Description: 'Received PO number #BCP-4419 for Q4 renewal billing.',
             Details: JSON.stringify({ MessageCount: 1, PONumber: 'BCP-4419', FastPath: true }),
             Direction: 'Inbound',
@@ -310,7 +310,7 @@ export function GetActivityHybridWorldFixtures(tag = 'COM-HYBRID'): ActivityHybr
         {
             Key: 'ACT_LINKED_EMAIL_1',
             ActivityTypeCode: 'Email',
-            Title: `[${tag}] Annual renewal package sent to Blue Cypress Press`,
+            Title: `[${tag}] Annual renewal package sent to Beacon Cedar Press`,
             Description: 'Dispatched multi-year renewal summary; restricted pricing doc linked via ArtifactID.',
             Details: JSON.stringify({ RenewalYear: 2027, RestrictedDoc: true, LinkedDocMode: 'OptIn' }),
             Direction: 'Outbound',

@@ -4,11 +4,11 @@
     "SHAPE NOT LIVE-CHECKED: the demo events were built from Microsoft's published schema and never compared",
     "with a live Graph response. These cases prove pipeline decisions, not Microsoft's shapes.",
     "",
-    "EXPECTED ON A TAGGED CONNECTION WITH Sources [\"Sandbox.OwnedAccounts\"] AND SkipTag \"No AIDP\":",
+    "EXPECTED ON A TAGGED CONNECTION WITH Sources [\"Sandbox.OwnedAccounts\"] AND SkipTag \"No CRM\":",
     "sbx-se1-owned: Included (an untagged meeting with an account the owner owns)",
     "sbx-se2-owned-private: Excluded (owned account, but the meeting is Private)",
     "sbx-se3-school: Excluded (a school meeting: no account)",
-    "sbx-se4-auto-then-skip: Included (captured automatically; the owner tags it \"No AIDP\" afterwards (standing-late))"
+    "sbx-se4-auto-then-skip: Included (captured automatically; the owner tags it \"No CRM\" afterwards (standing-late))"
   ],
   "mailbox": "rep@sandbox-internal.test",
   "capturedAt": "2026-11-12T00:00:00Z",

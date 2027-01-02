@@ -78,6 +78,11 @@ export interface ConsentPolicy {
 
 /** The key under `ActivitySyncConnection.Settings`. */
 export const CONSENT_SETTING = 'Consent';
+/**
+ * Default Outlook category tag when a Tagged connection omits `Settings.Consent.Tag`.
+ * Retained for backwards compatibility with existing connections that omit `Tag` so
+ * upgrading does not trigger withdrawal of previously consented items.
+ */
 export const DEFAULT_CONSENT_TAG = 'AIDP';
 export const DEFAULT_WITHDRAW_WINDOW_DAYS = DEFAULT_ACTIVITY_SYNC_LIMITS.Tuning.WithdrawWindowDays;
 /** Bounds the re-check of tagged items, so one run's cost has a ceiling. Reported when it binds. */
@@ -123,7 +128,7 @@ export function ConsentPolicyFromSettings(settings: string | null | undefined): 
         };
     }
     if (block === null || typeof block !== 'object' || Array.isArray(block)) {
-        return { Error: `Settings.${CONSENT_SETTING} must be an object like {"Mode":"Tagged","Tag":"AIDP"}.` };
+        return { Error: `Settings.${CONSENT_SETTING} must be an object like {"Mode":"Tagged","Tag":"CRM"}.` };
     }
     return policyFromBlock(block as Record<string, unknown>);
 }
@@ -180,7 +185,7 @@ function standingFromBlock(block: Record<string, unknown>, mode: ConsentMode, ta
     }
     const skip = typeof rawSkip === 'string' ? rawSkip.trim() : '';
     if (rawSkip !== undefined && !skip) {
-        return { Error: `Settings.${CONSENT_SETTING}.SkipTag must be a category name, e.g. "No AIDP".` };
+        return { Error: `Settings.${CONSENT_SETTING}.SkipTag must be a category name, e.g. "No CRM".` };
     }
     if (skip && skip.toLowerCase() === tag.toLowerCase()) {
         return { Error: `Settings.${CONSENT_SETTING}.SkipTag is the same category as Tag ("${tag}"); one category cannot mean both.` };

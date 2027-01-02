@@ -23,8 +23,8 @@ import {
 } from '../custom/live-mailbox-policy.js';
 
 const COMPLETE = {
-    [ENV_GROUP]: 'activity-sync-mailboxes@bluecypress.io',
-    [ENV_CONFIRMED_BY]: 'Josue Garcia',
+    [ENV_GROUP]: 'activity-sync-mailboxes@northstar.example',
+    [ENV_CONFIRMED_BY]: 'Jordan Rivera',
     [ENV_CONFIRMED_AT]: '2026-09-04T00:00:00Z',
 } as NodeJS.ProcessEnv;
 
@@ -61,8 +61,8 @@ describe('a fully configured host', () => {
         expect(HostLiveMailboxPolicy()).toEqual({
             Confirmed: true,
             Scope: 'RestrictedToGroup',
-            ScopedToGroup: 'activity-sync-mailboxes@bluecypress.io',
-            ConfirmedBy: 'Josue Garcia',
+            ScopedToGroup: 'activity-sync-mailboxes@northstar.example',
+            ConfirmedBy: 'Jordan Rivera',
             ConfirmedAt: new Date('2026-09-04T00:00:00Z'),
         });
     });
@@ -70,8 +70,8 @@ describe('a fully configured host', () => {
     it('trims surrounding whitespace rather than storing it', () => {
         LoadLiveMailboxPolicyFromEnv({
             ...COMPLETE,
-            [ENV_GROUP]: '  group@bluecypress.io  ',
-            [ENV_CONFIRMED_BY]: '  Josue  ',
+            [ENV_GROUP]: '  group@northstar.example  ',
+            [ENV_CONFIRMED_BY]: '  Jordan  ',
         } as NodeJS.ProcessEnv);
         // Narrowed rather than reached into. The attestation is a discriminated union and
         // `ScopedToGroup` exists on only one arm, so `?.ScopedToGroup` on the union does not
@@ -80,8 +80,8 @@ describe('a fully configured host', () => {
         if (held?.Scope !== 'RestrictedToGroup') {
             throw new Error(`expected a RestrictedToGroup attestation, got ${String(held?.Scope)}`);
         }
-        expect(held.ScopedToGroup).toBe('group@bluecypress.io');
-        expect(held.ConfirmedBy).toBe('Josue');
+        expect(held.ScopedToGroup).toBe('group@northstar.example');
+        expect(held.ConfirmedBy).toBe('Jordan');
     });
 
     /**
@@ -92,7 +92,7 @@ describe('a fully configured host', () => {
     it('records an accepted tenant-wide grant as tenant-wide, in the words it was accepted in', () => {
         const env = {
             [ENV_ACCEPTED_RISK]: 'No RBAC owner in this tenant; read scope accepted for the pilot.',
-            [ENV_CONFIRMED_BY]: 'Josue Garcia',
+            [ENV_CONFIRMED_BY]: 'Jordan Rivera',
             [ENV_CONFIRMED_AT]: '2026-09-04T00:00:00Z',
         } as NodeJS.ProcessEnv;
         expect(LoadLiveMailboxPolicyFromEnv(env)).toBe(true);
@@ -100,7 +100,7 @@ describe('a fully configured host', () => {
             Confirmed: true,
             Scope: 'TenantWideAccepted',
             AcceptedRisk: 'No RBAC owner in this tenant; read scope accepted for the pilot.',
-            ConfirmedBy: 'Josue Garcia',
+            ConfirmedBy: 'Jordan Rivera',
             ConfirmedAt: new Date('2026-09-04T00:00:00Z'),
         });
     });
@@ -129,7 +129,7 @@ describe('a partial configuration fails loudly instead of quietly staying off', 
      * choice rather than as a report of what is absent.
      */
     it('names what is missing, so the fix is obvious', () => {
-        const env = { [ENV_GROUP]: 'g@bluecypress.io' } as NodeJS.ProcessEnv;
+        const env = { [ENV_GROUP]: 'g@northstar.example' } as NodeJS.ProcessEnv;
         // Substrings rather than one regex: the two names can appear in either order, and a
         // regex that pinned the order would fail on a harmless rewording of the message.
         expect(() => LoadLiveMailboxPolicyFromEnv(env)).toThrow(ENV_CONFIRMED_BY);

@@ -41,7 +41,7 @@ function longEnough(text: string, minTermLength: number): boolean {
     return text.replace(/%/g, '').length >= minTermLength;
 }
 
-/** `@aqha.com` → `aqha.com`. Only a term that looks like part of an address gets a domain. */
+/** `@northstar.example` → `northstar.example`. Only a term that looks like part of an address gets a domain. */
 function emailDomainOf(term: string): string | null {
     if (!term.includes('@') && !term.includes('.')) {
         return null;

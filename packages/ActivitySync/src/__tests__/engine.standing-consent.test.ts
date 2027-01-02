@@ -122,7 +122,7 @@ async function run(consent: Record<string, unknown>, items: NormalizedItem[], co
     return { result, written, details, runRow, plugin, withdrawStanding };
 }
 
-const SOURCES = { Mode: 'Tagged', Tag: 'AIDP', SkipTag: 'No AIDP', Sources: ['Test.Owned'] };
+const SOURCES = { Mode: 'Tagged', Tag: 'CRM', SkipTag: 'No CRM', Sources: ['Test.Owned'] };
 
 describe('ActivitySyncEngine: standing consent from a named source', () => {
     beforeEach(() => {
@@ -151,7 +151,7 @@ describe('ActivitySyncEngine: standing consent from a named source', () => {
     });
 
     it('a connection with no Sources never resolves or asks a source, and decides as before', async () => {
-        const { result, written } = await run({ Mode: 'Tagged', Tag: 'AIDP' }, [mail('<m1@x>', 'buyer@acme.test'), mail('<m2@x>', 'pat@other.test', ['AIDP'])]);
+        const { result, written } = await run({ Mode: 'Tagged', Tag: 'CRM' }, [mail('<m1@x>', 'buyer@acme.test'), mail('<m2@x>', 'pat@other.test', ['CRM'])]);
         expect(result.Success).toBe(true);
         expect(requests).toHaveLength(0);
         expect(written).toEqual(['<m2@x>']);
@@ -167,7 +167,7 @@ describe('ActivitySyncEngine: standing consent from a named source', () => {
 
     it('a source that throws fails the run: nothing is read, no tag is processed, the watermark stays', async () => {
         answer = async () => { throw new Error('Sales Accounts read failed: timeout'); };
-        const { result, plugin, written, runRow } = await run(SOURCES, [mail('<m1@x>', 'pat@other.test', ['AIDP'])]);
+        const { result, plugin, written, runRow } = await run(SOURCES, [mail('<m1@x>', 'pat@other.test', ['CRM'])]);
         expect(result.Success).toBe(false);
         expect(result.WatermarkAdvancedTo).toBeNull();
         expect(result.Issues.join(' ')).toMatch(/Test\.Owned.*3f2504e0.*7c9e6679.*Sales Accounts read failed: timeout/);
@@ -178,7 +178,7 @@ describe('ActivitySyncEngine: standing consent from a named source', () => {
 
     it('issues from a source are reported and the run continues: the tag still works', async () => {
         answer = async () => ({ Domains: [], Issues: ['user 7c9e is not linked to an employee'] });
-        const { result, written } = await run(SOURCES, [mail('<m1@x>', 'buyer@acme.test'), mail('<m2@x>', 'pat@other.test', ['AIDP'])]);
+        const { result, written } = await run(SOURCES, [mail('<m1@x>', 'buyer@acme.test'), mail('<m2@x>', 'pat@other.test', ['CRM'])]);
         expect(result.Success, result.Issues.join(' | ')).toBe(true);
         expect(result.Issues.join(' ')).toMatch(/Test\.Owned.*not linked to an employee/);
         expect(written).toEqual(['<m2@x>']);
@@ -194,7 +194,7 @@ describe('ActivitySyncEngine: standing consent from a named source', () => {
     });
 
     it('a connection with no owner cannot have standing consent: reported, tag-only', async () => {
-        const { result, written } = await run(SOURCES, [mail('<m1@x>', 'buyer@acme.test'), mail('<m2@x>', 'pat@other.test', ['AIDP'])], { OwnerUserID: null });
+        const { result, written } = await run(SOURCES, [mail('<m1@x>', 'buyer@acme.test'), mail('<m2@x>', 'pat@other.test', ['CRM'])], { OwnerUserID: null });
         expect(result.Success).toBe(true);
         expect(requests).toHaveLength(0);
         expect(written).toEqual(['<m2@x>']);
@@ -202,7 +202,7 @@ describe('ActivitySyncEngine: standing consent from a named source', () => {
     });
 
     it('a skip-tagged item on an owned-account domain is never written', async () => {
-        const { written, details } = await run(SOURCES, [mail('<m1@x>', 'buyer@acme.test', ['No AIDP'])]);
+        const { written, details } = await run(SOURCES, [mail('<m1@x>', 'buyer@acme.test', ['No CRM'])]);
         expect(written).toEqual([]);
         expect(details[0]).toMatchObject({ Decision: 'Excluded', DecidedByStage: 'ConsentBlock' });
     });

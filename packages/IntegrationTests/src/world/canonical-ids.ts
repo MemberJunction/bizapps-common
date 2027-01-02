@@ -52,12 +52,12 @@ export interface CanonicalRelationshipDef {
 
 export const CANONICAL_ORGANIZATIONS: ReadonlyArray<CanonicalOrganizationDef> = [
     { ID: 'EBC342DF-150D-4E6F-863E-3B0A5655D085', Code: 'RIV', Name: 'Riverside Library', Type: 'Non-Profit', Email: `hello@riverside.${WORLD_EMAIL_DOMAIN}` },
-    { ID: '3D41DB88-EDE8-4251-AF34-83D26BCC0FE1', Code: 'BCP', Name: 'Blue Cypress Press', Type: 'Corporation', Email: `hello@bcp.${WORLD_EMAIL_DOMAIN}` },
+    { ID: '3D41DB88-EDE8-4251-AF34-83D26BCC0FE1', Code: 'BCP', Name: 'Beacon Cedar Press', Type: 'Corporation', Email: `hello@bcp.${WORLD_EMAIL_DOMAIN}` },
     { ID: 'D4FED8A5-72B4-4819-9DFA-F434BFB0148C', Code: 'HH', Name: 'Harbor House', Type: 'LLC', Email: `desk@harbor.${WORLD_EMAIL_DOMAIN}` },
     { ID: '7B9CFD7A-CAA8-497C-9864-74FB12471F05', Code: 'NGS', Name: 'Northgate Schools', Type: 'Educational Institution', Email: `office@ngs.${WORLD_EMAIL_DOMAIN}` },
     { ID: '1DD4D7E6-A607-43D5-832E-CE91742896A6', Code: 'SUM', Name: 'Summit University', Type: 'Educational Institution', Email: `hello@summit.${WORLD_EMAIL_DOMAIN}` },
     { ID: 'CC7C5321-59EA-450A-8107-21A1DB10C9AF', Code: 'ATL', Name: 'Atlas Athletics', Type: 'LLC', Email: `desk@atlas.${WORLD_EMAIL_DOMAIN}` },
-    { ID: 'FD073498-0D2E-4B9B-A75A-181F36CA8D69', Code: 'IMP', Name: 'Blue Cypress Imprint', Type: 'Corporation', Email: `imprint@bcp.${WORLD_EMAIL_DOMAIN}`, Parent: 'BCP' },
+    { ID: 'FD073498-0D2E-4B9B-A75A-181F36CA8D69', Code: 'IMP', Name: 'Beacon Cedar Imprint', Type: 'Corporation', Email: `imprint@bcp.${WORLD_EMAIL_DOMAIN}`, Parent: 'BCP' },
 ];
 
 export const CANONICAL_PEOPLE: ReadonlyArray<CanonicalPersonDef> = [
@@ -105,7 +105,7 @@ export const CANONICAL_PEOPLE: ReadonlyArray<CanonicalPersonDef> = [
 
 export const CANONICAL_ADDRESSES: ReadonlyArray<CanonicalAddressDef> = [
     { ID: '8FFC299A-0C80-4AF7-B3A8-AF491BA8A1EC', LinkID: 'EC2B9CE5-A94C-4DE5-89B0-7C2D26828895', Key: 'RIV-HQ', Line1: '100 River Walk', City: 'Riverside', State: 'CA', Postal: '92501', Org: 'RIV' },
-    { ID: 'F6FFD540-316C-40F3-B05D-616CFC151130', LinkID: 'F597E0D6-C85C-4EA1-9381-84E999D63C03', Key: 'BCP-HQ', Line1: '44 Cypress Lane', City: 'Santa Clara', State: 'CA', Postal: '95050', Org: 'BCP' },
+    { ID: 'F6FFD540-316C-40F3-B05D-616CFC151130', LinkID: 'F597E0D6-C85C-4EA1-9381-84E999D63C03', Key: 'BCP-HQ', Line1: '44 Cedar Lane', City: 'Santa Clara', State: 'CA', Postal: '95050', Org: 'BCP' },
     { ID: '38C6ECCB-57D2-4644-A7B8-6D09A9B29962', LinkID: '11A1378D-3969-46E8-8038-31ED549EC029', Key: 'HH-HQ', Line1: '12 Harbor Way', City: 'Oakland', State: 'CA', Postal: '94607', Org: 'HH' },
 ];
 

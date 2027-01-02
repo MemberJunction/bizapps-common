@@ -11,6 +11,7 @@ import {
     BlockReason,
     ConsentPolicyFromSettings,
     ContinuesThread,
+    DEFAULT_CONSENT_TAG,
     HasTag,
     IsSensitive,
     MergeConsentSweptThrough,
@@ -90,9 +91,9 @@ describe('ConsentPolicyFromSettings', () => {
         expect(ConsentPolicyFromSettings('{"StoreBody":"Full"}').Policy?.Mode).toBe('KnownContact');
     });
 
-    it('reads a Tagged block, defaulting the tag to AIDP', () => {
+    it('reads a Tagged block, defaulting the tag to DEFAULT_CONSENT_TAG', () => {
         const read = ConsentPolicyFromSettings('{"Consent":{"Mode":"Tagged"}}');
-        expect(read.Policy).toMatchObject({ Mode: 'Tagged', Tag: 'AIDP', WithdrawWindowDays: 30 });
+        expect(read.Policy).toMatchObject({ Mode: 'Tagged', Tag: DEFAULT_CONSENT_TAG, WithdrawWindowDays: 30 });
     });
 
     it.each([
@@ -126,9 +127,9 @@ describe('Graph signals', () => {
     });
 
     it('HasTag is case- and space-insensitive and ignores other categories', () => {
-        expect(HasTag({ categories: ['Personal', ' aidp '] }, 'AIDP')).toBe(true);
-        expect(HasTag({ categories: ['Personal'] }, 'AIDP')).toBe(false);
-        expect(HasTag({}, 'AIDP')).toBe(false);
+        expect(HasTag({ categories: ['Personal', ' crm '] }, 'CRM')).toBe(true);
+        expect(HasTag({ categories: ['Personal'] }, 'CRM')).toBe(false);
+        expect(HasTag({}, 'CRM')).toBe(false);
     });
 
     it('ReplyReferences reads References then In-Reply-To, oldest first and the direct parent last, deduplicated', () => {
@@ -210,7 +211,7 @@ describe('Graph signals', () => {
 });
 
 /**
- * KNOWN LIMIT, pinned so it cannot change unnoticed (rkihm-BC review, non-blocking finding; rollout note
+ * KNOWN LIMIT, pinned so it cannot change unnoticed (review non-blocking finding; rollout note
  * in the design doc, "Switching a connection from KnownContact to Tagged").
  *
  * A KnownContact run files an email under Graph's per-mailbox `id`. A Tagged run files the SAME email
@@ -227,7 +228,7 @@ describe('one email, two keys across a KnownContact → Tagged switch', () => {
             sentDateTime: '2026-11-10T10:00:00Z',
             from: { emailAddress: { address: CUSTOMER } },
             toRecipients: [{ emailAddress: { address: BOX } }],
-            categories: ['AIDP'],
+            categories: ['CRM'],
         };
         const issues: string[] = [];
         const asKnownContactWrites = MapGraphMessage(payload, BOX, issues);
@@ -241,57 +242,57 @@ describe('one email, two keys across a KnownContact → Tagged switch', () => {
 });
 
 describe('ResolveConsent', () => {
-    const quote = mail({ id: 'q', from: BOX, to: [CUSTOMER], tags: ['AIDP'] });
+    const quote = mail({ id: 'q', from: BOX, to: [CUSTOMER], tags: ['CRM'] });
 
     it('grants the tagged item and a proven reply to it', () => {
         const reply = mail({ id: 'r', from: CUSTOMER, to: [BOX], replyTo: '<q@x>', at: '2026-11-10T10:00:00Z' });
-        const grants = ResolveConsent([quote, reply], new Map(), 'AIDP', 'Message');
+        const grants = ResolveConsent([quote, reply], new Map(), 'CRM', 'Message');
         expect(grants.get('<q@x>')).toEqual({ Kind: 'Tag' });
         expect(grants.get('<r@x>')).toEqual({ Kind: 'Reply', Via: '<q@x>' });
     });
 
     it('a reply from the customer\'s personal Gmail is still proven (inbound may come from a new address)', () => {
         const fromPhone = mail({ id: 'g', from: 'nora.home@gmail.test', to: [BOX], replyTo: '<q@x>' });
-        expect(ResolveConsent([quote, fromPhone], new Map(), 'AIDP', 'Message').get('<g@x>')?.Kind).toBe('Reply');
+        expect(ResolveConsent([quote, fromPhone], new Map(), 'CRM', 'Message').get('<g@x>')?.Kind).toBe('Reply');
     });
 
     it('a shared conversationId alone proves nothing', () => {
         const sameThread = mail({ id: 'lunch', from: CUSTOMER, to: [BOX], subject: 'Re: Lunch' });
-        expect(ResolveConsent([quote, sameThread], new Map(), 'AIDP', 'Message').has('<lunch@x>')).toBe(false);
+        expect(ResolveConsent([quote, sameThread], new Map(), 'CRM', 'Message').has('<lunch@x>')).toBe(false);
     });
 
     it('a chain of replies settles in rounds, whatever order they arrive in', () => {
         const r2 = mail({ id: 'r2', from: BOX, to: [CUSTOMER], replyTo: '<r1@x>', at: '2026-11-10T11:00:00Z' });
         const r1 = mail({ id: 'r1', from: CUSTOMER, to: [BOX], replyTo: '<q@x>', at: '2026-11-10T10:00:00Z' });
-        const grants = ResolveConsent([r2, quote, r1], new Map(), 'AIDP', 'Message');
+        const grants = ResolveConsent([r2, quote, r1], new Map(), 'CRM', 'Message');
         expect(grants.get('<r2@x>')).toEqual({ Kind: 'Reply', Via: '<r1@x>' });
     });
 
     it('tagging a reply captures the earlier messages it names in References', () => {
         const original = mail({ id: 'o', from: BOX, to: [CUSTOMER] });
-        const taggedReply = mail({ id: 't', from: CUSTOMER, to: [BOX], tags: ['AIDP'], replyTo: '<o@x>', references: ['<o@x>'] });
-        expect(ResolveConsent([original, taggedReply], new Map(), 'AIDP', 'Message').get('<o@x>')).toEqual({ Kind: 'Ancestor', Via: '<t@x>' });
+        const taggedReply = mail({ id: 't', from: CUSTOMER, to: [BOX], tags: ['CRM'], replyTo: '<o@x>', references: ['<o@x>'] });
+        expect(ResolveConsent([original, taggedReply], new Map(), 'CRM', 'Message').get('<o@x>')).toEqual({ Kind: 'Ancestor', Via: '<t@x>' });
     });
 
     it('a reply proven by an earlier run\'s capture', () => {
         const prior = new Map<string, ConsentedMessage>([['<q@x>', { MessageId: '<q@x>', Participants: [BOX, CUSTOMER] }]]);
         const reply = mail({ id: 'r', from: BOX, to: [CUSTOMER], replyTo: '<q@x>' });
-        expect(ResolveConsent([reply], prior, 'AIDP', 'Message').get('<r@x>')?.Kind).toBe('Reply');
+        expect(ResolveConsent([reply], prior, 'CRM', 'Message').get('<r@x>')?.Kind).toBe('Reply');
     });
 
     it('calendar consent is the tag alone', () => {
         const event = { ...quote, Raw: { ...quote.Raw, categories: [] } };
-        expect(ResolveConsent([event], new Map(), 'AIDP', 'Calendar').size).toBe(0);
+        expect(ResolveConsent([event], new Map(), 'CRM', 'Calendar').size).toBe(0);
     });
 });
 
 describe('review fixes', () => {
     it('one message, two copies: the tagged copy wins whichever is read first', () => {
-        const tagged = mail({ id: 'a', from: BOX, to: [CUSTOMER], tags: ['AIDP'] });
+        const tagged = mail({ id: 'a', from: BOX, to: [CUSTOMER], tags: ['CRM'] });
         const plain = mail({ id: 'a', from: BOX, to: [CUSTOMER] });
-        expect(HasTag(PreferTaggedCopy(plain, tagged, 'AIDP').Raw, 'AIDP')).toBe(true);
-        expect(HasTag(PreferTaggedCopy(tagged, plain, 'AIDP').Raw, 'AIDP')).toBe(true);
-        expect(PreferTaggedCopy(undefined, plain, 'AIDP')).toBe(plain);
+        expect(HasTag(PreferTaggedCopy(plain, tagged, 'CRM').Raw, 'CRM')).toBe(true);
+        expect(HasTag(PreferTaggedCopy(tagged, plain, 'CRM').Raw, 'CRM')).toBe(true);
+        expect(PreferTaggedCopy(undefined, plain, 'CRM')).toBe(plain);
     });
 
     it('StableItem drops the blind copy from the participants AND from the raw payload stored as Details', () => {
@@ -305,14 +306,14 @@ describe('review fixes', () => {
 
     it('a tagged message cannot pull in a message from another conversation through References', () => {
         const privateNote = { ...mail({ id: 'private', from: BOX, to: [CUSTOMER] }), ExternalThreadID: 'conv-private' };
-        const tagged = mail({ id: 't', from: CUSTOMER, to: [BOX], tags: ['AIDP'], references: ['<private@x>'] });
-        expect(ResolveConsent([privateNote, tagged], new Map(), 'AIDP', 'Message').has('<private@x>')).toBe(false);
+        const tagged = mail({ id: 't', from: CUSTOMER, to: [BOX], tags: ['CRM'], references: ['<private@x>'] });
+        expect(ResolveConsent([privateNote, tagged], new Map(), 'CRM', 'Message').has('<private@x>')).toBe(false);
     });
 
     it('nor a message in the same conversation that shares nobody with it', () => {
         const other = mail({ id: 'o2', from: 'someone@else.test', to: ['another@else.test'] });
-        const tagged = mail({ id: 't2', from: CUSTOMER, to: ['x@customer.test'], tags: ['AIDP'], references: ['<o2@x>'] });
-        expect(ResolveConsent([other, tagged], new Map(), 'AIDP', 'Message').has('<o2@x>')).toBe(false);
+        const tagged = mail({ id: 't2', from: CUSTOMER, to: ['x@customer.test'], tags: ['CRM'], references: ['<o2@x>'] });
+        expect(ResolveConsent([other, tagged], new Map(), 'CRM', 'Message').has('<o2@x>')).toBe(false);
     });
 });
 
@@ -343,7 +344,7 @@ describe('ConsentStages', () => {
             KnownAddresses: new Map(known.map((a) => [a, { Address: a }])),
             Consent: grants,
             Kind: 'Message',
-            Tag: 'AIDP',
+            Tag: 'CRM',
         };
     }
 
@@ -359,7 +360,7 @@ describe('ConsentStages', () => {
     });
 
     it('a tagged draft is still blocked', async () => {
-        const draft = mail({ id: 'd', from: BOX, to: [CUSTOMER], tags: ['AIDP'], extra: { isDraft: true } });
+        const draft = mail({ id: 'd', from: BOX, to: [CUSTOMER], tags: ['CRM'], extra: { isDraft: true } });
         const verdict = await RunQualificationCascade(ConsentStages(), draft, ctx(new Map([['<d@x>', { Kind: 'Tag' }]])), 'Exclude');
         expect(verdict).toMatchObject({ Decision: 'Exclude', StageName: 'ConsentBlock' });
     });
@@ -374,7 +375,7 @@ describe('ConsentStages', () => {
     });
 
     it('an internal-only Exclude rule still wins over a tag', async () => {
-        const internal = mail({ id: 'i', from: BOX, to: ['colleague@internal.test'], tags: ['AIDP'] });
+        const internal = mail({ id: 'i', from: BOX, to: ['colleague@internal.test'], tags: ['CRM'] });
         const context = ctx(new Map([['<i@x>', { Kind: 'Tag' }]]));
         context.Rules = [
             { ID: 'r1', Sequence: 1, IsEnabled: true, Action: 'Exclude', Direction: null, DateFrom: null, DateTo: null, ParticipantScope: 'AllInternal', ActivitySyncRuleSetID: null, IncludeAttachments: false, MaxAttachmentBytes: null },

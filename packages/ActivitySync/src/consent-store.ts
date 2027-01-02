@@ -34,7 +34,7 @@ export interface ConsentRecord {
     ExternalThreadID: string | null;
     /** The stored Graph payload (`Activity.Details`), for the participants of a prior message. */
     Details: string | null;
-    /** e.g. `Tagged "AIDP" by the mailbox owner`, `Proven reply to <id>`. */
+    /** e.g. `Tagged "CRM" by the mailbox owner`, `Proven reply to <id>`. */
     Reason: string;
     /** When this connection last consented to it. Withdrawal windows on this, not on the message's date. */
     ConsentedAt: Date;

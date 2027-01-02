@@ -16,7 +16,7 @@ import { RegisterActivitySyncLimits, ResetActivitySyncLimits } from '../limits.c
 import { RecordedMessageTransport } from '../providers/RecordedMessageTransport.js';
 import type { ActivitySourceKind, ActivitySourceQuery, NormalizedItem, RawBatch } from '../types.js';
 
-const TAG = 'AIDP';
+const TAG = 'CRM';
 const BOX = 'rep@internal.test';
 const CONN1 = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const CONN2 = '3f2504e0-4f89-41d3-9a0c-0305e82c3302';
@@ -312,7 +312,7 @@ describe('Gather', () => {
     });
 
     /**
-     * rkihm-BC review, finding 2. More tagged items changed inside one second than one read returns, then
+     * Review finding 2. More tagged items changed inside one second than one read returns, then
      * one more tag half an hour later, over hourly runs. `SweptThrough` is carried between runs the way the
      * engine stores it (it never moves backwards).
      */
