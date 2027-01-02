@@ -9,11 +9,13 @@
 
 import { createHash } from 'node:crypto';
 import {
+    GetIndexRestrictedFieldNames,
+    OmitDeniedFieldKeys,
     ProjectEntityValuesForUser,
     RunView,
+    UserInfo,
     type EntityInfo,
     type IMetadataProvider,
-    type UserInfo,
 } from '@memberjunction/core';
 import {
     EscapeSQLString,
@@ -473,16 +475,137 @@ function isRecordExcluded(recordId: string | null | undefined, context: RecordDi
     );
 }
 
-function resolveReadableEntity(
+/**
+ * Constructs a synthetic single-role principal representing the digest's `ReaderRoleID` audience
+ * so evidence collection enforces the true `BuildUser ∩ ReaderRole` entity and field-level
+ * security intersection. Fails closed (`null`) if `ReaderRoleID` is blank or absent from
+ * `provider.Roles`.
+ *
+ * Mirrors `RecordDigestSecurityService.BuildAudiencePrincipal` in
+ * `MJ/packages/RecordDigests/engine/src/RecordDigestSecurityService.ts`. Switch to MJ's own
+ * helper once `@mj-biz-apps/common-server`'s MJ floor reaches `6.3.0-edge.9`.
+ */
+export function BuildDigestAudiencePrincipal(
+    readerRoleId: string,
+    provider: IMetadataProvider,
+): UserInfo | null {
+    const trimmed = (readerRoleId ?? '').trim();
+    if (!trimmed) {
+        return null;
+    }
+    const role = (provider.Roles ?? []).find((r) => UUIDsEqual(r.ID, trimmed));
+    if (!role) {
+        return null;
+    }
+    return new UserInfo(provider, {
+        ID: '00000000-0000-0000-0000-000000000000',
+        Name: `Audience:${role.Name}`,
+        Email: `audience-${role.ID}@system.local`,
+        Type: 'User',
+        IsActive: true,
+        UserRoles: [{ UserID: '00000000-0000-0000-0000-000000000000', RoleID: role.ID, Role: role.Name }],
+    });
+}
+
+/**
+ * Returns `true` when `entityInfo` declares any active read Row-Level Security filter
+ * (`EntityPermissionInfo.ReadRLSFilterID`) OR when entity/permissions metadata is missing or
+ * empty (failing closed so unloaded metadata never reads as "no row filter").
+ *
+ * Mirrors `RecordDigestSecurityService.EntityHasReadRLS` in
+ * `MJ/packages/RecordDigests/engine/src/RecordDigestSecurityService.ts`, strengthened to fail
+ * closed on missing/unloaded permissions metadata. Switch to MJ's helper once the Common MJ floor
+ * reaches `6.3.0-edge.9`.
+ */
+export function EntityHasReadRLSOrUnloadedPermissions(entityInfo: EntityInfo | null | undefined): boolean {
+    if (!entityInfo) {
+        return true;
+    }
+    const perms = entityInfo.Permissions;
+    if (!Array.isArray(perms) || perms.length === 0) {
+        return true;
+    }
+    return perms.some((p) => typeof p.ReadRLSFilterID === 'string' && p.ReadRLSFilterID.trim().length > 0);
+}
+
+/**
+ * Enforces the `BuildUser ∩ ReaderRole` entity and field-level security intersection on an
+ * evidence row before it enters digest synthesis or citations. Uses `@memberjunction/core`'s
+ * `ProjectEntityValuesForUser`, `GetIndexRestrictedFieldNames`, and `OmitDeniedFieldKeys`
+ * directly, plus explicit `Encrypt` and case-insensitive `ReadAccess === 'deny'` checks across
+ * the IS-A `ParentEntityInfo` chain.
+ *
+ * Mirrors `RecordDigestSecurityService.ProjectRowForBuildAndAudience` in
+ * `MJ/packages/RecordDigests/engine/src/RecordDigestSecurityService.ts`. Switch to MJ's helper
+ * once the Common MJ floor reaches `6.3.0-edge.9`.
+ */
+export function ProjectDigestRowForBuildAndAudience(
+    provider: IMetadataProvider,
+    entityInfo: EntityInfo,
+    row: Record<string, unknown>,
+    buildUser: UserInfo,
+    audienceUser: UserInfo | null,
+): Record<string, unknown> | null {
+    if (!audienceUser) {
+        return null;
+    }
+    if (!entityInfo.GetUserPermisions(buildUser).CanRead || !entityInfo.GetUserPermisions(audienceUser).CanRead) {
+        return null;
+    }
+    const buildProjected = ProjectEntityValuesForUser(provider, entityInfo, row, buildUser) ?? {};
+    const audienceProjected = ProjectEntityValuesForUser(provider, entityInfo, buildProjected, audienceUser) ?? {};
+    const restricted = GetIndexRestrictedFieldNames(entityInfo);
+    const restrictedLower = new Set<string>();
+    for (const name of restricted) {
+        restrictedLower.add(name.trim().toLowerCase());
+    }
+    let cursor: EntityInfo | null | undefined = entityInfo;
+    const visitedEntities = new Set<string>();
+    while (cursor) {
+        const key = (cursor.ID ?? cursor.Name ?? '').trim().toLowerCase();
+        if (key && visitedEntities.has(key)) break;
+        if (key) visitedEntities.add(key);
+        for (const field of cursor.Fields ?? []) {
+            if (field.Encrypt) {
+                restrictedLower.add(field.Name.trim().toLowerCase());
+                if (field.CodeName) restrictedLower.add(field.CodeName.trim().toLowerCase());
+                continue;
+            }
+            const rules = field.FieldPermissions ?? [];
+            if (rules.some((r) => (r.ReadAccess ?? '').trim().toLowerCase() === 'deny')) {
+                restrictedLower.add(field.Name.trim().toLowerCase());
+                if (field.CodeName) restrictedLower.add(field.CodeName.trim().toLowerCase());
+            }
+        }
+        cursor = cursor.ParentEntityInfo;
+    }
+    const afterIndexOmit = OmitDeniedFieldKeys(audienceProjected, restricted);
+    if (restrictedLower.size === 0) {
+        return afterIndexOmit;
+    }
+    const safeOut: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(afterIndexOmit)) {
+        if (!restrictedLower.has(k.trim().toLowerCase())) {
+            safeOut[k] = v;
+        }
+    }
+    return safeOut;
+}
+
+function resolveAudienceReadableEntity(
     provider: IMetadataProvider,
     entityName: string,
     buildUser: UserInfo,
+    audienceUser: UserInfo,
 ): EntityInfo | null {
     const entity = provider.EntityByName(entityName);
     if (!entity) {
         return null;
     }
-    if (!entity.GetUserPermisions(buildUser).CanRead) {
+    if (EntityHasReadRLSOrUnloadedPermissions(entity)) {
+        return null;
+    }
+    if (!entity.GetUserPermisions(buildUser).CanRead || !entity.GetUserPermisions(audienceUser).CanRead) {
         return null;
     }
     return entity;
@@ -493,15 +616,19 @@ function projectAllowedFields(
     entity: EntityInfo,
     rawRow: Record<string, unknown>,
     buildUser: UserInfo,
+    audienceUser: UserInfo,
     allowedFields: readonly string[],
-): Record<string, unknown> {
-    const flsProjected = ProjectEntityValuesForUser(provider, entity, rawRow, buildUser) ?? {};
+): Record<string, unknown> | null {
+    const projected = ProjectDigestRowForBuildAndAudience(provider, entity, rawRow, buildUser, audienceUser);
+    if (!projected) {
+        return null;
+    }
     if (!allowedFields || allowedFields.length === 0) {
-        return flsProjected;
+        return projected;
     }
     const allowSet = new Set(allowedFields.map((f) => f.trim().toLowerCase()));
     const filtered: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(flsProjected)) {
+    for (const [key, value] of Object.entries(projected)) {
         if (allowSet.has(key.toLowerCase())) {
             filtered[key] = value;
         }
@@ -593,7 +720,7 @@ function toSqlIsoTimestamp(epochMs: number): string {
  */
 export class CommonPersonRelationshipsDigestProvider implements RecordDigestSourceProviderContract {
     public readonly ProviderKey = COMMON_DIGEST_PROVIDER_KEYS.PERSON_RELATIONSHIPS;
-    public readonly ProviderVersion = '1.0.0';
+    public readonly ProviderVersion = '1.1.0';
     public readonly SupportedKinds = ['Plugin'] as const;
 
     public ValidateConfiguration(source: RecordDigestTypeSourceLike): RecordDigestSourceValidationResultLike {
@@ -631,26 +758,47 @@ export class CommonPersonRelationshipsDigestProvider implements RecordDigestSour
             return { Evidence: [], HeldCandidates: [], CostUSD: 0, RecordsExamined: 0, LimitHit: budget.LimitHit };
         }
 
+        const audienceUser = BuildDigestAudiencePrincipal(context.ReaderRoleID, context.Provider);
+        if (!audienceUser) {
+            return { Evidence: [], HeldCandidates: [], CostUSD: 0, RecordsExamined: 0 };
+        }
+
         const config = (parsePlainObjectConfig(context.Source.ConfigurationJSON) ?? {}) as PersonRelationshipsConfig;
         const relEntity = isEntityExcluded(ENTITY_RELATIONSHIPS, context)
             ? null
-            : resolveReadableEntity(context.Provider, ENTITY_RELATIONSHIPS, context.BuildUser);
+            : resolveAudienceReadableEntity(context.Provider, ENTITY_RELATIONSHIPS, context.BuildUser, audienceUser);
         const jfEntity = config.includeJobFunctions !== false && !isEntityExcluded(ENTITY_PERSON_JOB_FUNCTIONS, context)
-            ? resolveReadableEntity(context.Provider, ENTITY_PERSON_JOB_FUNCTIONS, context.BuildUser)
+            ? resolveAudienceReadableEntity(context.Provider, ENTITY_PERSON_JOB_FUNCTIONS, context.BuildUser, audienceUser)
             : null;
         const cmEntity = config.includePrimaryContactMethods !== false && !isEntityExcluded(ENTITY_CONTACT_METHODS, context)
-            ? resolveReadableEntity(context.Provider, ENTITY_CONTACT_METHODS, context.BuildUser)
+            ? resolveAudienceReadableEntity(context.Provider, ENTITY_CONTACT_METHODS, context.BuildUser, audienceUser)
             : null;
+        // Relationships display counterpart Organization and Person names via FromOrganization/ToOrganization
+        // and FromPerson/ToPerson; verify both counterpart entities are readable without read RLS.
+        const orgCounterpartEntity = isEntityExcluded(ENTITY_ORGANIZATIONS, context)
+            ? null
+            : resolveAudienceReadableEntity(context.Provider, ENTITY_ORGANIZATIONS, context.BuildUser, audienceUser);
+        const personCounterpartEntity = isEntityExcluded(ENTITY_PEOPLE, context)
+            ? null
+            : resolveAudienceReadableEntity(context.Provider, ENTITY_PEOPLE, context.BuildUser, audienceUser);
+        const orgCounterpartReadable = orgCounterpartEntity !== null;
+        const personCounterpartReadable = personCounterpartEntity !== null;
 
         const rv = RunView.FromMetadataProvider(context.Provider);
         const safeTargetId = EscapeSQLString(context.TargetRecordID);
         const observedAtISO = new Date().toISOString();
         const evidence: RecordDigestEvidenceItemLike[] = [];
-        const revDeps = buildRevocationDependencies(context.Source, [relEntity, jfEntity, cmEntity]);
+        const revDeps = buildRevocationDependencies(context.Source, [
+            relEntity,
+            jfEntity,
+            cmEntity,
+            orgCounterpartEntity,
+            personCounterpartEntity,
+        ]);
         let examined = 0;
         let timeExpired = false;
 
-        if (relEntity && examined < budget.SourceCap) {
+        if (relEntity && (orgCounterpartReadable || personCounterpartReadable) && examined < budget.SourceCap) {
             if (isDeadlineExpired(context)) {
                 timeExpired = true;
             } else {
@@ -692,7 +840,26 @@ export class CommonPersonRelationshipsDigestProvider implements RecordDigestSour
                         ) {
                             continue;
                         }
-                        const fields = projectAllowedFields(context.Provider, relEntity, raw, context.BuildUser, context.AllowedFields);
+                        const hasOrgCounterpart =
+                            Boolean(nonEmptyString(raw['FromOrganizationID'])) ||
+                            Boolean(nonEmptyString(raw['ToOrganizationID']));
+                        const hasOtherPersonCounterpart =
+                            (Boolean(nonEmptyString(raw['FromPersonID'])) && !UUIDsEqual(String(raw['FromPersonID']), context.TargetRecordID)) ||
+                            (Boolean(nonEmptyString(raw['ToPersonID'])) && !UUIDsEqual(String(raw['ToPersonID']), context.TargetRecordID));
+                        if ((hasOrgCounterpart && !orgCounterpartReadable) || (hasOtherPersonCounterpart && !personCounterpartReadable)) {
+                            continue;
+                        }
+                        const fields = projectAllowedFields(
+                            context.Provider,
+                            relEntity,
+                            raw,
+                            context.BuildUser,
+                            audienceUser,
+                            context.AllowedFields,
+                        );
+                        if (!fields) {
+                            continue;
+                        }
                         const sourceDateISO = parseDateISO(fields['__mj_UpdatedAt'] ?? fields['StartDate']);
                         if (isAfterCutoff(sourceDateISO, context.Profile.KnowledgeCutoffISO)) {
                             continue;
@@ -735,7 +902,7 @@ export class CommonPersonRelationshipsDigestProvider implements RecordDigestSour
                             TrustTier: context.Source.TrustTier,
                             IdentityStatus: 'Internal',
                             ConfidenceScore: 1.0,
-                            AccessRuleLabel: 'BizApps Common Relationship (RLS + FLS)',
+                            AccessRuleLabel: 'Relationship, visible to all readers',
                             ContentFingerprint: computeContentFingerprint(locator, excerpt, sourceDateISO),
                         });
                     }
@@ -777,7 +944,17 @@ export class CommonPersonRelationshipsDigestProvider implements RecordDigestSour
                         if (!rowId || isRecordExcluded(rowId, context)) {
                             continue;
                         }
-                        const fields = projectAllowedFields(context.Provider, jfEntity, raw, context.BuildUser, JOB_FUNCTION_SAFE_FIELDS);
+                        const fields = projectAllowedFields(
+                            context.Provider,
+                            jfEntity,
+                            raw,
+                            context.BuildUser,
+                            audienceUser,
+                            JOB_FUNCTION_SAFE_FIELDS,
+                        );
+                        if (!fields) {
+                            continue;
+                        }
                         const sourceDateISO = parseDateISO(fields['__mj_UpdatedAt']);
                         if (isAfterCutoff(sourceDateISO, context.Profile.KnowledgeCutoffISO)) {
                             continue;
@@ -809,7 +986,7 @@ export class CommonPersonRelationshipsDigestProvider implements RecordDigestSour
                             TrustTier: context.Source.TrustTier,
                             IdentityStatus: 'Internal',
                             ConfidenceScore: 1.0,
-                            AccessRuleLabel: 'BizApps Common Job Function (RLS + FLS)',
+                            AccessRuleLabel: 'Job function, visible to all readers',
                             ContentFingerprint: computeContentFingerprint(locator, excerpt, sourceDateISO),
                         });
                     }
@@ -851,7 +1028,17 @@ export class CommonPersonRelationshipsDigestProvider implements RecordDigestSour
                         if (!rowId || isRecordExcluded(rowId, context)) {
                             continue;
                         }
-                        const fields = projectAllowedFields(context.Provider, cmEntity, raw, context.BuildUser, CONTACT_METHOD_SAFE_FIELDS);
+                        const fields = projectAllowedFields(
+                            context.Provider,
+                            cmEntity,
+                            raw,
+                            context.BuildUser,
+                            audienceUser,
+                            CONTACT_METHOD_SAFE_FIELDS,
+                        );
+                        if (!fields) {
+                            continue;
+                        }
                         const sourceDateISO = parseDateISO(fields['__mj_UpdatedAt']);
                         if (isAfterCutoff(sourceDateISO, context.Profile.KnowledgeCutoffISO)) {
                             continue;
@@ -882,7 +1069,7 @@ export class CommonPersonRelationshipsDigestProvider implements RecordDigestSour
                             TrustTier: context.Source.TrustTier,
                             IdentityStatus: 'Internal',
                             ConfidenceScore: 1.0,
-                            AccessRuleLabel: 'BizApps Common Contact Method (RLS + FLS)',
+                            AccessRuleLabel: 'Primary contact method, visible to all readers',
                             ContentFingerprint: computeContentFingerprint(locator, excerpt, sourceDateISO),
                         });
                     }
@@ -925,7 +1112,7 @@ function resolvePersonRelationshipCounterpart(fields: Record<string, unknown>, t
  */
 export class CommonPartyActivitiesDigestProvider implements RecordDigestSourceProviderContract {
     public readonly ProviderKey = COMMON_DIGEST_PROVIDER_KEYS.PARTY_ACTIVITIES;
-    public readonly ProviderVersion = '1.0.0';
+    public readonly ProviderVersion = '1.1.0';
     public readonly SupportedKinds = ['Plugin'] as const;
 
     public ValidateConfiguration(source: RecordDigestTypeSourceLike): RecordDigestSourceValidationResultLike {
@@ -974,11 +1161,23 @@ export class CommonPartyActivitiesDigestProvider implements RecordDigestSourcePr
         if (isEntityExcluded(ENTITY_ACTIVITIES, context) || isEntityExcluded(ENTITY_ACTIVITY_LINKS, context)) {
             return { Evidence: [], HeldCandidates: [], CostUSD: 0, RecordsExamined: 0 };
         }
-        const linkEntity = resolveReadableEntity(context.Provider, ENTITY_ACTIVITY_LINKS, context.BuildUser);
-        const actEntity = resolveReadableEntity(context.Provider, ENTITY_ACTIVITIES, context.BuildUser);
+        const audienceUser = BuildDigestAudiencePrincipal(context.ReaderRoleID, context.Provider);
+        if (!audienceUser) {
+            return { Evidence: [], HeldCandidates: [], CostUSD: 0, RecordsExamined: 0 };
+        }
+        const rawLinkEntity = context.Provider.EntityByName(ENTITY_ACTIVITY_LINKS) ?? null;
+        const rawActEntity = context.Provider.EntityByName(ENTITY_ACTIVITIES) ?? null;
+        const linkEntity = resolveAudienceReadableEntity(context.Provider, ENTITY_ACTIVITY_LINKS, context.BuildUser, audienceUser);
+        const actEntity = resolveAudienceReadableEntity(context.Provider, ENTITY_ACTIVITIES, context.BuildUser, audienceUser);
         const targetEntity = context.Provider.EntityByName(context.TargetEntityName);
         if (!linkEntity || !actEntity || !targetEntity) {
-            return { Evidence: [], HeldCandidates: [], CostUSD: 0, RecordsExamined: 0 };
+            return {
+                Evidence: [],
+                HeldCandidates: [],
+                CostUSD: 0,
+                RecordsExamined: 0,
+                RevocationDependencies: buildRevocationDependencies(context.Source, [rawLinkEntity, rawActEntity]),
+            };
         }
 
         const revDeps = buildRevocationDependencies(context.Source, [linkEntity, actEntity]);
@@ -1128,7 +1327,17 @@ export class CommonPartyActivitiesDigestProvider implements RecordDigestSourcePr
             if (excludePrivate && nonEmptyString(raw['Visibility'])?.toLowerCase() === 'private') {
                 continue;
             }
-            const fields = projectAllowedFields(context.Provider, actEntity, raw, context.BuildUser, context.AllowedFields);
+            const fields = projectAllowedFields(
+                context.Provider,
+                actEntity,
+                raw,
+                context.BuildUser,
+                audienceUser,
+                context.AllowedFields,
+            );
+            if (!fields) {
+                continue;
+            }
             const sourceDateISO = parseDateISO(fields['StartedAt'] ?? fields['__mj_UpdatedAt']);
             if (isAfterCutoff(sourceDateISO, context.Profile.KnowledgeCutoffISO)) {
                 continue;
@@ -1176,7 +1385,7 @@ export class CommonPartyActivitiesDigestProvider implements RecordDigestSourcePr
                 TrustTier: context.Source.TrustTier,
                 IdentityStatus: 'Internal',
                 ConfidenceScore: 1.0,
-                AccessRuleLabel: 'BizApps Common Activity (Non-Private, RLS + FLS)',
+                AccessRuleLabel: 'Activity, visible to all readers',
                 ContentFingerprint: computeContentFingerprint(locator, excerpt, sourceDateISO),
             });
         }
@@ -1198,7 +1407,7 @@ export class CommonPartyActivitiesDigestProvider implements RecordDigestSourcePr
  */
 export class CommonOrgPeopleDigestProvider implements RecordDigestSourceProviderContract {
     public readonly ProviderKey = COMMON_DIGEST_PROVIDER_KEYS.ORG_PEOPLE;
-    public readonly ProviderVersion = '1.0.0';
+    public readonly ProviderVersion = '1.1.0';
     public readonly SupportedKinds = ['Plugin'] as const;
 
     public ValidateConfiguration(source: RecordDigestTypeSourceLike): RecordDigestSourceValidationResultLike {
@@ -1237,14 +1446,20 @@ export class CommonOrgPeopleDigestProvider implements RecordDigestSourceProvider
         if (isEntityExcluded(ENTITY_RELATIONSHIPS, context) || isEntityExcluded(ENTITY_PEOPLE, context)) {
             return { Evidence: [], HeldCandidates: [], CostUSD: 0, RecordsExamined: 0 };
         }
-        const relEntity = resolveReadableEntity(context.Provider, ENTITY_RELATIONSHIPS, context.BuildUser);
-        if (!relEntity) {
+        const audienceUser = BuildDigestAudiencePrincipal(context.ReaderRoleID, context.Provider);
+        if (!audienceUser) {
+            return { Evidence: [], HeldCandidates: [], CostUSD: 0, RecordsExamined: 0 };
+        }
+        const relEntity = resolveAudienceReadableEntity(context.Provider, ENTITY_RELATIONSHIPS, context.BuildUser, audienceUser);
+        // Affiliated person names are displayed via FromPerson/ToPerson; verify People is also readable without read RLS.
+        const peopleEntity = resolveAudienceReadableEntity(context.Provider, ENTITY_PEOPLE, context.BuildUser, audienceUser);
+        if (!relEntity || !peopleEntity) {
             return { Evidence: [], HeldCandidates: [], CostUSD: 0, RecordsExamined: 0 };
         }
 
         const config = (parsePlainObjectConfig(context.Source.ConfigurationJSON) ?? {}) as OrgPeopleConfig;
         const activeFirst = config.activeFirst !== false;
-        const revDeps = buildRevocationDependencies(context.Source, [relEntity]);
+        const revDeps = buildRevocationDependencies(context.Source, [relEntity, peopleEntity]);
         if (isDeadlineExpired(context)) {
             return { Evidence: [], HeldCandidates: [], CostUSD: 0, RecordsExamined: 0, LimitHit: 'Time Limit', RevocationDependencies: revDeps };
         }
@@ -1287,7 +1502,17 @@ export class CommonOrgPeopleDigestProvider implements RecordDigestSourceProvider
             if (!rowId || isRecordExcluded(rowId, context) || isRecordExcluded(personId, context)) {
                 continue;
             }
-            const fields = projectAllowedFields(context.Provider, relEntity, raw, context.BuildUser, context.AllowedFields);
+            const fields = projectAllowedFields(
+                context.Provider,
+                relEntity,
+                raw,
+                context.BuildUser,
+                audienceUser,
+                context.AllowedFields,
+            );
+            if (!fields) {
+                continue;
+            }
             const sourceDateISO = parseDateISO(fields['__mj_UpdatedAt'] ?? fields['StartDate']);
             if (isAfterCutoff(sourceDateISO, context.Profile.KnowledgeCutoffISO)) {
                 continue;
@@ -1333,7 +1558,7 @@ export class CommonOrgPeopleDigestProvider implements RecordDigestSourceProvider
                 TrustTier: context.Source.TrustTier,
                 IdentityStatus: 'Internal',
                 ConfidenceScore: 1.0,
-                AccessRuleLabel: 'BizApps Common Organization People (RLS + FLS)',
+                AccessRuleLabel: 'Affiliated person, visible to all readers',
                 ContentFingerprint: computeContentFingerprint(locator, excerpt, sourceDateISO),
             });
         }
@@ -1355,7 +1580,7 @@ export class CommonOrgPeopleDigestProvider implements RecordDigestSourceProvider
  */
 export class CommonOrgRelationshipsDigestProvider implements RecordDigestSourceProviderContract {
     public readonly ProviderKey = COMMON_DIGEST_PROVIDER_KEYS.ORG_RELATIONSHIPS;
-    public readonly ProviderVersion = '1.0.0';
+    public readonly ProviderVersion = '1.1.0';
     public readonly SupportedKinds = ['Plugin'] as const;
 
     public ValidateConfiguration(source: RecordDigestTypeSourceLike): RecordDigestSourceValidationResultLike {
@@ -1388,15 +1613,21 @@ export class CommonOrgRelationshipsDigestProvider implements RecordDigestSourceP
         if (budget.LimitHit || budget.SourceCap <= 0) {
             return { Evidence: [], HeldCandidates: [], CostUSD: 0, RecordsExamined: 0, LimitHit: budget.LimitHit };
         }
-        if (isEntityExcluded(ENTITY_RELATIONSHIPS, context)) {
+        if (isEntityExcluded(ENTITY_RELATIONSHIPS, context) || isEntityExcluded(ENTITY_ORGANIZATIONS, context)) {
             return { Evidence: [], HeldCandidates: [], CostUSD: 0, RecordsExamined: 0 };
         }
-        const relEntity = resolveReadableEntity(context.Provider, ENTITY_RELATIONSHIPS, context.BuildUser);
-        if (!relEntity) {
+        const audienceUser = BuildDigestAudiencePrincipal(context.ReaderRoleID, context.Provider);
+        if (!audienceUser) {
+            return { Evidence: [], HeldCandidates: [], CostUSD: 0, RecordsExamined: 0 };
+        }
+        const relEntity = resolveAudienceReadableEntity(context.Provider, ENTITY_RELATIONSHIPS, context.BuildUser, audienceUser);
+        // Counterpart organization names are displayed via FromOrganization/ToOrganization; verify Organizations is also readable without read RLS.
+        const orgsEntity = resolveAudienceReadableEntity(context.Provider, ENTITY_ORGANIZATIONS, context.BuildUser, audienceUser);
+        if (!relEntity || !orgsEntity) {
             return { Evidence: [], HeldCandidates: [], CostUSD: 0, RecordsExamined: 0 };
         }
 
-        const revDeps = buildRevocationDependencies(context.Source, [relEntity]);
+        const revDeps = buildRevocationDependencies(context.Source, [relEntity, orgsEntity]);
         if (isDeadlineExpired(context)) {
             return { Evidence: [], HeldCandidates: [], CostUSD: 0, RecordsExamined: 0, LimitHit: 'Time Limit', RevocationDependencies: revDeps };
         }
@@ -1441,7 +1672,17 @@ export class CommonOrgRelationshipsDigestProvider implements RecordDigestSourceP
             if (!rowId || isRecordExcluded(rowId, context) || isRecordExcluded(otherOrgId, context)) {
                 continue;
             }
-            const fields = projectAllowedFields(context.Provider, relEntity, raw, context.BuildUser, context.AllowedFields);
+            const fields = projectAllowedFields(
+                context.Provider,
+                relEntity,
+                raw,
+                context.BuildUser,
+                audienceUser,
+                context.AllowedFields,
+            );
+            if (!fields) {
+                continue;
+            }
             const sourceDateISO = parseDateISO(fields['__mj_UpdatedAt'] ?? fields['StartDate']);
             if (isAfterCutoff(sourceDateISO, context.Profile.KnowledgeCutoffISO)) {
                 continue;
@@ -1482,7 +1723,7 @@ export class CommonOrgRelationshipsDigestProvider implements RecordDigestSourceP
                 TrustTier: context.Source.TrustTier,
                 IdentityStatus: 'Internal',
                 ConfidenceScore: 1.0,
-                AccessRuleLabel: 'BizApps Common Organization Relationship (RLS + FLS)',
+                AccessRuleLabel: 'Organization relationship, visible to all readers',
                 ContentFingerprint: computeContentFingerprint(locator, excerpt, sourceDateISO),
             });
         }
