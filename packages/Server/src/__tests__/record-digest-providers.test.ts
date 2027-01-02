@@ -10,6 +10,7 @@ import type {
     mjBizAppsCommonPersonJobFunctionEntity,
 } from '@mj-biz-apps/common-entities';
 import {
+    BuildDigestAudiencePrincipal,
     COMMON_DIGEST_OWNER_APP,
     COMMON_DIGEST_PROVIDER_KEYS,
     COMMON_DIGEST_TYPE_KEYS,
@@ -18,6 +19,8 @@ import {
     CommonPartyActivitiesDigestProvider,
     CommonPersonRelationshipsDigestProvider,
     CreateCommonRecordDigestProviders,
+    EntityHasReadRLSOrUnloadedPermissions,
+    ProjectDigestRowForBuildAndAudience,
     RegisterCommonRecordDigestProviders,
     SanitizeDigestEvidenceText,
     type RecordDigestCollectionContextLike,
@@ -63,37 +66,54 @@ function makeMockUser(id = 'U1000000-0000-4000-8000-000000000001'): UserInfo {
     return user as UserInfo;
 }
 
+const UI_ROLE_ID = 'R1000000-0000-4000-8000-000000000001';
+
 /**
- * Faithful EntityInfo fixture implementing the exact FLS hooks consumed by
- * `@memberjunction/core`'s `ProjectEntityValuesForUser` (`FieldLevelSecurityApplies`
- * + `GetDeniedReadFields` on published `@memberjunction/core`, and
- * `EffectiveReadFieldSecurityApplies` + `GetEffectiveDeniedReadFields` on MJ `next`).
+ * Faithful EntityInfo fixture implementing the FLS & permissions hooks consumed by
+ * `@memberjunction/core`'s `ProjectEntityValuesForUser` and the digest audience checks.
  */
 function makeMockEntity(
     name: string,
-    opts?: { canRead?: boolean; deniedReadFields?: string[] },
+    opts?: {
+        canRead?: boolean;
+        canReadForUser?: (user: UserInfo) => boolean;
+        deniedReadFields?: string[];
+        readRLSFilterID?: string | null;
+        permissions?: Array<{ RoleID: string; CanRead: boolean; ReadRLSFilterID?: string | null }>;
+    },
 ): EntityInfo {
     const canRead = opts?.canRead ?? true;
     const deniedSet = new Set((opts?.deniedReadFields ?? []).map((f) => f.toLowerCase()));
     const hasDenied = deniedSet.size > 0;
+    const perms = opts?.permissions ?? [{ RoleID: UI_ROLE_ID, CanRead: canRead, ReadRLSFilterID: opts?.readRLSFilterID ?? null }];
     const stub = {
         ID: ENTITY_IDS[name] ?? 'E9999999-0000-4000-8000-000000000000',
         Name: name,
         Fields: [],
+        Permissions: perms,
         FieldLevelSecurityApplies: hasDenied,
         GetDeniedReadFields: () => deniedSet,
         EffectiveReadFieldSecurityApplies: hasDenied,
         GetEffectiveDeniedReadFields: () => deniedSet,
-        GetUserPermisions: () => ({ CanRead: canRead, CanCreate: false, CanUpdate: false, CanDelete: false }),
+        GetUserPermisions: (u: UserInfo) => ({
+            CanRead: opts?.canReadForUser ? opts.canReadForUser(u) : canRead,
+            CanCreate: false,
+            CanUpdate: false,
+            CanDelete: false,
+        }),
     };
     return stub as unknown as EntityInfo;
 }
 
-function makeMockProvider(entities: Record<string, EntityInfo>): IMetadataProvider {
+function makeMockProvider(
+    entities: Record<string, EntityInfo>,
+    roles: Array<{ ID: string; Name: string }> = [{ ID: UI_ROLE_ID, Name: 'UI' }],
+): IMetadataProvider {
     const list = Object.values(entities);
     const byName = new Map(Object.entries(entities).map(([k, v]) => [k.toLowerCase(), v]));
     const stub = {
         Entities: list,
+        Roles: roles,
         EntityByName: (name: string) => byName.get(name.toLowerCase()),
         EntityByID: (id: string) => list.find((e) => UUIDsEqual(e.ID, id)),
     };
@@ -275,6 +295,7 @@ describe('BizApps Common Record Digest metadata & source providers', () => {
     it('enforces real ProjectEntityValuesForUser FLS stripping and AllowedFields on ICF Person data', async () => {
         const provider = makeMockProvider({
             'MJ_BizApps_Common: People': makeMockEntity('MJ_BizApps_Common: People'),
+            'MJ_BizApps_Common: Organizations': makeMockEntity('MJ_BizApps_Common: Organizations'),
             // FLS denies reading `Title` on Relationships for this restricted user
             'MJ_BizApps_Common: Relationships': makeMockEntity('MJ_BizApps_Common: Relationships', {
                 deniedReadFields: ['Title'],
@@ -757,5 +778,239 @@ describe('BizApps Common Record Digest metadata & source providers', () => {
     it('strips scripts, styles, iframes, and control chars linearly in SanitizeDigestEvidenceText', () => {
         const dirty = 'Hello <script type="text/javascript">evil()</script><style>body{}</style><b>ICF</b>\u0007 world';
         expect(SanitizeDigestEvidenceText(dirty)).toBe('Hello ICF world');
+    });
+
+    describe('MJ shared-digest audience rule parity, RLS-before-query gate, and counterpart entity checks', () => {
+        it('mirrors MJ RecordDigestSecurityService helper parity (BuildAudiencePrincipal, EntityHasReadRLS fail-closed, Deny-wins, Encrypt, IS-A ParentEntityInfo walk)', () => {
+            const readerRoleId = '11111111-1111-4111-8111-111111111111';
+            const denyRoleId = '22222222-2222-4222-8222-222222222222';
+            const mockProvider = {
+                Roles: [
+                    { ID: readerRoleId, Name: 'UI' },
+                    { ID: denyRoleId, Name: 'RestrictedReader' },
+                ],
+            } as unknown as IMetadataProvider;
+
+            expect(BuildDigestAudiencePrincipal('', mockProvider)).toBeNull();
+            expect(BuildDigestAudiencePrincipal('99999999-9999-4999-8999-999999999999', mockProvider)).toBeNull();
+            const audienceUser = BuildDigestAudiencePrincipal(readerRoleId, mockProvider);
+            expect(audienceUser).not.toBeNull();
+            expect(audienceUser?.Type).toBe('User');
+            expect(audienceUser?.UserRoles?.length).toBe(1);
+
+            // Missing entity or unloaded/empty Permissions fails closed
+            expect(EntityHasReadRLSOrUnloadedPermissions(null)).toBe(true);
+            expect(EntityHasReadRLSOrUnloadedPermissions(makeMockEntity('MJ_BizApps_Common: Activities', { permissions: [] }))).toBe(true);
+            expect(EntityHasReadRLSOrUnloadedPermissions(makeMockEntity('MJ_BizApps_Common: Relationships', { readRLSFilterID: null }))).toBe(false);
+            expect(EntityHasReadRLSOrUnloadedPermissions(makeMockEntity('MJ_BizApps_Common: Activities', { readRLSFilterID: 'A1111111-1111-4111-8111-111111111111' }))).toBe(true);
+
+            // Audience lacks CanRead even when BuildUser is Owner -> returns null
+            const ownerUser = { ID: 'owner-1', Type: 'Owner', UserRoles: [] } as unknown as UserInfo;
+            const ownerOnlyEntity = makeMockEntity('MJ_BizApps_Common: Relationships', {
+                canReadForUser: (u) => u.Type === 'Owner',
+            });
+            expect(
+                ProjectDigestRowForBuildAndAudience(mockProvider, ownerOnlyEntity, { ID: 'r-1', Title: 'Secret' }, ownerUser, audienceUser),
+            ).toBeNull();
+
+            // Multi-role Deny-wins (case-insensitive 'deny'), Encrypt: true, and IS-A ParentEntityInfo walk (cycle-guarded)
+            const multiRoleBuildUser = {
+                ID: 'user-multi',
+                Type: 'User',
+                UserRoles: [
+                    { RoleID: readerRoleId, Role: 'UI' },
+                    { RoleID: denyRoleId, Role: 'RestrictedReader' },
+                ],
+            } as unknown as UserInfo;
+
+            const parentEntity: Record<string, unknown> = {
+                ID: 'E0000000-0000-4000-8000-000000000001',
+                Name: 'ParentContacts',
+                Fields: [
+                    { Name: 'ParentTaxID', CodeName: 'ParentTaxID', Encrypt: true, FieldPermissions: [] },
+                    {
+                        Name: 'ParentSecretNote',
+                        CodeName: 'ParentSecretNote',
+                        Encrypt: false,
+                        FieldPermissions: [{ RoleID: denyRoleId, ReadAccess: 'DENY' }],
+                    },
+                ],
+                ParentEntityInfo: null,
+            };
+            const childEntity = {
+                ID: 'E0000000-0000-4000-8000-000000000002',
+                Name: 'Contacts',
+                EnableFieldLevelSecurity: true,
+                Fields: [
+                    { Name: 'ID', CodeName: 'ID', Encrypt: false, FieldPermissions: [] },
+                    { Name: 'FullName', CodeName: 'FullName', Encrypt: false, FieldPermissions: [] },
+                    { Name: 'SSN', CodeName: 'SSN', Encrypt: true, FieldPermissions: [] },
+                    {
+                        Name: 'Compensation',
+                        CodeName: 'Compensation',
+                        Encrypt: false,
+                        FieldPermissions: [
+                            { RoleID: readerRoleId, ReadAccess: 'Allow' },
+                            { RoleID: denyRoleId, ReadAccess: 'deny' },
+                        ],
+                    },
+                ],
+                ParentEntityInfo: parentEntity,
+                GetUserPermisions: () => ({ CanRead: true }),
+            } as unknown as EntityInfo;
+            parentEntity['ParentEntityInfo'] = childEntity;
+
+            const projected = ProjectDigestRowForBuildAndAudience(
+                mockProvider,
+                childEntity,
+                {
+                    ID: 'c-1',
+                    FullName: 'Amelie Laurent',
+                    SSN: '123-45-6789',
+                    Compensation: 250000,
+                    ParentTaxID: 'TAX-99',
+                    ParentSecretNote: 'Private parent note',
+                },
+                multiRoleBuildUser,
+                audienceUser,
+            );
+            expect(projected).not.toBeNull();
+            expect(projected?.['FullName']).toBe('Amelie Laurent');
+            expect(projected).not.toHaveProperty('SSN');
+            expect(projected).not.toHaveProperty('Compensation');
+            expect(projected).not.toHaveProperty('ParentTaxID');
+            expect(projected).not.toHaveProperty('ParentSecretNote');
+        });
+
+        it('skips Activities before issuing any RunView query when Activities or Activity Links carry ReadRLSFilterID or unloaded permissions', async () => {
+            for (const caseEntities of [
+                {
+                    'MJ_BizApps_Common: Organizations': makeMockEntity('MJ_BizApps_Common: Organizations'),
+                    'MJ_BizApps_Common: Activities': makeMockEntity('MJ_BizApps_Common: Activities', { readRLSFilterID: 'F1111111-1111-4111-8111-111111111111' }),
+                    'MJ_BizApps_Common: Activity Links': makeMockEntity('MJ_BizApps_Common: Activity Links'),
+                },
+                {
+                    'MJ_BizApps_Common: Organizations': makeMockEntity('MJ_BizApps_Common: Organizations'),
+                    'MJ_BizApps_Common: Activities': makeMockEntity('MJ_BizApps_Common: Activities'),
+                    'MJ_BizApps_Common: Activity Links': makeMockEntity('MJ_BizApps_Common: Activity Links', { readRLSFilterID: 'F2222222-2222-4222-8222-222222222222' }),
+                },
+                {
+                    'MJ_BizApps_Common: Organizations': makeMockEntity('MJ_BizApps_Common: Organizations'),
+                    'MJ_BizApps_Common: Activities': makeMockEntity('MJ_BizApps_Common: Activities', { permissions: [] }),
+                    'MJ_BizApps_Common: Activity Links': makeMockEntity('MJ_BizApps_Common: Activity Links'),
+                },
+            ]) {
+                runViewMock.mockClear();
+                const res = await new CommonPartyActivitiesDigestProvider().Collect(
+                    makeContext({
+                        TargetEntityName: 'MJ_BizApps_Common: Organizations',
+                        TargetRecordID: ORG_CROWFEATHER_ID,
+                        Provider: makeMockProvider(caseEntities),
+                        Source: {
+                            SourceKey: COMMON_DIGEST_PROVIDER_KEYS.PARTY_ACTIVITIES,
+                            OwnerApp: COMMON_DIGEST_OWNER_APP,
+                            Kind: 'Plugin',
+                            ProviderKey: COMMON_DIGEST_PROVIDER_KEYS.PARTY_ACTIVITIES,
+                            TrustTier: 'High',
+                            Enabled: true,
+                        },
+                    }),
+                );
+                expect(res.Evidence).toEqual([]);
+                expect(res.RecordsExamined).toBe(0);
+                expect(runViewMock).not.toHaveBeenCalled();
+            }
+        });
+
+        it('enforces counterpart entity read/RLS checks on common.org.people, common.org.relationships, and common.person.relationships', async () => {
+            // 1. common.org.people skips with 0 queries when People has ReadRLSFilterID
+            runViewMock.mockClear();
+            const orgPeopleRes = await new CommonOrgPeopleDigestProvider().Collect(
+                makeContext({
+                    TargetEntityName: 'MJ_BizApps_Common: Organizations',
+                    TargetRecordID: ORG_CROWFEATHER_ID,
+                    Provider: makeMockProvider({
+                        'MJ_BizApps_Common: Organizations': makeMockEntity('MJ_BizApps_Common: Organizations'),
+                        'MJ_BizApps_Common: Relationships': makeMockEntity('MJ_BizApps_Common: Relationships'),
+                        'MJ_BizApps_Common: People': makeMockEntity('MJ_BizApps_Common: People', { readRLSFilterID: 'F3333333-3333-4333-8333-333333333333' }),
+                    }),
+                    Source: {
+                        SourceKey: COMMON_DIGEST_PROVIDER_KEYS.ORG_PEOPLE,
+                        OwnerApp: COMMON_DIGEST_OWNER_APP,
+                        Kind: 'Plugin',
+                        ProviderKey: COMMON_DIGEST_PROVIDER_KEYS.ORG_PEOPLE,
+                        TrustTier: 'High',
+                        Enabled: true,
+                    },
+                }),
+            );
+            expect(orgPeopleRes.Evidence).toEqual([]);
+            expect(runViewMock).not.toHaveBeenCalled();
+
+            // 2. common.org.relationships skips with 0 queries when Organizations has ReadRLSFilterID
+            runViewMock.mockClear();
+            const orgRelsRes = await new CommonOrgRelationshipsDigestProvider().Collect(
+                makeContext({
+                    TargetEntityName: 'MJ_BizApps_Common: Organizations',
+                    TargetRecordID: ORG_CROWFEATHER_ID,
+                    Provider: makeMockProvider({
+                        'MJ_BizApps_Common: Organizations': makeMockEntity('MJ_BizApps_Common: Organizations', { readRLSFilterID: 'F4444444-4444-4444-8444-444444444444' }),
+                        'MJ_BizApps_Common: Relationships': makeMockEntity('MJ_BizApps_Common: Relationships'),
+                    }),
+                    Source: {
+                        SourceKey: COMMON_DIGEST_PROVIDER_KEYS.ORG_RELATIONSHIPS,
+                        OwnerApp: COMMON_DIGEST_OWNER_APP,
+                        Kind: 'Plugin',
+                        ProviderKey: COMMON_DIGEST_PROVIDER_KEYS.ORG_RELATIONSHIPS,
+                        TrustTier: 'High',
+                        Enabled: true,
+                    },
+                }),
+            );
+            expect(orgRelsRes.Evidence).toEqual([]);
+            expect(runViewMock).not.toHaveBeenCalled();
+
+            // 3. common.person.relationships drops Organization-counterpart rows when Organizations has ReadRLSFilterID
+            runViewMock.mockReset();
+            runViewMock.mockResolvedValueOnce({
+                Success: true,
+                Results: [
+                    {
+                        ID: REL_ELENA_EMP_ID,
+                        RelationshipType: 'Employment',
+                        FromPersonID: PERSON_ELENA_ID,
+                        ToOrganizationID: ORG_CROWFEATHER_ID,
+                        ToOrganization: 'Hidden Org Name',
+                        Status: 'Active',
+                        __mj_UpdatedAt: '2026-04-12T16:30:00Z',
+                    },
+                ],
+                RowCount: 1,
+                TotalRowCount: 1,
+                ExecutionTime: 1,
+                ErrorMessage: '',
+            });
+            const personRelRes = await new CommonPersonRelationshipsDigestProvider().Collect(
+                makeContext({
+                    TargetEntityName: 'MJ_BizApps_Common: People',
+                    TargetRecordID: PERSON_ELENA_ID,
+                    Provider: makeMockProvider({
+                        'MJ_BizApps_Common: People': makeMockEntity('MJ_BizApps_Common: People'),
+                        'MJ_BizApps_Common: Organizations': makeMockEntity('MJ_BizApps_Common: Organizations', { readRLSFilterID: 'F5555555-5555-4555-8555-555555555555' }),
+                        'MJ_BizApps_Common: Relationships': makeMockEntity('MJ_BizApps_Common: Relationships'),
+                    }),
+                    Source: {
+                        SourceKey: COMMON_DIGEST_PROVIDER_KEYS.PERSON_RELATIONSHIPS,
+                        OwnerApp: COMMON_DIGEST_OWNER_APP,
+                        Kind: 'Plugin',
+                        ProviderKey: COMMON_DIGEST_PROVIDER_KEYS.PERSON_RELATIONSHIPS,
+                        TrustTier: 'High',
+                        ConfigurationJSON: JSON.stringify({ includeJobFunctions: false, includePrimaryContactMethods: false }),
+                        Enabled: true,
+                    },
+                }),
+            );
+            expect(personRelRes.Evidence).toEqual([]);
+        });
     });
 });
