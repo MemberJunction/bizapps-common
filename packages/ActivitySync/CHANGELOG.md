@@ -1,5 +1,35 @@
 # @mj-biz-apps/common-activity-sync
 
+## 7.2.0
+
+### Minor Changes
+
+- 4bdd835: Add additive `Activity.ICalUID` (`NVARCHAR(255) NULL` / `VARCHAR(255) NULL`, historical backfill, and unique filtered index `UQ_Activity_ICalUID_StartedAt`) across SQL Server and PostgreSQL, canonicalize `ICalUID` across ORM and stored procedures, upgrade `ActivitySyncEngine` / `MSGraphCalendarSyncProvider` / `ActivityWriter` / `DatabaseConsentStore` to deduplicate calendar activities across multiple internal mailboxes by `ICalUID` (with recurring occurrence disambiguation and fallback to provider `ExternalID` when `ICalUID` is absent), and expose consumer-blind `ProjectMeetingToActivityTimeline(...)` for downstream apps to project customer-facing meetings onto the CRM Activity timeline with `ICalUID` deduplication, visibility enforcement, and withdrawal-safe enrichment.
+- 7c35e1f: Require MJ 6.3.0-edge.8 for temporary PostgreSQL schema grants on managed hosts. Use lowercase migration history on new PostgreSQL installations.
+
+  Add opt-in, rule-set-scoped phrase redaction for Activity Sync. Withdrawal now clears derived scores and scrubs Record Change payloads, including earlier withdrawals. The server reserves the `withdrawn:` prefix for consent withdrawals. Pause Activity writes and sync until the updated server, worker and migrations are all deployed.
+
+- f02d45a: Add `Common: Activity Sync Failed` notification type metadata under `metadata/notification-types/` (`DefaultPriority: "High"`, `DefaultNeedsAction: true`, `WrapInBrandKit: true`) and wire `ActivitySyncEngine` to emit failure alerts via `@memberjunction/notifications` (`NotificationEngine`) on auth/credential expiration or consecutive sync failures to the connection owner and active integration administrators. Passes forward-compatible Wave 4 Unified Inbox fields (`priority`, `needsAction`, `sourceApplicationId`, `resourceEntityName`, `resourceRecordId`, `resourceConfiguration`), deduplicates against open alerts, auto-stamps `ActionCompletedAt` safely (guarded by `EntityInfo.Fields` inspection) when a failing connection recovers to healthy, and isolates all notification errors from sync error handling.
+
+### Patch Changes
+
+- 0e8c78a: Align local `NotificationPriority` union with `@memberjunction/notifications` (`'Low' | 'Normal' | 'High'`) so `bizapps-common` builds cleanly against MJ `next`.
+- ad8c9f3: Scrub internal, customer, and personal references from package sources, tests, prototypes, and changelogs, replacing fixture domains, identities, and example tags with generic neutral examples (no runtime behavior change).
+- Updated dependencies [4bdd835]
+- Updated dependencies [6be0e57]
+- Updated dependencies [832022d]
+- Updated dependencies [4b46600]
+- Updated dependencies [c994cfb]
+- Updated dependencies [db02a5e]
+- Updated dependencies [57aaa7d]
+- Updated dependencies [804ef06]
+- Updated dependencies [7c35e1f]
+- Updated dependencies [55ed76d]
+- Updated dependencies [5655f02]
+- Updated dependencies [ad8c9f3]
+- Updated dependencies [86b3567]
+  - @mj-biz-apps/common-entities@7.2.0
+
 ## 7.1.0
 
 ### Minor Changes

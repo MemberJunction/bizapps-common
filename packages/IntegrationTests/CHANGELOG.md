@@ -1,5 +1,24 @@
 # @mj-biz-apps/common-integration-tests
 
+## 7.2.0
+
+### Patch Changes
+
+- Updated dependencies [4bdd835]
+- Updated dependencies [6be0e57]
+- Updated dependencies [832022d]
+- Updated dependencies [4b46600]
+- Updated dependencies [c994cfb]
+- Updated dependencies [db02a5e]
+- Updated dependencies [57aaa7d]
+- Updated dependencies [804ef06]
+- Updated dependencies [7c35e1f]
+- Updated dependencies [55ed76d]
+- Updated dependencies [5655f02]
+- Updated dependencies [ad8c9f3]
+- Updated dependencies [86b3567]
+  - @mj-biz-apps/common-entities@7.2.0
+
 ## 7.1.0
 
 ### Patch Changes

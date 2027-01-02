@@ -1,5 +1,51 @@
 # @mj-biz-apps/common-server
 
+## 7.2.0
+
+### Minor Changes
+
+- 4bdd835: Add additive `Activity.ICalUID` (`NVARCHAR(255) NULL` / `VARCHAR(255) NULL`, historical backfill, and unique filtered index `UQ_Activity_ICalUID_StartedAt`) across SQL Server and PostgreSQL, canonicalize `ICalUID` across ORM and stored procedures, upgrade `ActivitySyncEngine` / `MSGraphCalendarSyncProvider` / `ActivityWriter` / `DatabaseConsentStore` to deduplicate calendar activities across multiple internal mailboxes by `ICalUID` (with recurring occurrence disambiguation and fallback to provider `ExternalID` when `ICalUID` is absent), and expose consumer-blind `ProjectMeetingToActivityTimeline(...)` for downstream apps to project customer-facing meetings onto the CRM Activity timeline with `ICalUID` deduplication, visibility enforcement, and withdrawal-safe enrichment.
+- db02a5e: Add opt-in one-way User & Employee to Person synchronization (`UserEmployeePersonSyncService`, on-demand `Common.SyncUsersAndEmployeesToPeople` Action with `DryRun` preview and conflict-safe reporting, and a `Disabled`-by-default hourly Scheduled Job) plus dual-DB `Activity.MeaningfulnessScore` (0-5 CHECK-constrained `DECIMAL(3,2)` / `NUMERIC(3,2)`), `MeaningfulnessScoredAt`, and non-PII `MeaningfulnessReason` columns with regenerated entity/GraphQL types, `ActivityMeaningfulnessInferProcessor` privacy sanitizer, and a one-click-enable Knowledge Hub Feature Pipeline (`Activity Meaningfulness Scoring`).
+- 57aaa7d: Add dual-dialect (SQL Server + PostgreSQL) schema, declarative metadata, CodeGen entities/resolvers/forms, and server engines for External Identities (`ExternalIdentityType`, `ExternalIdentity`, `BaseExternalIdentity` driver hierarchy with `ApolloExternalIdentityDriver` and `LinkedInExternalIdentityDriver`, and `CommonExternalIdentityEntityStore`), Association / Organization Job Posting Crawler (`OrganizationJobsPage` with `Priority`, `OrganizationJobPosting` wired to `JobFunctionID`/`SeniorityLevelID` and shared Feature Pipeline classification, `OrganizationJobCrawlRun`, and `OrganizationJobCrawlerService` with 3-layer member job board filter, 2-miss close guard, and 180-day repost linking), and Position Change Alerts (`PositionChangeEventType`, `PositionChangeMatchMethod`, `PersonPositionChangeEvent`, and `PositionChangeEvaluator` wired to the `Activity.MeaningfulnessScore` warmth gate).
+- 804ef06: Migrate Job Function and Seniority classification to first-class MemberJunction Feature Pipelines (`Job Function and Seniority Derivation` on `MJ_BizApps_Common: People` and `Relationship Job Function and Seniority Derivation` on `MJ_BizApps_Common: Relationships`). Both pipelines use dynamic database-backed `lookup` constraints rendered via `{{ ConstraintBlock }}`, prompt-injection-resistant system/user message separation (`Context.RecordAsUserMessage`), per-output confidence floors (`MinConfidence: 0.5` on `JobFunctions`, `JobFunction`, and `SeniorityLevel`), checksum watermarking (`WatermarkStrategy: 'Checksum'`, `SkipUnchanged: true`) so title changes are detected on subsequent pipeline runs while unchanged titles are skipped, deterministic inference (`Temperature: 0`, `Seed: 42`), title-keyed deduplicating feature value caching, and golden-set activation gates (`EVAL-COMMON-0001` and `EVAL-COMMON-0002`). Registers `JobFunctionSeniorityInferProcessor` in `@mj-biz-apps/common-server` to enforce pre-cache structural validation (fail-closed lookup checks, non-empty `SeniorityLevel`, unique normalized `JobFunctionID`s, complete child items, deterministic `Sequence` ordering, secondary confidence pruning, and sub-floor `< 0.5` abstention invariants for `"Unknown"` seniority and `null` job functions). Adds `Education & Training` to `JobFunction`, `Unknown` (`Sequence: 0`) to `SeniorityLevel`, child-row reconciliation stamping `Source='Derived'` on `PersonJobFunction`, and a dual-engine (SQL Server + PostgreSQL) idempotent row-provenance-gated data migration restamping legacy pipeline-created `PersonJobFunction` rows (verified via non-dry-run `writeBack.createdChildIDs`) without transferring ownership of manual assignments.
+- 7c35e1f: Require MJ 6.3.0-edge.8 for temporary PostgreSQL schema grants on managed hosts. Use lowercase migration history on new PostgreSQL installations.
+
+  Add opt-in, rule-set-scoped phrase redaction for Activity Sync. Withdrawal now clears derived scores and scrubs Record Change payloads, including earlier withdrawals. The server reserves the `withdrawn:` prefix for consent withdrawals. Pause Activity writes and sync until the updated server, worker and migrations are all deployed.
+
+- ebc0f45: Add canonical `common.person.professional` and `common.organization.profile` Record Digest Types, declarative source metadata, and core `bizapps-common` Record Digest source providers (`common.person.relationships`, `common.party.activities`, `common.org.people`, `common.org.relationships`) with RLS/FLS enforcement and hard execution budgets.
+- 86b3567: Add structured `Relationship.IsTopExecutive` classification and generic mover-safe enrichment sync adapter:
+
+  - Add additive `Relationship.IsTopExecutive BIT NOT NULL DEFAULT (0)` column with paired SQL Server and PostgreSQL migrations, view refreshes (`vwRelationshipsGenerated` + `vwRelationships`), CRUD procedure updates, and generated ORM/GraphQL schema types.
+  - Extend the Relationship Job Function & Seniority Feature Pipeline (`818BCBB4-36DB-4CB8-A959-E7A68748C537`) prompt, output mapping, pre-cache validator (`JobFunctionSeniorityInferProcessor`), and golden-set test suite (`EVAL-COMMON-0002`, expanded with 28 new positive/negative `IsTopExecutive` edge cases to 64 total cases).
+  - Export `CommonApolloMoverSyncAdapter` bridging MemberJunction's `ApolloPersonSyncEngine` (`IApolloPersonStoreAdapter`) to BizApps Common's `Person`, `Organization`, `Relationship`, `ContactMethod`, and optional multi-provider `PersonExternalIdentity` entities, with mover-safe end-dating (`Status = 'Ended'`), historical email preservation, and a structured `OnPersonEmployerMoved` hook carrying `{ personId, originOrganizationId, destinationOrganizationId, newRelationshipId, jobFunctionCode, seniorityLevelCode, isTopExecutive }`.
+
+### Patch Changes
+
+- 832022d: Harden repository and CI guards: reject exact own-package version pins (#342), allow `refs/tags/` expressions and catch REST merges in `check-release-pushes` (#339, #334), reject shallow clones, `.mj-sync.json` defaults drift, and boilerplate-only seeds in `check-release-seed-cadence` (#337, #336, #335), remove unused `simple-git` devDependency (#332), tighten nested-delete and layered-view unit guards (#328, #325), and add local `lint:entityfield-sequence` / `lint:no-prune` scripts (#322).
+- 64e7c3c: Add Axis 5 `BaseInboxMessageAction` plugins (`LinkMessageToPersonAction`, `LinkMessageToOrganizationAction`, `LogPersonCommunicationAction`) registered via `LoadBizAppsCommonServer()` so MJ Inbox automatically offers 1-click Person/Organization linking and explicit-consent CRM timeline logging strictly under the caller's `ContextUser`.
+- f02d45a: Add `Common: Activity Sync Failed` notification type metadata under `metadata/notification-types/` (`DefaultPriority: "High"`, `DefaultNeedsAction: true`, `WrapInBrandKit: true`) and wire `ActivitySyncEngine` to emit failure alerts via `@memberjunction/notifications` (`NotificationEngine`) on auth/credential expiration or consecutive sync failures to the connection owner and active integration administrators. Passes forward-compatible Wave 4 Unified Inbox fields (`priority`, `needsAction`, `sourceApplicationId`, `resourceEntityName`, `resourceRecordId`, `resourceConfiguration`), deduplicates against open alerts, auto-stamps `ActionCompletedAt` safely (guarded by `EntityInfo.Fields` inspection) when a failing connection recovers to healthy, and isolates all notification errors from sync error handling.
+- ad8c9f3: Scrub internal, customer, and personal references from package sources, tests, prototypes, and changelogs, replacing fixture domains, identities, and example tags with generic neutral examples (no runtime behavior change).
+- Updated dependencies [4bdd835]
+- Updated dependencies [6be0e57]
+- Updated dependencies [832022d]
+- Updated dependencies [4b46600]
+- Updated dependencies [c994cfb]
+- Updated dependencies [db02a5e]
+- Updated dependencies [57aaa7d]
+- Updated dependencies [0e8c78a]
+- Updated dependencies [5fcfd2a]
+- Updated dependencies [804ef06]
+- Updated dependencies [7c35e1f]
+- Updated dependencies [f02d45a]
+- Updated dependencies [55ed76d]
+- Updated dependencies [5655f02]
+- Updated dependencies [ad8c9f3]
+- Updated dependencies [86b3567]
+  - @mj-biz-apps/common-entities@7.2.0
+  - @mj-biz-apps/common-activity-sync@7.2.0
+  - @mj-biz-apps/common-core-entities-server@7.2.0
+  - @mj-biz-apps/common-actions@7.2.0
+
 ## 7.1.0
 
 ### Patch Changes
