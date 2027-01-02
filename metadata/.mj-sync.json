@@ -44,7 +44,10 @@
     "chief-of-staff-skills",
     "record-digest-types",
     "record-digest-type-sources",
-    "notification-types"
+    "notification-types",
+    "tours",
+    "learning-paths",
+    "tour-publications"
   ],
   "sqlLogging": {
     "enabled": true,
