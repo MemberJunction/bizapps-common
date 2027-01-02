@@ -2,10 +2,11 @@
  * Copyright (c) MemberJunction.com
  * SPDX-License-Identifier: BUSL-1.1
  */
-import { BaseEntity, UserInfo } from '@memberjunction/core';
+import { BaseEntity, type EntityDeleteOptions, UserInfo } from '@memberjunction/core';
 import { RegisterClass, UUIDsEqual } from '@memberjunction/global';
 import { PersonEntity } from '@mj-biz-apps/common-entities';
 import { UserCache } from '@memberjunction/generic-database-provider';
+import { CheckPartyDeleteDependencies, RefuseDelete } from './party-delete-guard.js';
 
 /**
  * Server-side subclass of the BAC Person entity.
@@ -32,6 +33,16 @@ import { UserCache } from '@memberjunction/generic-database-provider';
  */
 @RegisterClass(BaseEntity, 'MJ_BizApps_Common: People')
 export class PersonEntityServer extends PersonEntity {
+    /**
+     * Guards soft-deletes against orphaning active dependent records across any consuming app.
+     * During `MergeRecords`, non-IS-A dependencies are re-pointed to the survivor before `Delete()`
+     * runs, so merge-driven soft deletes pass cleanly while standalone deletes of in-use people are refused.
+     */
+    public override async Delete(options?: EntityDeleteOptions): Promise<boolean> {
+        const refusal = await CheckPartyDeleteDependencies(this, this.ActiveUser);
+        if (refusal) return RefuseDelete(this, refusal);
+        return super.Delete(options);
+    }
 
     /**
      * Find an existing MJ User by email using the cached UserCache.

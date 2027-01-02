@@ -13,6 +13,7 @@
  */
 
 export { PersonEntityServer } from './PersonEntityServer.js';
+export { OrganizationEntityServer } from './OrganizationEntityServer.js';
 export { ActivityEntityServer } from './ActivityEntityServer.js';
 export { ActivityLinkEntityServer, KeyMatchesPrimaryKeys } from './ActivityLinkEntityServer.js';
 export { ActivitySyncConnectionEntityServer } from './ActivitySyncConnectionEntityServer.js';
@@ -34,3 +35,4 @@ export {
     SettingsWithoutWatermark,
 } from './activity-sync-connection-routing.js';
 export { IsOwnerUser, IsSystemUser, SYSTEM_USER_ID } from './entity-guards.js';
+export { CheckPartyDeleteDependencies, RefuseDelete } from './party-delete-guard.js';
