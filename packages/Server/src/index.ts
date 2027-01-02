@@ -23,6 +23,7 @@ import { LoadActivitySyncSandboxFromEnv } from './custom/activity-sync-sandbox.j
 import { LoadActivityContentCipher } from './custom/activity-content-cipher.js';
 import { LoadBizAppsCommonConsentBridge } from './custom/consent-bridge.js';
 import { LoadBizAppsCommonInboxMessageActions } from './custom/inbox-message-actions.js';
+import { LoadCommonPersonCommunicationPrincipal } from './custom/person-communication-principal.js';
 import { LoadJobFunctionSeniorityInferProcessor } from './custom/job-function-seniority.processor.js';
 import { LoadActivityMeaningfulnessInferProcessor } from './custom/activity-meaningfulness.processor.js';
 import { LoadSyncUsersAndEmployeesToPeopleAction } from './custom/sync-users-employees-to-people.action.js';
@@ -82,6 +83,9 @@ export function LoadBizAppsCommonServer(): void {
     // Registers BizApps Common's Axis 5 Inbox contextual message actions (link Person, link Organization,
     // log manual communication with explicit consent) with MJGlobal ClassFactory.
     LoadBizAppsCommonInboxMessageActions();
+    // Registers MJ_BizApps_Common: People's communication principal driver so MJ Communications
+    // resolves Person.Email + active ContactMethod endpoints without changing non-principal callers.
+    LoadCommonPersonCommunicationPrincipal();
     // Registers the pre-cache structural validator for the Job Function & Seniority Feature Pipelines.
     LoadJobFunctionSeniorityInferProcessor();
     // Registers the pre-cache validator and privacy sanitizer for the Activity Meaningfulness Scoring Feature Pipeline.
@@ -143,6 +147,14 @@ export {
     LogPersonCommunicationAction,
     LoadBizAppsCommonInboxMessageActions,
 } from './custom/inbox-message-actions.js';
+export {
+    COMMON_PERSON_PRINCIPAL_DRIVER_CLASS,
+    CommonPersonCommunicationPrincipal,
+    LoadCommonPersonCommunicationPrincipal,
+    computePersonEndpointHash,
+    normalizePersonEndpointAddress,
+    type NormalizedPersonEndpointAddress,
+} from './custom/person-communication-principal.js';
 export {
     JobFunctionSeniorityInferProcessor,
     LoadJobFunctionSeniorityInferProcessor,

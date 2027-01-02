@@ -33,6 +33,7 @@ const H = vi.hoisted(() => ({
     loadConsentBridge: vi.fn(),
     loadSandbox: vi.fn(() => null),
     loadInboxActions: vi.fn(),
+    loadPersonPrincipal: vi.fn(),
     loadJobFunctionProcessor: vi.fn(),
     loadRecordDigests: vi.fn(),
     loadExternalIdentityDrivers: vi.fn(),
@@ -87,6 +88,13 @@ vi.mock('../custom/inbox-message-actions.js', () => ({
     LogPersonCommunicationAction: class {},
     LoadBizAppsCommonInboxMessageActions: H.loadInboxActions,
 }));
+vi.mock('../custom/person-communication-principal.js', () => ({
+    COMMON_PERSON_PRINCIPAL_DRIVER_CLASS: 'CommonPersonCommunicationPrincipal',
+    CommonPersonCommunicationPrincipal: class {},
+    LoadCommonPersonCommunicationPrincipal: H.loadPersonPrincipal,
+    computePersonEndpointHash: vi.fn(),
+    normalizePersonEndpointAddress: vi.fn(),
+}));
 vi.mock('../custom/job-function-seniority.processor.js', () => ({
     JobFunctionSeniorityInferProcessor: class {},
     LoadJobFunctionSeniorityInferProcessor: H.loadJobFunctionProcessor,
@@ -121,6 +129,7 @@ describe('MJAPI startup wires the seams this package adds', () => {
         H.loadConsentBridge.mockClear();
         H.loadSandbox.mockClear();
         H.loadInboxActions.mockClear();
+        H.loadPersonPrincipal.mockClear();
         H.loadJobFunctionProcessor.mockClear();
         H.loadRecordDigests.mockClear();
     });
@@ -173,6 +182,7 @@ describe('MJAPI startup wires the seams this package adds', () => {
         expect(H.loadSync).toHaveBeenCalled();
         expect(H.loadLog).toHaveBeenCalled();
         expect(H.loadInboxActions).toHaveBeenCalled();
+        expect(H.loadPersonPrincipal).toHaveBeenCalled();
         expect(H.loadJobFunctionProcessor).toHaveBeenCalled();
         expect(H.loadRecordDigests).toHaveBeenCalled();
     });
