@@ -1,5 +1,34 @@
 # @mj-biz-apps/common-ng
 
+## 7.2.0
+
+### Minor Changes
+
+- 57aaa7d: Add dual-dialect (SQL Server + PostgreSQL) schema, declarative metadata, CodeGen entities/resolvers/forms, and server engines for External Identities (`ExternalIdentityType`, `ExternalIdentity`, `BaseExternalIdentity` driver hierarchy with `ApolloExternalIdentityDriver` and `LinkedInExternalIdentityDriver`, and `CommonExternalIdentityEntityStore`), Association / Organization Job Posting Crawler (`OrganizationJobsPage` with `Priority`, `OrganizationJobPosting` wired to `JobFunctionID`/`SeniorityLevelID` and shared Feature Pipeline classification, `OrganizationJobCrawlRun`, and `OrganizationJobCrawlerService` with 3-layer member job board filter, 2-miss close guard, and 180-day repost linking), and Position Change Alerts (`PositionChangeEventType`, `PositionChangeMatchMethod`, `PersonPositionChangeEvent`, and `PositionChangeEvaluator` wired to the `Activity.MeaningfulnessScore` warmth gate).
+
+### Patch Changes
+
+- 679d550: Add a `jsdom` Vitest project (`*.dom.test.ts` / `*.dom.spec.ts`) with Angular `TestBed` setup and external template/style inlining in `@mj-biz-apps/common-ng`, and add the first DOM template rendering tests for `AddressEditorComponent` covering the street-vs-locality headline branch (#302).
+- 4b46600: Fix empty-string separator in organization party lookup queries (#389), add `SetZoneForTests` / `ClearZoneForTests` public test hooks to `BusinessTimeZoneEngine` (#301), declare `@types/node` in `packages/Entities` (#317), hide `bizapps-related-chips` when `(Navigate)` is unbound (#318), and add component delete-fallback tests for `AddressEditorComponent` (#305).
+- 8bd54af: Add DOM-rendered Angular TestBed regression tests for `CommonDashboardPageComponent` pinning the `[Error]="Headline.Error"` stat-row binding and all four `@if (Headline.ReadFailed)` "Could not be read" template guards when the directory summary query fails (#304).
+- ad8c9f3: Scrub internal, customer, and personal references from package sources, tests, prototypes, and changelogs, replacing fixture domains, identities, and example tags with generic neutral examples (no runtime behavior change).
+- f1bc38d: Add component-level unit tests for `RelatedChipsComponent` pinning the pre-read and post-read stale-read generation/destroy guards and clear-before-reread behavior (#303).
+- e69582b: Render clickable `bizapps-stat-tile` elements as a native `<button type="button">` and inert tiles as a `<div>`, removing hand-built `role`, `tabindex`, and keyboard activation/Space-scroll handlers while keeping `Clickable` override precedence, em-dash rendering, and `<mj-stat-tile>` composition (#309).
+- Updated dependencies [4bdd835]
+- Updated dependencies [6be0e57]
+- Updated dependencies [832022d]
+- Updated dependencies [4b46600]
+- Updated dependencies [c994cfb]
+- Updated dependencies [db02a5e]
+- Updated dependencies [57aaa7d]
+- Updated dependencies [804ef06]
+- Updated dependencies [7c35e1f]
+- Updated dependencies [55ed76d]
+- Updated dependencies [5655f02]
+- Updated dependencies [ad8c9f3]
+- Updated dependencies [86b3567]
+  - @mj-biz-apps/common-entities@7.2.0
+
 ## 7.1.0
 
 ### Minor Changes
@@ -190,7 +219,7 @@
 
 ### Patch Changes
 
-- cd67bbf: `bizapps-party-field`: a search that runs past `SearchTimeoutMs` (default 20 s; zero or less waits indefinitely) now says "The search took too long" instead of leaving an empty list with no message. Its late answer is ignored and the next keystroke searches again. The new `SearchError` property says whether the last search failed or timed out; `SearchFailed` stays as a getter over it. (bc-aidp-next-golive#343)
+- cd67bbf: `bizapps-party-field`: a search that runs past `SearchTimeoutMs` (default 20 s; zero or less waits indefinitely) now says "The search took too long" instead of leaving an empty list with no message. Its late answer is ignored and the next keystroke searches again. The new `SearchError` property says whether the last search failed or timed out; `SearchFailed` stays as a getter over it. (downstream timeout regression)
 - af716fa: The relationship list's Add form searches the target person or organization with the fast party picker (nothing listed until two characters, prefix search on indexed columns) instead of the stock lookup. The party picker labels a field by its related name field ("Person"), as read mode does, instead of the key ("Person ID"). Picking a party now also writes the related name field (`ToPerson`, `ToOrganization`), as the stock field does, so a relationship just added shows its target's name instead of "Unknown". New `ClearSearch()` drops a pending search and its hint; the relationship list calls it when the type changes.
   - @mj-biz-apps/common-entities@5.57.1
 
@@ -287,14 +316,14 @@
 ### Patch Changes
 
 - ee3e5be: The directory dashboard's "people added" bars count and name business days
-  (MemberJunction/bc-aidp-next-golive#168). The summary query bucketed `__mj_CreatedAt` by UTC day and
+  (business time zone fix). The summary query bucketed `__mj_CreatedAt` by UTC day and
   the labels named UTC weekdays, so on a Thursday evening in Chicago the current bar read "Fri" and
   held that evening's signups. The query (`Common: Directory Dashboard Summary`, under `metadata/`)
   now buckets with `fnBusinessDayOf` against `fnBusinessToday()`, and the labels come from
   `BusinessTimeZoneEngine.Today()`. The query change reaches hosts through this release's
   `Metadata_Sync`. The unused local-day helpers `CountByDay` and `LocalDayKey` are removed (not part of
   the package's public API).
-- 745aa45: Relationship dates no longer move a day on their own (MemberJunction/bc-aidp-next-golive#168).
+- 745aa45: Relationship dates no longer move a day on their own.
   StartDate and EndDate are `date` columns that arrive as UTC midnight. The relationship list's Edit
   form read them with local getters, so west of UTC it showed the previous day and saving the form,
   even untouched, stored that earlier day: every save moved both dates back one. It now reads the
@@ -833,7 +862,7 @@
 
 ### Minor Changes
 
-- 2c33643: Decouple Person from MJ User (fixes #36): saving a Person no longer provisions, links, syncs, or deactivates MJ User accounts. `PersonEntityServer` is reduced to a deprecated compatibility shell (protected helpers retained for downstream subclasses); the `LinkedUserID` EntityField is marked Status='Deprecated' via migration; the People entity is declared an overlapping IS-A parent (`AllowMultipleSubtypes=1`) so platform layers (e.g., BCSaaS 'BC: People') can own the person-to-user binding as an IS-A subtype. The LinkedUserID column remains physically in place; data disposition is owned by the platform layer's migration. The custom Person form no longer renders LinkedUserID.
+- 2c33643: Decouple Person from MJ User (fixes #36): saving a Person no longer provisions, links, syncs, or deactivates MJ User accounts. `PersonEntityServer` is reduced to a deprecated compatibility shell (protected helpers retained for downstream subclasses); the `LinkedUserID` EntityField is marked Status='Deprecated' via migration; the People entity is declared an overlapping IS-A parent (`AllowMultipleSubtypes=1`) so platform layers (e.g., host-specific People subtypes) can own the person-to-user binding as an IS-A subtype. The LinkedUserID column remains physically in place; data disposition is owned by the platform layer's migration. The custom Person form no longer renders LinkedUserID.
 
 ### Patch Changes
 

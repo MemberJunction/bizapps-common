@@ -17,7 +17,7 @@ import { MaxLength } from 'class-validator';
 import * as mj_core_schema_server_object_types from '@memberjunction/server'
 
 
-import { mjBizAppsCommonActivityEntity, mjBizAppsCommonActivityFileEntity, mjBizAppsCommonActivityLinkEntity, mjBizAppsCommonActivitySyncConnectionRuleSetEntity, mjBizAppsCommonActivitySyncConnectionEntity, mjBizAppsCommonActivitySyncExclusionEntity, mjBizAppsCommonActivitySyncExtensionEntity, mjBizAppsCommonActivitySyncProviderTypeEntity, mjBizAppsCommonActivitySyncRuleSetEntity, mjBizAppsCommonActivitySyncRuleEntity, mjBizAppsCommonActivitySyncRunDetailEntity, mjBizAppsCommonActivitySyncRunEntity, mjBizAppsCommonActivityTypeEntity, mjBizAppsCommonAddressLinkEntity, mjBizAppsCommonAddressTypeEntity, mjBizAppsCommonAddressEntity, mjBizAppsCommonCompanySenderIdentityEntity, mjBizAppsCommonConsentPurposeEntity, mjBizAppsCommonContactMethodConsentHistoryEntity, mjBizAppsCommonContactMethodConsentEntity, mjBizAppsCommonContactMethodEntity, mjBizAppsCommonContactTypeEntity, mjBizAppsCommonJobFunctionEntity, mjBizAppsCommonOrganizationTypeEntity, mjBizAppsCommonOrganizationEntity, mjBizAppsCommonPersonEntity, mjBizAppsCommonPersonJobFunctionEntity, mjBizAppsCommonRelationshipTypeEntity, mjBizAppsCommonRelationshipEntity, mjBizAppsCommonSeniorityLevelEntity } from '@mj-biz-apps/common-entities';
+import { mjBizAppsCommonActivityEntity, mjBizAppsCommonActivityFileEntity, mjBizAppsCommonActivityLinkEntity, mjBizAppsCommonActivitySyncConnectionRuleSetEntity, mjBizAppsCommonActivitySyncConnectionEntity, mjBizAppsCommonActivitySyncExclusionEntity, mjBizAppsCommonActivitySyncExtensionEntity, mjBizAppsCommonActivitySyncProviderTypeEntity, mjBizAppsCommonActivitySyncRuleSetEntity, mjBizAppsCommonActivitySyncRuleEntity, mjBizAppsCommonActivitySyncRunDetailEntity, mjBizAppsCommonActivitySyncRunEntity, mjBizAppsCommonActivityTypeEntity, mjBizAppsCommonAddressLinkEntity, mjBizAppsCommonAddressTypeEntity, mjBizAppsCommonAddressEntity, mjBizAppsCommonCompanySenderIdentityEntity, mjBizAppsCommonConsentPurposeEntity, mjBizAppsCommonContactMethodConsentHistoryEntity, mjBizAppsCommonContactMethodConsentEntity, mjBizAppsCommonContactMethodEntity, mjBizAppsCommonContactTypeEntity, mjBizAppsCommonExternalIdentityEntity, mjBizAppsCommonExternalIdentityTypeEntity, mjBizAppsCommonJobFunctionEntity, mjBizAppsCommonOrganizationJobCrawlRunEntity, mjBizAppsCommonOrganizationJobPostingEntity, mjBizAppsCommonOrganizationJobsPageEntity, mjBizAppsCommonOrganizationTypeEntity, mjBizAppsCommonOrganizationEntity, mjBizAppsCommonPersonEntity, mjBizAppsCommonPersonJobFunctionEntity, mjBizAppsCommonPersonPositionChangeEventEntity, mjBizAppsCommonPositionChangeEventTypeEntity, mjBizAppsCommonPositionChangeMatchMethodEntity, mjBizAppsCommonRelationshipTypeEntity, mjBizAppsCommonRelationshipEntity, mjBizAppsCommonSeniorityLevelEntity } from '@mj-biz-apps/common-entities';
     
 
 //****************************************************************************
@@ -116,6 +116,20 @@ export class mjBizAppsCommonActivity_ {
         
     @Field(() => Boolean, {nullable: true, description: "True when an inbound synced message was classified as an automated reply (such as an out-of-office or vacation response). Defaults to false."}) 
     IsAutoReply?: boolean;
+        
+    @Field({nullable: true, description: "Lowercase RFC 5545 iCalendar UID (or deterministic hash-keyed form when longer than 255 characters) for cross-mailbox calendar deduplication and meeting-to-activity timeline correlation. Null for non-calendar or withdrawn activities."}) 
+    @MaxLength(255)
+    ICalUID?: string;
+        
+    @Field(() => Float, {nullable: true, description: "Derived meaningfulness score for this activity on a 0.00 to 5.00 scale (0 = automated noise or scheduling ping, 5 = deep project or strategic discussion). Null until scored by the Activity Meaningfulness Scoring feature pipeline."}) 
+    MeaningfulnessScore?: number;
+        
+    @Field({nullable: true, description: "UTC timestamp when MeaningfulnessScore was last computed by the Activity Meaningfulness Scoring feature pipeline (or explicitly assigned). Null when unscored."}) 
+    MeaningfulnessScoredAt?: Date;
+        
+    @Field({nullable: true, description: "Short, strictly non-PII, non-content structural summary explaining MeaningfulnessScore (e.g. \"Project meeting with 4 participants\" or \"Automated scheduling confirmation\"). Must never copy private message bodies, email addresses, or personal data."}) 
+    @MaxLength(250)
+    MeaningfulnessReason?: string;
         
     @Field({nullable: true}) 
     @MaxLength(100)
@@ -236,6 +250,18 @@ export class CreatemjBizAppsCommonActivityInput {
     @Field(() => Boolean, { nullable: true })
     IsAutoReply?: boolean;
 
+    @Field({ nullable: true })
+    ICalUID: string | null;
+
+    @Field(() => Float, { nullable: true })
+    MeaningfulnessScore: number | null;
+
+    @Field({ nullable: true })
+    MeaningfulnessScoredAt: Date | null;
+
+    @Field({ nullable: true })
+    MeaningfulnessReason: string | null;
+
     @Field(() => RestoreContextInput, { nullable: true })
     RestoreContext___?: RestoreContextInput;
 }
@@ -314,6 +340,18 @@ export class UpdatemjBizAppsCommonActivityInput {
 
     @Field(() => Boolean, { nullable: true })
     IsAutoReply?: boolean;
+
+    @Field({ nullable: true })
+    ICalUID?: string | null;
+
+    @Field(() => Float, { nullable: true })
+    MeaningfulnessScore?: number | null;
+
+    @Field({ nullable: true })
+    MeaningfulnessScoredAt?: Date | null;
+
+    @Field({ nullable: true })
+    MeaningfulnessReason?: string | null;
 
     @Field(() => [KeyValuePairInput], { nullable: true })
     OldValues___?: KeyValuePairInput[];
@@ -2115,6 +2153,10 @@ export class mjBizAppsCommonActivitySyncRunDetail_ {
     @Field() 
     _mj__UpdatedAt: Date;
         
+    @Field({nullable: true, description: "Canonical lowercase RFC 5545 iCalendar UID (or deterministic hash-keyed form when longer than 255 UTF-16 code units) for cross-mailbox calendar consent correlation. Null for non-calendar items."}) 
+    @MaxLength(255)
+    ICalUID?: string;
+        
     @Field({nullable: true}) 
     @MaxLength(200)
     ActivitySyncRule?: string;
@@ -2186,6 +2228,9 @@ export class CreatemjBizAppsCommonActivitySyncRunDetailInput {
     @Field({ nullable: true })
     EncryptionKeyID: string | null;
 
+    @Field({ nullable: true })
+    ICalUID: string | null;
+
     @Field(() => RestoreContextInput, { nullable: true })
     RestoreContext___?: RestoreContextInput;
 }
@@ -2240,6 +2285,9 @@ export class UpdatemjBizAppsCommonActivitySyncRunDetailInput {
 
     @Field({ nullable: true })
     EncryptionKeyID?: string | null;
+
+    @Field({ nullable: true })
+    ICalUID?: string | null;
 
     @Field(() => [KeyValuePairInput], { nullable: true })
     OldValues___?: KeyValuePairInput[];
@@ -3984,6 +4032,338 @@ export class mjBizAppsCommonContactTypeResolver extends ResolverBase {
 }
 
 //****************************************************************************
+// ENTITY CLASS for MJ_BizApps_Common: External Identities
+//****************************************************************************
+@ObjectType({ description: "Links a single Person or Organization party to an identifier in an external provider system (such as Apollo or LinkedIn) with match status, confidence, and enrichment metadata." })
+export class mjBizAppsCommonExternalIdentity_ {
+    @Field({description: "Unique identifier for the external identity link."}) 
+    @MaxLength(36)
+    ID: string;
+        
+    @Field({nullable: true, description: "Foreign key to ExternalIdentityType identifying the external provider system."}) 
+    @MaxLength(36)
+    ExternalIdentityTypeID?: string;
+        
+    @Field({nullable: true, description: "Foreign key to Person when this external identity belongs to an individual (mutually exclusive with OrganizationID)."}) 
+    @MaxLength(36)
+    PersonID?: string;
+        
+    @Field({nullable: true, description: "Foreign key to Organization when this external identity belongs to an organization (mutually exclusive with PersonID)."}) 
+    @MaxLength(36)
+    OrganizationID?: string;
+        
+    @Field({nullable: true, description: "Canonical identifier of the person or organization within the external system (e.g., Apollo ID or normalized LinkedIn profile slug)."}) 
+    @MaxLength(255)
+    ExternalID?: string;
+        
+    @Field({nullable: true, description: "Optional direct web URL to the profile or record in the external provider system."}) 
+    @MaxLength(1000)
+    ExternalURL?: string;
+        
+    @Field({nullable: true, description: "Resolution status of this external identity link: Matched, NeedsReview, or Rejected."}) 
+    @MaxLength(30)
+    MatchStatus?: string;
+        
+    @Field(() => Float, {nullable: true, description: "Optional match confidence score on a 0.0000 to 1.0000 scale."}) 
+    MatchConfidence?: number;
+        
+    @Field({nullable: true, description: "UTC timestamp when this external identity was last refreshed or enriched from the provider."}) 
+    LastEnrichedAt?: Date;
+        
+    @Field({nullable: true, description: "Optional JSON payload storing provider-specific metadata or enrichment attributes."}) 
+    RawMetadataJSON?: string;
+        
+    @Field() 
+    _mj__CreatedAt: Date;
+        
+    @Field() 
+    _mj__UpdatedAt: Date;
+        
+    @Field({nullable: true}) 
+    @MaxLength(100)
+    ExternalIdentityType?: string;
+        
+    @Field({nullable: true}) 
+    @MaxLength(250)
+    Person?: string;
+        
+    @Field({nullable: true}) 
+    @MaxLength(255)
+    Organization?: string;
+        
+    @Field(() => [String], { nullable: true, description: `Field-level security: when non-null, the fields on this entity the calling user may read. Any other field arriving as null was withheld by the server rather than genuinely empty. Null for callers with no field restrictions.` })
+    ReadableFields___?: string[];
+        
+}
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: External Identities
+//****************************************************************************
+@InputType()
+export class CreatemjBizAppsCommonExternalIdentityInput {
+    @Field({ nullable: true })
+    ID?: string;
+
+    @Field({ nullable: true })
+    ExternalIdentityTypeID?: string;
+
+    @Field({ nullable: true })
+    PersonID: string | null;
+
+    @Field({ nullable: true })
+    OrganizationID: string | null;
+
+    @Field({ nullable: true })
+    ExternalID?: string;
+
+    @Field({ nullable: true })
+    ExternalURL: string | null;
+
+    @Field({ nullable: true })
+    MatchStatus?: string;
+
+    @Field(() => Float, { nullable: true })
+    MatchConfidence: number | null;
+
+    @Field({ nullable: true })
+    LastEnrichedAt: Date | null;
+
+    @Field({ nullable: true })
+    RawMetadataJSON: string | null;
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: External Identities
+//****************************************************************************
+@InputType()
+export class UpdatemjBizAppsCommonExternalIdentityInput {
+    @Field()
+    ID: string;
+
+    @Field({ nullable: true })
+    ExternalIdentityTypeID?: string;
+
+    @Field({ nullable: true })
+    PersonID?: string | null;
+
+    @Field({ nullable: true })
+    OrganizationID?: string | null;
+
+    @Field({ nullable: true })
+    ExternalID?: string;
+
+    @Field({ nullable: true })
+    ExternalURL?: string | null;
+
+    @Field({ nullable: true })
+    MatchStatus?: string;
+
+    @Field(() => Float, { nullable: true })
+    MatchConfidence?: number | null;
+
+    @Field({ nullable: true })
+    LastEnrichedAt?: Date | null;
+
+    @Field({ nullable: true })
+    RawMetadataJSON?: string | null;
+
+    @Field(() => [KeyValuePairInput], { nullable: true })
+    OldValues___?: KeyValuePairInput[];
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+//****************************************************************************
+// RESOLVER for MJ_BizApps_Common: External Identities
+//****************************************************************************
+@Resolver(mjBizAppsCommonExternalIdentity_)
+export class mjBizAppsCommonExternalIdentityResolver extends ResolverBase {
+    @Mutation(() => mjBizAppsCommonExternalIdentity_)
+    async CreatemjBizAppsCommonExternalIdentity(
+        @Arg('input', () => CreatemjBizAppsCommonExternalIdentityInput) input: CreatemjBizAppsCommonExternalIdentityInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.CreateRecord('MJ_BizApps_Common: External Identities', input, provider, userPayload, pubSub)
+    }
+        
+    @Mutation(() => mjBizAppsCommonExternalIdentity_)
+    async UpdatemjBizAppsCommonExternalIdentity(
+        @Arg('input', () => UpdatemjBizAppsCommonExternalIdentityInput) input: UpdatemjBizAppsCommonExternalIdentityInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.UpdateRecord('MJ_BizApps_Common: External Identities', input, provider, userPayload, pubSub);
+    }
+    
+    @Mutation(() => mjBizAppsCommonExternalIdentity_)
+    async DeletemjBizAppsCommonExternalIdentity(@Arg('ID', () => String) ID: string, @Arg('options___', () => DeleteOptionsInput) options: DeleteOptionsInput, @Ctx() { providers, userPayload }: AppContext, @PubSub() pubSub: PubSubEngine) {
+        const provider = GetReadWriteProvider(providers);
+        const key = new CompositeKey([{FieldName: 'ID', Value: ID}]);
+        return this.DeleteRecord('MJ_BizApps_Common: External Identities', key, options, provider, userPayload, pubSub);
+    }
+    
+}
+
+//****************************************************************************
+// ENTITY CLASS for MJ_BizApps_Common: External Identity Types
+//****************************************************************************
+@ObjectType({ description: "Metadata-driven registry of external identity providers (such as Apollo and LinkedIn) used to link People and Organizations to external enrichment or directory systems." })
+export class mjBizAppsCommonExternalIdentityType_ {
+    @Field({description: "Unique identifier for the external identity provider type."}) 
+    @MaxLength(36)
+    ID: string;
+        
+    @Field({nullable: true, description: "Human-readable display name of the external identity provider (e.g., Apollo, LinkedIn)."}) 
+    @MaxLength(100)
+    Name?: string;
+        
+    @Field({nullable: true, description: "Stable programmatic code for the external identity provider (e.g., Apollo, LinkedIn)."}) 
+    @MaxLength(50)
+    Code?: string;
+        
+    @Field({nullable: true, description: "Optional description of the external identity system and how identifiers are resolved."}) 
+    @MaxLength(500)
+    Description?: string;
+        
+    @Field({nullable: true, description: "Registered ClassFactory driver class key extending BaseExternalIdentity (e.g., ApolloExternalIdentityDriver, LinkedInExternalIdentityDriver)."}) 
+    @MaxLength(200)
+    DriverClass?: string;
+        
+    @Field({nullable: true, description: "Base web URL for constructing external profile links when ExternalURL is not explicitly populated."}) 
+    @MaxLength(500)
+    BaseURL?: string;
+        
+    @Field({nullable: true, description: "Font Awesome icon class displayed alongside identities of this provider type."}) 
+    @MaxLength(100)
+    IconClass?: string;
+        
+    @Field(() => Boolean, {nullable: true, description: "Indicates whether this external identity provider type is currently active for matching and enrichment."}) 
+    IsActive?: boolean;
+        
+    @Field() 
+    _mj__CreatedAt: Date;
+        
+    @Field() 
+    _mj__UpdatedAt: Date;
+        
+    @Field(() => [String], { nullable: true, description: `Field-level security: when non-null, the fields on this entity the calling user may read. Any other field arriving as null was withheld by the server rather than genuinely empty. Null for callers with no field restrictions.` })
+    ReadableFields___?: string[];
+        
+}
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: External Identity Types
+//****************************************************************************
+@InputType()
+export class CreatemjBizAppsCommonExternalIdentityTypeInput {
+    @Field({ nullable: true })
+    ID?: string;
+
+    @Field({ nullable: true })
+    Name?: string;
+
+    @Field({ nullable: true })
+    Code?: string;
+
+    @Field({ nullable: true })
+    Description: string | null;
+
+    @Field({ nullable: true })
+    DriverClass: string | null;
+
+    @Field({ nullable: true })
+    BaseURL: string | null;
+
+    @Field({ nullable: true })
+    IconClass: string | null;
+
+    @Field(() => Boolean, { nullable: true })
+    IsActive?: boolean;
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: External Identity Types
+//****************************************************************************
+@InputType()
+export class UpdatemjBizAppsCommonExternalIdentityTypeInput {
+    @Field()
+    ID: string;
+
+    @Field({ nullable: true })
+    Name?: string;
+
+    @Field({ nullable: true })
+    Code?: string;
+
+    @Field({ nullable: true })
+    Description?: string | null;
+
+    @Field({ nullable: true })
+    DriverClass?: string | null;
+
+    @Field({ nullable: true })
+    BaseURL?: string | null;
+
+    @Field({ nullable: true })
+    IconClass?: string | null;
+
+    @Field(() => Boolean, { nullable: true })
+    IsActive?: boolean;
+
+    @Field(() => [KeyValuePairInput], { nullable: true })
+    OldValues___?: KeyValuePairInput[];
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+//****************************************************************************
+// RESOLVER for MJ_BizApps_Common: External Identity Types
+//****************************************************************************
+@Resolver(mjBizAppsCommonExternalIdentityType_)
+export class mjBizAppsCommonExternalIdentityTypeResolver extends ResolverBase {
+    @Mutation(() => mjBizAppsCommonExternalIdentityType_)
+    async CreatemjBizAppsCommonExternalIdentityType(
+        @Arg('input', () => CreatemjBizAppsCommonExternalIdentityTypeInput) input: CreatemjBizAppsCommonExternalIdentityTypeInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.CreateRecord('MJ_BizApps_Common: External Identity Types', input, provider, userPayload, pubSub)
+    }
+        
+    @Mutation(() => mjBizAppsCommonExternalIdentityType_)
+    async UpdatemjBizAppsCommonExternalIdentityType(
+        @Arg('input', () => UpdatemjBizAppsCommonExternalIdentityTypeInput) input: UpdatemjBizAppsCommonExternalIdentityTypeInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.UpdateRecord('MJ_BizApps_Common: External Identity Types', input, provider, userPayload, pubSub);
+    }
+    
+    @Mutation(() => mjBizAppsCommonExternalIdentityType_)
+    async DeletemjBizAppsCommonExternalIdentityType(@Arg('ID', () => String) ID: string, @Arg('options___', () => DeleteOptionsInput) options: DeleteOptionsInput, @Ctx() { providers, userPayload }: AppContext, @PubSub() pubSub: PubSubEngine) {
+        const provider = GetReadWriteProvider(providers);
+        const key = new CompositeKey([{FieldName: 'ID', Value: ID}]);
+        return this.DeleteRecord('MJ_BizApps_Common: External Identity Types', key, options, provider, userPayload, pubSub);
+    }
+    
+}
+
+//****************************************************************************
 // ENTITY CLASS for MJ_BizApps_Common: Job Functions
 //****************************************************************************
 @ObjectType({ description: "Business job functions (Engineering, Marketing, Sales, etc.) for categorizing roles and career paths." })
@@ -4099,6 +4479,920 @@ export class mjBizAppsCommonJobFunctionResolver extends ResolverBase {
         const provider = GetReadWriteProvider(providers);
         const key = new CompositeKey([{FieldName: 'ID', Value: ID}]);
         return this.DeleteRecord('MJ_BizApps_Common: Job Functions', key, options, provider, userPayload, pubSub);
+    }
+    
+}
+
+//****************************************************************************
+// ENTITY CLASS for MJ_BizApps_Common: Organization Job Crawl Runs
+//****************************************************************************
+@ObjectType({ description: "Audit log of each crawl execution against an OrganizationJobsPage, tracking fetch counters, robots.txt blocks, ATS hops, member job board filtering, and 2-miss close eligibility." })
+export class mjBizAppsCommonOrganizationJobCrawlRun_ {
+    @Field({description: "Unique identifier for the job crawl run."}) 
+    @MaxLength(36)
+    ID: string;
+        
+    @Field({nullable: true, description: "Batch correlation UUID grouping page crawl runs executed within the same scheduled sweep."}) 
+    @MaxLength(36)
+    BatchID?: string;
+        
+    @Field({nullable: true, description: "Foreign key to the Organization crawled."}) 
+    @MaxLength(36)
+    OrganizationID?: string;
+        
+    @Field({nullable: true, description: "Foreign key to the OrganizationJobsPage crawled."}) 
+    @MaxLength(36)
+    OrganizationJobsPageID?: string;
+        
+    @Field({nullable: true, description: "UTC timestamp when the crawl run started."}) 
+    StartedAt?: Date;
+        
+    @Field({nullable: true, description: "UTC timestamp when the crawl run finished."}) 
+    CompletedAt?: Date;
+        
+    @Field({nullable: true, description: "Terminal or active status of the crawl run: Running, Completed, Partial, RobotsBlocked, QuarantinedMemberBoard, or Failed."}) 
+    @MaxLength(30)
+    Status?: string;
+        
+    @Field(() => Int, {nullable: true, description: "Total HTTP pages fetched during this crawl run."}) 
+    PagesFetched?: number;
+        
+    @Field(() => Int, {nullable: true, description: "Number of URLs skipped due to RFC 9309 robots.txt disallow rules."}) 
+    RobotsBlockedCount?: number;
+        
+    @Field(() => Int, {nullable: true, description: "Number of off-site single-organization ATS hops followed during this crawl run."}) 
+    ExternalHopsUsed?: number;
+        
+    @Field(() => Int, {nullable: true, description: "Total valid postings observed on the page during this run."}) 
+    PostingsObserved?: number;
+        
+    @Field(() => Int, {nullable: true, description: "Number of newly opened postings created during this run."}) 
+    PostingsOpened?: number;
+        
+    @Field(() => Int, {nullable: true, description: "Number of newly observed postings linked as 180-day reposts during this run."}) 
+    PostingsReposted?: number;
+        
+    @Field(() => Int, {nullable: true, description: "Number of previously open postings closed during this run."}) 
+    PostingsClosed?: number;
+        
+    @Field(() => Int, {nullable: true, description: "Number of candidate postings rejected or filtered by the 3-layer member job board filter."}) 
+    MemberBoardFilteredCount?: number;
+        
+    @Field(() => Boolean, {nullable: true, description: "True only when the crawl completed cleanly enough to increment ConsecutiveMissCount on unobserved open postings."}) 
+    EligibleForMissIncrement?: boolean;
+        
+    @Field({nullable: true, description: "Optional error summary if the crawl run encountered warnings or failed."}) 
+    @MaxLength(2000)
+    ErrorSummary?: string;
+        
+    @Field() 
+    _mj__CreatedAt: Date;
+        
+    @Field() 
+    _mj__UpdatedAt: Date;
+        
+    @Field({nullable: true}) 
+    @MaxLength(255)
+    Organization?: string;
+        
+    @Field(() => [String], { nullable: true, description: `Field-level security: when non-null, the fields on this entity the calling user may read. Any other field arriving as null was withheld by the server rather than genuinely empty. Null for callers with no field restrictions.` })
+    ReadableFields___?: string[];
+        
+}
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: Organization Job Crawl Runs
+//****************************************************************************
+@InputType()
+export class CreatemjBizAppsCommonOrganizationJobCrawlRunInput {
+    @Field({ nullable: true })
+    ID?: string;
+
+    @Field({ nullable: true })
+    BatchID?: string;
+
+    @Field({ nullable: true })
+    OrganizationID?: string;
+
+    @Field({ nullable: true })
+    OrganizationJobsPageID?: string;
+
+    @Field({ nullable: true })
+    StartedAt?: Date;
+
+    @Field({ nullable: true })
+    CompletedAt: Date | null;
+
+    @Field({ nullable: true })
+    Status?: string;
+
+    @Field(() => Int, { nullable: true })
+    PagesFetched?: number;
+
+    @Field(() => Int, { nullable: true })
+    RobotsBlockedCount?: number;
+
+    @Field(() => Int, { nullable: true })
+    ExternalHopsUsed?: number;
+
+    @Field(() => Int, { nullable: true })
+    PostingsObserved?: number;
+
+    @Field(() => Int, { nullable: true })
+    PostingsOpened?: number;
+
+    @Field(() => Int, { nullable: true })
+    PostingsReposted?: number;
+
+    @Field(() => Int, { nullable: true })
+    PostingsClosed?: number;
+
+    @Field(() => Int, { nullable: true })
+    MemberBoardFilteredCount?: number;
+
+    @Field(() => Boolean, { nullable: true })
+    EligibleForMissIncrement?: boolean;
+
+    @Field({ nullable: true })
+    ErrorSummary: string | null;
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: Organization Job Crawl Runs
+//****************************************************************************
+@InputType()
+export class UpdatemjBizAppsCommonOrganizationJobCrawlRunInput {
+    @Field()
+    ID: string;
+
+    @Field({ nullable: true })
+    BatchID?: string;
+
+    @Field({ nullable: true })
+    OrganizationID?: string;
+
+    @Field({ nullable: true })
+    OrganizationJobsPageID?: string;
+
+    @Field({ nullable: true })
+    StartedAt?: Date;
+
+    @Field({ nullable: true })
+    CompletedAt?: Date | null;
+
+    @Field({ nullable: true })
+    Status?: string;
+
+    @Field(() => Int, { nullable: true })
+    PagesFetched?: number;
+
+    @Field(() => Int, { nullable: true })
+    RobotsBlockedCount?: number;
+
+    @Field(() => Int, { nullable: true })
+    ExternalHopsUsed?: number;
+
+    @Field(() => Int, { nullable: true })
+    PostingsObserved?: number;
+
+    @Field(() => Int, { nullable: true })
+    PostingsOpened?: number;
+
+    @Field(() => Int, { nullable: true })
+    PostingsReposted?: number;
+
+    @Field(() => Int, { nullable: true })
+    PostingsClosed?: number;
+
+    @Field(() => Int, { nullable: true })
+    MemberBoardFilteredCount?: number;
+
+    @Field(() => Boolean, { nullable: true })
+    EligibleForMissIncrement?: boolean;
+
+    @Field({ nullable: true })
+    ErrorSummary?: string | null;
+
+    @Field(() => [KeyValuePairInput], { nullable: true })
+    OldValues___?: KeyValuePairInput[];
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+//****************************************************************************
+// RESOLVER for MJ_BizApps_Common: Organization Job Crawl Runs
+//****************************************************************************
+@Resolver(mjBizAppsCommonOrganizationJobCrawlRun_)
+export class mjBizAppsCommonOrganizationJobCrawlRunResolver extends ResolverBase {
+    @Mutation(() => mjBizAppsCommonOrganizationJobCrawlRun_)
+    async CreatemjBizAppsCommonOrganizationJobCrawlRun(
+        @Arg('input', () => CreatemjBizAppsCommonOrganizationJobCrawlRunInput) input: CreatemjBizAppsCommonOrganizationJobCrawlRunInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.CreateRecord('MJ_BizApps_Common: Organization Job Crawl Runs', input, provider, userPayload, pubSub)
+    }
+        
+    @Mutation(() => mjBizAppsCommonOrganizationJobCrawlRun_)
+    async UpdatemjBizAppsCommonOrganizationJobCrawlRun(
+        @Arg('input', () => UpdatemjBizAppsCommonOrganizationJobCrawlRunInput) input: UpdatemjBizAppsCommonOrganizationJobCrawlRunInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.UpdateRecord('MJ_BizApps_Common: Organization Job Crawl Runs', input, provider, userPayload, pubSub);
+    }
+    
+    @Mutation(() => mjBizAppsCommonOrganizationJobCrawlRun_)
+    async DeletemjBizAppsCommonOrganizationJobCrawlRun(@Arg('ID', () => String) ID: string, @Arg('options___', () => DeleteOptionsInput) options: DeleteOptionsInput, @Ctx() { providers, userPayload }: AppContext, @PubSub() pubSub: PubSubEngine) {
+        const provider = GetReadWriteProvider(providers);
+        const key = new CompositeKey([{FieldName: 'ID', Value: ID}]);
+        return this.DeleteRecord('MJ_BizApps_Common: Organization Job Crawl Runs', key, options, provider, userPayload, pubSub);
+    }
+    
+}
+
+//****************************************************************************
+// ENTITY CLASS for MJ_BizApps_Common: Organization Job Postings
+//****************************************************************************
+@ObjectType({ description: "Observed job posting from an Organization careers page or off-site ATS, including normalized JobFunction/SeniorityLevel classification, 2-miss close tracking, 180-day repost linking, and member job board filtering metadata." })
+export class mjBizAppsCommonOrganizationJobPosting_ {
+    @Field({description: "Unique identifier for the organization job posting."}) 
+    @MaxLength(36)
+    ID: string;
+        
+    @Field({nullable: true, description: "Foreign key to the hiring Organization."}) 
+    @MaxLength(36)
+    OrganizationID?: string;
+        
+    @Field({nullable: true, description: "Foreign key to the OrganizationJobsPage from which this posting was observed."}) 
+    @MaxLength(36)
+    OrganizationJobsPageID?: string;
+        
+    @Field({nullable: true, description: "Optional ATS or site-specific posting identifier used for stable deduplication."}) 
+    @MaxLength(255)
+    ExternalPostingKey?: string;
+        
+    @Field({nullable: true, description: "Canonical URL of the job posting."}) 
+    @MaxLength(1000)
+    CanonicalURL?: string;
+        
+    @Field({nullable: true, description: "Raw job title as extracted from the careers page or ATS."}) 
+    @MaxLength(300)
+    Title?: string;
+        
+    @Field({nullable: true, description: "Normalized lowercase/trimmed job title used for matching and repost fingerprinting."}) 
+    @MaxLength(300)
+    NormalizedTitle?: string;
+        
+    @Field({nullable: true, description: "Optional department or team label extracted from the posting."}) 
+    @MaxLength(150)
+    Department?: string;
+        
+    @Field({nullable: true, description: "Foreign key to JobFunction derived using the BizApps Common job-title classification pipeline."}) 
+    @MaxLength(36)
+    JobFunctionID?: string;
+        
+    @Field({nullable: true, description: "Foreign key to SeniorityLevel derived using the BizApps Common job-title classification pipeline."}) 
+    @MaxLength(36)
+    SeniorityLevelID?: string;
+        
+    @Field(() => Boolean, {nullable: true, description: "True when the posting represents a senior leadership or executive-level role (VP, SVP, C-Level)."}) 
+    IsExecutiveRole?: boolean;
+        
+    @Field(() => Boolean, {nullable: true, description: "True strictly when the posting is for the organization's top staff executive role (e.g., CEO, Executive Director, President & CEO)."}) 
+    IsTopExecutiveRole?: boolean;
+        
+    @Field({nullable: true, description: "Location text extracted from the posting."}) 
+    @MaxLength(250)
+    LocationText?: string;
+        
+    @Field({nullable: true, description: "Work location mode: OnSite, Hybrid, Remote, or Unknown."}) 
+    @MaxLength(20)
+    WorkMode?: string;
+        
+    @Field({nullable: true, description: "Optional employment type label (e.g., Full-Time, Part-Time, Contract)."}) 
+    @MaxLength(30)
+    EmploymentType?: string;
+        
+    @Field(() => Float, {nullable: true, description: "Optional minimum stated compensation amount."}) 
+    SalaryMin?: number;
+        
+    @Field(() => Float, {nullable: true, description: "Optional maximum stated compensation amount."}) 
+    SalaryMax?: number;
+        
+    @Field({nullable: true, description: "Optional ISO currency code for SalaryMin and SalaryMax (e.g., USD)."}) 
+    @MaxLength(10)
+    SalaryCurrency?: string;
+        
+    @Field({nullable: true, description: "Short sanitized excerpt of the job posting description (up to 2000 characters)."}) 
+    @MaxLength(2000)
+    DescriptionExcerpt?: string;
+        
+    @Field({nullable: true, description: "64-character SHA-256 hex hash of the normalized posting content for change detection."}) 
+    @MaxLength(64)
+    ContentHash?: string;
+        
+    @Field({nullable: true, description: "64-character SHA-256 hex fingerprint identifying the logical role for 180-day repost linking."}) 
+    @MaxLength(64)
+    SignalFingerprint?: string;
+        
+    @Field({nullable: true, description: "Lifecycle status of the posting: Open, Closed, RejectedMemberBoard, or Archived."}) 
+    @MaxLength(30)
+    Status?: string;
+        
+    @Field({nullable: true, description: "UTC timestamp when this posting was first observed."}) 
+    FirstSeenAt?: Date;
+        
+    @Field({nullable: true, description: "UTC timestamp when this posting was most recently observed."}) 
+    LastSeenAt?: Date;
+        
+    @Field({nullable: true, description: "UTC timestamp when this posting was closed (required when Status = Closed)."}) 
+    ClosedAt?: Date;
+        
+    @Field({nullable: true, description: "Reason the posting was closed or rejected: TwoConsecutiveMisses, ExplicitFilledNotice, PageRemoved, ManualClose, or MemberBoardRejected."}) 
+    @MaxLength(40)
+    CloseReason?: string;
+        
+    @Field(() => Int, {nullable: true, description: "Number of consecutive eligible crawl runs in which this open posting was absent (closes at 2)."}) 
+    ConsecutiveMissCount?: number;
+        
+    @Field({nullable: true, description: "Optional self-referencing FK to an earlier closed posting when linked as a repost within 180 days."}) 
+    @MaxLength(36)
+    RepostOfJobPostingID?: string;
+        
+    @Field(() => Int, {nullable: true, description: "Cumulative count of repost generations linked to this role."}) 
+    RepostCount?: number;
+        
+    @Field(() => Boolean, {nullable: true, description: "True when the 3-layer member job board filter flagged this posting as potentially belonging to a third-party member employer."}) 
+    IsMemberJobBoardSuspect?: boolean;
+        
+    @Field(() => Float, {nullable: true, description: "Confidence score (0.0000 to 1.0000) that this posting came from a member job board rather than the organization's own careers page."}) 
+    MemberJobBoardConfidence?: number;
+        
+    @Field({nullable: true, description: "Employer name extracted from the posting content for cross-checking against the target Organization."}) 
+    @MaxLength(250)
+    EmployerNameExtracted?: string;
+        
+    @Field({nullable: true, description: "Brief notes describing job-title classification or member job board filtering rationale."}) 
+    @MaxLength(500)
+    ClassificationNotes?: string;
+        
+    @Field({nullable: true, description: "Optional JSON payload containing raw structured fields extracted from the posting."}) 
+    RawMetadataJSON?: string;
+        
+    @Field() 
+    _mj__CreatedAt: Date;
+        
+    @Field() 
+    _mj__UpdatedAt: Date;
+        
+    @Field({nullable: true}) 
+    @MaxLength(255)
+    Organization?: string;
+        
+    @Field({nullable: true}) 
+    @MaxLength(100)
+    JobFunction?: string;
+        
+    @Field({nullable: true}) 
+    @MaxLength(100)
+    SeniorityLevel?: string;
+        
+    @Field(() => [String], { nullable: true, description: `Field-level security: when non-null, the fields on this entity the calling user may read. Any other field arriving as null was withheld by the server rather than genuinely empty. Null for callers with no field restrictions.` })
+    ReadableFields___?: string[];
+        
+}
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: Organization Job Postings
+//****************************************************************************
+@InputType()
+export class CreatemjBizAppsCommonOrganizationJobPostingInput {
+    @Field({ nullable: true })
+    ID?: string;
+
+    @Field({ nullable: true })
+    OrganizationID?: string;
+
+    @Field({ nullable: true })
+    OrganizationJobsPageID?: string;
+
+    @Field({ nullable: true })
+    ExternalPostingKey: string | null;
+
+    @Field({ nullable: true })
+    CanonicalURL?: string;
+
+    @Field({ nullable: true })
+    Title?: string;
+
+    @Field({ nullable: true })
+    NormalizedTitle?: string;
+
+    @Field({ nullable: true })
+    Department: string | null;
+
+    @Field({ nullable: true })
+    JobFunctionID: string | null;
+
+    @Field({ nullable: true })
+    SeniorityLevelID: string | null;
+
+    @Field(() => Boolean, { nullable: true })
+    IsExecutiveRole?: boolean;
+
+    @Field(() => Boolean, { nullable: true })
+    IsTopExecutiveRole?: boolean;
+
+    @Field({ nullable: true })
+    LocationText: string | null;
+
+    @Field({ nullable: true })
+    WorkMode?: string;
+
+    @Field({ nullable: true })
+    EmploymentType: string | null;
+
+    @Field(() => Float, { nullable: true })
+    SalaryMin: number | null;
+
+    @Field(() => Float, { nullable: true })
+    SalaryMax: number | null;
+
+    @Field({ nullable: true })
+    SalaryCurrency: string | null;
+
+    @Field({ nullable: true })
+    DescriptionExcerpt: string | null;
+
+    @Field({ nullable: true })
+    ContentHash?: string;
+
+    @Field({ nullable: true })
+    SignalFingerprint?: string;
+
+    @Field({ nullable: true })
+    Status?: string;
+
+    @Field({ nullable: true })
+    FirstSeenAt?: Date;
+
+    @Field({ nullable: true })
+    LastSeenAt?: Date;
+
+    @Field({ nullable: true })
+    ClosedAt: Date | null;
+
+    @Field({ nullable: true })
+    CloseReason: string | null;
+
+    @Field(() => Int, { nullable: true })
+    ConsecutiveMissCount?: number;
+
+    @Field({ nullable: true })
+    RepostOfJobPostingID: string | null;
+
+    @Field(() => Int, { nullable: true })
+    RepostCount?: number;
+
+    @Field(() => Boolean, { nullable: true })
+    IsMemberJobBoardSuspect?: boolean;
+
+    @Field(() => Float, { nullable: true })
+    MemberJobBoardConfidence: number | null;
+
+    @Field({ nullable: true })
+    EmployerNameExtracted: string | null;
+
+    @Field({ nullable: true })
+    ClassificationNotes: string | null;
+
+    @Field({ nullable: true })
+    RawMetadataJSON: string | null;
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: Organization Job Postings
+//****************************************************************************
+@InputType()
+export class UpdatemjBizAppsCommonOrganizationJobPostingInput {
+    @Field()
+    ID: string;
+
+    @Field({ nullable: true })
+    OrganizationID?: string;
+
+    @Field({ nullable: true })
+    OrganizationJobsPageID?: string;
+
+    @Field({ nullable: true })
+    ExternalPostingKey?: string | null;
+
+    @Field({ nullable: true })
+    CanonicalURL?: string;
+
+    @Field({ nullable: true })
+    Title?: string;
+
+    @Field({ nullable: true })
+    NormalizedTitle?: string;
+
+    @Field({ nullable: true })
+    Department?: string | null;
+
+    @Field({ nullable: true })
+    JobFunctionID?: string | null;
+
+    @Field({ nullable: true })
+    SeniorityLevelID?: string | null;
+
+    @Field(() => Boolean, { nullable: true })
+    IsExecutiveRole?: boolean;
+
+    @Field(() => Boolean, { nullable: true })
+    IsTopExecutiveRole?: boolean;
+
+    @Field({ nullable: true })
+    LocationText?: string | null;
+
+    @Field({ nullable: true })
+    WorkMode?: string;
+
+    @Field({ nullable: true })
+    EmploymentType?: string | null;
+
+    @Field(() => Float, { nullable: true })
+    SalaryMin?: number | null;
+
+    @Field(() => Float, { nullable: true })
+    SalaryMax?: number | null;
+
+    @Field({ nullable: true })
+    SalaryCurrency?: string | null;
+
+    @Field({ nullable: true })
+    DescriptionExcerpt?: string | null;
+
+    @Field({ nullable: true })
+    ContentHash?: string;
+
+    @Field({ nullable: true })
+    SignalFingerprint?: string;
+
+    @Field({ nullable: true })
+    Status?: string;
+
+    @Field({ nullable: true })
+    FirstSeenAt?: Date;
+
+    @Field({ nullable: true })
+    LastSeenAt?: Date;
+
+    @Field({ nullable: true })
+    ClosedAt?: Date | null;
+
+    @Field({ nullable: true })
+    CloseReason?: string | null;
+
+    @Field(() => Int, { nullable: true })
+    ConsecutiveMissCount?: number;
+
+    @Field({ nullable: true })
+    RepostOfJobPostingID?: string | null;
+
+    @Field(() => Int, { nullable: true })
+    RepostCount?: number;
+
+    @Field(() => Boolean, { nullable: true })
+    IsMemberJobBoardSuspect?: boolean;
+
+    @Field(() => Float, { nullable: true })
+    MemberJobBoardConfidence?: number | null;
+
+    @Field({ nullable: true })
+    EmployerNameExtracted?: string | null;
+
+    @Field({ nullable: true })
+    ClassificationNotes?: string | null;
+
+    @Field({ nullable: true })
+    RawMetadataJSON?: string | null;
+
+    @Field(() => [KeyValuePairInput], { nullable: true })
+    OldValues___?: KeyValuePairInput[];
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+//****************************************************************************
+// RESOLVER for MJ_BizApps_Common: Organization Job Postings
+//****************************************************************************
+@Resolver(mjBizAppsCommonOrganizationJobPosting_)
+export class mjBizAppsCommonOrganizationJobPostingResolver extends ResolverBase {
+    @Mutation(() => mjBizAppsCommonOrganizationJobPosting_)
+    async CreatemjBizAppsCommonOrganizationJobPosting(
+        @Arg('input', () => CreatemjBizAppsCommonOrganizationJobPostingInput) input: CreatemjBizAppsCommonOrganizationJobPostingInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.CreateRecord('MJ_BizApps_Common: Organization Job Postings', input, provider, userPayload, pubSub)
+    }
+        
+    @Mutation(() => mjBizAppsCommonOrganizationJobPosting_)
+    async UpdatemjBizAppsCommonOrganizationJobPosting(
+        @Arg('input', () => UpdatemjBizAppsCommonOrganizationJobPostingInput) input: UpdatemjBizAppsCommonOrganizationJobPostingInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.UpdateRecord('MJ_BizApps_Common: Organization Job Postings', input, provider, userPayload, pubSub);
+    }
+    
+    @Mutation(() => mjBizAppsCommonOrganizationJobPosting_)
+    async DeletemjBizAppsCommonOrganizationJobPosting(@Arg('ID', () => String) ID: string, @Arg('options___', () => DeleteOptionsInput) options: DeleteOptionsInput, @Ctx() { providers, userPayload }: AppContext, @PubSub() pubSub: PubSubEngine) {
+        const provider = GetReadWriteProvider(providers);
+        const key = new CompositeKey([{FieldName: 'ID', Value: ID}]);
+        return this.DeleteRecord('MJ_BizApps_Common: Organization Job Postings', key, options, provider, userPayload, pubSub);
+    }
+    
+}
+
+//****************************************************************************
+// ENTITY CLASS for MJ_BizApps_Common: Organization Jobs Pages
+//****************************************************************************
+@ObjectType({ description: "Monitored careers or jobs page for an Organization, tracking discovery provenance, RFC 9309 robots.txt policy, single-org ATS redirects, member job board quarantine state, and crawl scheduling." })
+export class mjBizAppsCommonOrganizationJobsPage_ {
+    @Field({description: "Unique identifier for the monitored organization jobs page."}) 
+    @MaxLength(36)
+    ID: string;
+        
+    @Field({nullable: true, description: "Foreign key to the Organization whose careers page is being monitored."}) 
+    @MaxLength(36)
+    OrganizationID?: string;
+        
+    @Field(() => Int, {nullable: true, description: "Ordering priority for UI presentation and crawl scheduling (lower values represent higher priority; defaults to 100)."}) 
+    Priority?: number;
+        
+    @Field({nullable: true, description: "Initial seed URL configured or discovered for this organization careers page."}) 
+    @MaxLength(1000)
+    SeedURL?: string;
+        
+    @Field({nullable: true, description: "Final resolved careers landing URL after redirects or discovery."}) 
+    @MaxLength(1000)
+    ResolvedCareersURL?: string;
+        
+    @Field({nullable: true, description: "Single-organization off-site ATS portal URL when the careers page delegates to an external ATS vendor."}) 
+    @MaxLength(1000)
+    ExternalATSURL?: string;
+        
+    @Field({nullable: true, description: "Detected applicant tracking system vendor name (e.g., Greenhouse, Lever, Workday, iCIMS)."}) 
+    @MaxLength(60)
+    ATSVendor?: string;
+        
+    @Field({nullable: true, description: "Classification of the page: Unclassified, OrgCareers, OffSiteATS, MemberJobBoard, NotCareers, or NoCareersPage."}) 
+    @MaxLength(30)
+    PageClassification?: string;
+        
+    @Field({nullable: true, description: "How this page was discovered: AutoDiscovered, Manual, Sitemap, or ExternalDirectory."}) 
+    @MaxLength(30)
+    DiscoveryMethod?: string;
+        
+    @Field({nullable: true, description: "Latest RFC 9309 robots.txt policy evaluation status: Unknown, Allowed, Disallowed, ServerError, or Unreachable."}) 
+    @MaxLength(30)
+    RobotsPolicyStatus?: string;
+        
+    @Field({nullable: true, description: "UTC timestamp when robots.txt was last evaluated for this page."}) 
+    RobotsLastCheckedAt?: Date;
+        
+    @Field(() => Int, {nullable: true, description: "Optional per-page crawl delay in milliseconds derived from robots.txt or site policy."}) 
+    CrawlDelayMs?: number;
+        
+    @Field({nullable: true, description: "Operational crawl state: Pending, Active, RobotsBlocked, QuarantinedMemberBoard, Failing, or Paused."}) 
+    @MaxLength(30)
+    CrawlStatus?: string;
+        
+    @Field(() => Int, {nullable: true, description: "Count of consecutive failed crawl attempts for backoff and alerting."}) 
+    ConsecutiveFailureCount?: number;
+        
+    @Field({nullable: true, description: "UTC timestamp of the most recent crawl attempt regardless of outcome."}) 
+    LastCrawledAt?: Date;
+        
+    @Field({nullable: true, description: "UTC timestamp of the most recent successful crawl run."}) 
+    LastSuccessfulCrawlAt?: Date;
+        
+    @Field({nullable: true, description: "Earliest UTC timestamp when this page is eligible for its next scheduled crawl."}) 
+    NextCrawlAfter?: Date;
+        
+    @Field({nullable: true, description: "Summary of the most recent error encountered while crawling this page."}) 
+    @MaxLength(1000)
+    LastError?: string;
+        
+    @Field(() => Boolean, {nullable: true, description: "Indicates whether this organization jobs page is active for monitoring."}) 
+    IsActive?: boolean;
+        
+    @Field({nullable: true, description: "Optional administrative or classification notes about this careers page."}) 
+    Notes?: string;
+        
+    @Field() 
+    _mj__CreatedAt: Date;
+        
+    @Field() 
+    _mj__UpdatedAt: Date;
+        
+    @Field({nullable: true}) 
+    @MaxLength(255)
+    Organization?: string;
+        
+    @Field(() => [String], { nullable: true, description: `Field-level security: when non-null, the fields on this entity the calling user may read. Any other field arriving as null was withheld by the server rather than genuinely empty. Null for callers with no field restrictions.` })
+    ReadableFields___?: string[];
+        
+}
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: Organization Jobs Pages
+//****************************************************************************
+@InputType()
+export class CreatemjBizAppsCommonOrganizationJobsPageInput {
+    @Field({ nullable: true })
+    ID?: string;
+
+    @Field({ nullable: true })
+    OrganizationID?: string;
+
+    @Field(() => Int, { nullable: true })
+    Priority?: number;
+
+    @Field({ nullable: true })
+    SeedURL?: string;
+
+    @Field({ nullable: true })
+    ResolvedCareersURL: string | null;
+
+    @Field({ nullable: true })
+    ExternalATSURL: string | null;
+
+    @Field({ nullable: true })
+    ATSVendor: string | null;
+
+    @Field({ nullable: true })
+    PageClassification?: string;
+
+    @Field({ nullable: true })
+    DiscoveryMethod?: string;
+
+    @Field({ nullable: true })
+    RobotsPolicyStatus?: string;
+
+    @Field({ nullable: true })
+    RobotsLastCheckedAt: Date | null;
+
+    @Field(() => Int, { nullable: true })
+    CrawlDelayMs: number | null;
+
+    @Field({ nullable: true })
+    CrawlStatus?: string;
+
+    @Field(() => Int, { nullable: true })
+    ConsecutiveFailureCount?: number;
+
+    @Field({ nullable: true })
+    LastCrawledAt: Date | null;
+
+    @Field({ nullable: true })
+    LastSuccessfulCrawlAt: Date | null;
+
+    @Field({ nullable: true })
+    NextCrawlAfter: Date | null;
+
+    @Field({ nullable: true })
+    LastError: string | null;
+
+    @Field(() => Boolean, { nullable: true })
+    IsActive?: boolean;
+
+    @Field({ nullable: true })
+    Notes: string | null;
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: Organization Jobs Pages
+//****************************************************************************
+@InputType()
+export class UpdatemjBizAppsCommonOrganizationJobsPageInput {
+    @Field()
+    ID: string;
+
+    @Field({ nullable: true })
+    OrganizationID?: string;
+
+    @Field(() => Int, { nullable: true })
+    Priority?: number;
+
+    @Field({ nullable: true })
+    SeedURL?: string;
+
+    @Field({ nullable: true })
+    ResolvedCareersURL?: string | null;
+
+    @Field({ nullable: true })
+    ExternalATSURL?: string | null;
+
+    @Field({ nullable: true })
+    ATSVendor?: string | null;
+
+    @Field({ nullable: true })
+    PageClassification?: string;
+
+    @Field({ nullable: true })
+    DiscoveryMethod?: string;
+
+    @Field({ nullable: true })
+    RobotsPolicyStatus?: string;
+
+    @Field({ nullable: true })
+    RobotsLastCheckedAt?: Date | null;
+
+    @Field(() => Int, { nullable: true })
+    CrawlDelayMs?: number | null;
+
+    @Field({ nullable: true })
+    CrawlStatus?: string;
+
+    @Field(() => Int, { nullable: true })
+    ConsecutiveFailureCount?: number;
+
+    @Field({ nullable: true })
+    LastCrawledAt?: Date | null;
+
+    @Field({ nullable: true })
+    LastSuccessfulCrawlAt?: Date | null;
+
+    @Field({ nullable: true })
+    NextCrawlAfter?: Date | null;
+
+    @Field({ nullable: true })
+    LastError?: string | null;
+
+    @Field(() => Boolean, { nullable: true })
+    IsActive?: boolean;
+
+    @Field({ nullable: true })
+    Notes?: string | null;
+
+    @Field(() => [KeyValuePairInput], { nullable: true })
+    OldValues___?: KeyValuePairInput[];
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+//****************************************************************************
+// RESOLVER for MJ_BizApps_Common: Organization Jobs Pages
+//****************************************************************************
+@Resolver(mjBizAppsCommonOrganizationJobsPage_)
+export class mjBizAppsCommonOrganizationJobsPageResolver extends ResolverBase {
+    @Mutation(() => mjBizAppsCommonOrganizationJobsPage_)
+    async CreatemjBizAppsCommonOrganizationJobsPage(
+        @Arg('input', () => CreatemjBizAppsCommonOrganizationJobsPageInput) input: CreatemjBizAppsCommonOrganizationJobsPageInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.CreateRecord('MJ_BizApps_Common: Organization Jobs Pages', input, provider, userPayload, pubSub)
+    }
+        
+    @Mutation(() => mjBizAppsCommonOrganizationJobsPage_)
+    async UpdatemjBizAppsCommonOrganizationJobsPage(
+        @Arg('input', () => UpdatemjBizAppsCommonOrganizationJobsPageInput) input: UpdatemjBizAppsCommonOrganizationJobsPageInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.UpdateRecord('MJ_BizApps_Common: Organization Jobs Pages', input, provider, userPayload, pubSub);
+    }
+    
+    @Mutation(() => mjBizAppsCommonOrganizationJobsPage_)
+    async DeletemjBizAppsCommonOrganizationJobsPage(@Arg('ID', () => String) ID: string, @Arg('options___', () => DeleteOptionsInput) options: DeleteOptionsInput, @Ctx() { providers, userPayload }: AppContext, @PubSub() pubSub: PubSubEngine) {
+        const provider = GetReadWriteProvider(providers);
+        const key = new CompositeKey([{FieldName: 'ID', Value: ID}]);
+        return this.DeleteRecord('MJ_BizApps_Common: Organization Jobs Pages', key, options, provider, userPayload, pubSub);
     }
     
 }
@@ -5017,6 +6311,545 @@ export class mjBizAppsCommonPersonJobFunctionResolver extends ResolverBase {
 }
 
 //****************************************************************************
+// ENTITY CLASS for MJ_BizApps_Common: Person Position Change Events
+//****************************************************************************
+@ObjectType({ description: "Idempotent record of a detected person job/title/employer transition, evaluated against Activity.MeaningfulnessScore warmth gates and optionally linked to a downstream Task or standing-order signal." })
+export class mjBizAppsCommonPersonPositionChangeEvent_ {
+    @Field({description: "Unique identifier for the person position change event."}) 
+    @MaxLength(36)
+    ID: string;
+        
+    @Field({nullable: true, description: "Deterministic unique key ensuring repeated detection runs do not emit duplicate position change events."}) 
+    @MaxLength(150)
+    IdempotencyKey?: string;
+        
+    @Field({nullable: true, description: "Foreign key to PositionChangeEventType identifying the kind of transition."}) 
+    @MaxLength(36)
+    PositionChangeEventTypeID?: string;
+        
+    @Field({nullable: true, description: "Foreign key to PositionChangeMatchMethod indicating how the Person record was matched."}) 
+    @MaxLength(36)
+    PositionChangeMatchMethodID?: string;
+        
+    @Field({nullable: true, description: "Optional foreign key to ExternalIdentity when the person was matched through an external identity link."}) 
+    @MaxLength(36)
+    ExternalIdentityID?: string;
+        
+    @Field({nullable: true, description: "Foreign key to the Person whose position changed."}) 
+    @MaxLength(36)
+    PersonID?: string;
+        
+    @Field({nullable: true, description: "Optional foreign key to the Person's previous Organization."}) 
+    @MaxLength(36)
+    PreviousOrganizationID?: string;
+        
+    @Field({nullable: true, description: "Optional foreign key to the Person's new Organization."}) 
+    @MaxLength(36)
+    NewOrganizationID?: string;
+        
+    @Field({nullable: true, description: "Person's previous role title prior to this change."}) 
+    @MaxLength(255)
+    PreviousTitle?: string;
+        
+    @Field({nullable: true, description: "Person's new role title after this change."}) 
+    @MaxLength(255)
+    NewTitle?: string;
+        
+    @Field(() => Boolean, {nullable: true, description: "True when the new position represents the destination organization's top staff executive role."}) 
+    IsNewTopExecutive?: boolean;
+        
+    @Field({nullable: true, description: "Effective date of the position or employer change."}) 
+    EffectiveDate?: Date;
+        
+    @Field(() => Float, {nullable: true, description: "Highest Activity.MeaningfulnessScore (0.00 to 5.00) observed for this person within the warmth lookback window."}) 
+    MaxMeaningfulnessScore?: number;
+        
+    @Field(() => Int, {nullable: true, description: "Count of activities meeting the meaningfulness threshold within the warmth lookback window."}) 
+    MeaningfulActivityCount?: number;
+        
+    @Field({nullable: true, description: "Evaluated alert priority: Critical, High, Medium, or Low."}) 
+    @MaxLength(20)
+    Priority?: string;
+        
+    @Field({nullable: true, description: "Alert workflow status: Pending, TaskCreated, Suppressed, Dismissed, or Actioned."}) 
+    @MaxLength(30)
+    AlertStatus?: string;
+        
+    @Field({nullable: true, description: "Optional soft reference UUID to a downstream Task created for this position change alert."}) 
+    @MaxLength(36)
+    TaskID?: string;
+        
+    @Field({nullable: true, description: "Optional correlation identifier for downstream standing-order or workflow signal dispatch."}) 
+    @MaxLength(150)
+    StandingOrderSignalID?: string;
+        
+    @Field({nullable: true, description: "UTC timestamp when this position change event was detected and recorded."}) 
+    DetectedAt?: Date;
+        
+    @Field() 
+    _mj__CreatedAt: Date;
+        
+    @Field() 
+    _mj__UpdatedAt: Date;
+        
+    @Field({nullable: true}) 
+    @MaxLength(100)
+    PositionChangeEventType?: string;
+        
+    @Field({nullable: true}) 
+    @MaxLength(100)
+    PositionChangeMatchMethod?: string;
+        
+    @Field({nullable: true}) 
+    @MaxLength(250)
+    Person?: string;
+        
+    @Field({nullable: true}) 
+    @MaxLength(255)
+    PreviousOrganization?: string;
+        
+    @Field({nullable: true}) 
+    @MaxLength(255)
+    NewOrganization?: string;
+        
+    @Field(() => [String], { nullable: true, description: `Field-level security: when non-null, the fields on this entity the calling user may read. Any other field arriving as null was withheld by the server rather than genuinely empty. Null for callers with no field restrictions.` })
+    ReadableFields___?: string[];
+        
+}
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: Person Position Change Events
+//****************************************************************************
+@InputType()
+export class CreatemjBizAppsCommonPersonPositionChangeEventInput {
+    @Field({ nullable: true })
+    ID?: string;
+
+    @Field({ nullable: true })
+    IdempotencyKey?: string;
+
+    @Field({ nullable: true })
+    PositionChangeEventTypeID?: string;
+
+    @Field({ nullable: true })
+    PositionChangeMatchMethodID?: string;
+
+    @Field({ nullable: true })
+    ExternalIdentityID: string | null;
+
+    @Field({ nullable: true })
+    PersonID?: string;
+
+    @Field({ nullable: true })
+    PreviousOrganizationID: string | null;
+
+    @Field({ nullable: true })
+    NewOrganizationID: string | null;
+
+    @Field({ nullable: true })
+    PreviousTitle: string | null;
+
+    @Field({ nullable: true })
+    NewTitle: string | null;
+
+    @Field(() => Boolean, { nullable: true })
+    IsNewTopExecutive?: boolean;
+
+    @Field({ nullable: true })
+    EffectiveDate?: Date;
+
+    @Field(() => Float, { nullable: true })
+    MaxMeaningfulnessScore: number | null;
+
+    @Field(() => Int, { nullable: true })
+    MeaningfulActivityCount?: number;
+
+    @Field({ nullable: true })
+    Priority?: string;
+
+    @Field({ nullable: true })
+    AlertStatus?: string;
+
+    @Field({ nullable: true })
+    TaskID: string | null;
+
+    @Field({ nullable: true })
+    StandingOrderSignalID: string | null;
+
+    @Field({ nullable: true })
+    DetectedAt?: Date;
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: Person Position Change Events
+//****************************************************************************
+@InputType()
+export class UpdatemjBizAppsCommonPersonPositionChangeEventInput {
+    @Field()
+    ID: string;
+
+    @Field({ nullable: true })
+    IdempotencyKey?: string;
+
+    @Field({ nullable: true })
+    PositionChangeEventTypeID?: string;
+
+    @Field({ nullable: true })
+    PositionChangeMatchMethodID?: string;
+
+    @Field({ nullable: true })
+    ExternalIdentityID?: string | null;
+
+    @Field({ nullable: true })
+    PersonID?: string;
+
+    @Field({ nullable: true })
+    PreviousOrganizationID?: string | null;
+
+    @Field({ nullable: true })
+    NewOrganizationID?: string | null;
+
+    @Field({ nullable: true })
+    PreviousTitle?: string | null;
+
+    @Field({ nullable: true })
+    NewTitle?: string | null;
+
+    @Field(() => Boolean, { nullable: true })
+    IsNewTopExecutive?: boolean;
+
+    @Field({ nullable: true })
+    EffectiveDate?: Date;
+
+    @Field(() => Float, { nullable: true })
+    MaxMeaningfulnessScore?: number | null;
+
+    @Field(() => Int, { nullable: true })
+    MeaningfulActivityCount?: number;
+
+    @Field({ nullable: true })
+    Priority?: string;
+
+    @Field({ nullable: true })
+    AlertStatus?: string;
+
+    @Field({ nullable: true })
+    TaskID?: string | null;
+
+    @Field({ nullable: true })
+    StandingOrderSignalID?: string | null;
+
+    @Field({ nullable: true })
+    DetectedAt?: Date;
+
+    @Field(() => [KeyValuePairInput], { nullable: true })
+    OldValues___?: KeyValuePairInput[];
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+//****************************************************************************
+// RESOLVER for MJ_BizApps_Common: Person Position Change Events
+//****************************************************************************
+@Resolver(mjBizAppsCommonPersonPositionChangeEvent_)
+export class mjBizAppsCommonPersonPositionChangeEventResolver extends ResolverBase {
+    @Mutation(() => mjBizAppsCommonPersonPositionChangeEvent_)
+    async CreatemjBizAppsCommonPersonPositionChangeEvent(
+        @Arg('input', () => CreatemjBizAppsCommonPersonPositionChangeEventInput) input: CreatemjBizAppsCommonPersonPositionChangeEventInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.CreateRecord('MJ_BizApps_Common: Person Position Change Events', input, provider, userPayload, pubSub)
+    }
+        
+    @Mutation(() => mjBizAppsCommonPersonPositionChangeEvent_)
+    async UpdatemjBizAppsCommonPersonPositionChangeEvent(
+        @Arg('input', () => UpdatemjBizAppsCommonPersonPositionChangeEventInput) input: UpdatemjBizAppsCommonPersonPositionChangeEventInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.UpdateRecord('MJ_BizApps_Common: Person Position Change Events', input, provider, userPayload, pubSub);
+    }
+    
+    @Mutation(() => mjBizAppsCommonPersonPositionChangeEvent_)
+    async DeletemjBizAppsCommonPersonPositionChangeEvent(@Arg('ID', () => String) ID: string, @Arg('options___', () => DeleteOptionsInput) options: DeleteOptionsInput, @Ctx() { providers, userPayload }: AppContext, @PubSub() pubSub: PubSubEngine) {
+        const provider = GetReadWriteProvider(providers);
+        const key = new CompositeKey([{FieldName: 'ID', Value: ID}]);
+        return this.DeleteRecord('MJ_BizApps_Common: Person Position Change Events', key, options, provider, userPayload, pubSub);
+    }
+    
+}
+
+//****************************************************************************
+// ENTITY CLASS for MJ_BizApps_Common: Position Change Event Types
+//****************************************************************************
+@ObjectType({ description: "Lookup table categorizing person position change events (such as MovedOrganization, ChangedTitle, and NewTopExecutive) with default alert priorities." })
+export class mjBizAppsCommonPositionChangeEventType_ {
+    @Field({description: "Unique identifier for the position change event type."}) 
+    @MaxLength(36)
+    ID: string;
+        
+    @Field({nullable: true, description: "Human-readable display name for the position change event type."}) 
+    @MaxLength(100)
+    Name?: string;
+        
+    @Field({nullable: true, description: "Stable programmatic code for the event type (MovedOrganization, ChangedTitle, NewTopExecutive)."}) 
+    @MaxLength(50)
+    Code?: string;
+        
+    @Field({nullable: true, description: "Optional description of when this position change event type is emitted."}) 
+    @MaxLength(500)
+    Description?: string;
+        
+    @Field({nullable: true, description: "Font Awesome icon class displayed alongside events of this type."}) 
+    @MaxLength(100)
+    IconClass?: string;
+        
+    @Field({nullable: true, description: "Default alert priority for events of this type: Critical, High, Medium, or Low."}) 
+    @MaxLength(20)
+    DefaultPriority?: string;
+        
+    @Field(() => Boolean, {nullable: true, description: "Indicates whether this event type is active."}) 
+    IsActive?: boolean;
+        
+    @Field() 
+    _mj__CreatedAt: Date;
+        
+    @Field() 
+    _mj__UpdatedAt: Date;
+        
+    @Field(() => [String], { nullable: true, description: `Field-level security: when non-null, the fields on this entity the calling user may read. Any other field arriving as null was withheld by the server rather than genuinely empty. Null for callers with no field restrictions.` })
+    ReadableFields___?: string[];
+        
+}
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: Position Change Event Types
+//****************************************************************************
+@InputType()
+export class CreatemjBizAppsCommonPositionChangeEventTypeInput {
+    @Field({ nullable: true })
+    ID?: string;
+
+    @Field({ nullable: true })
+    Name?: string;
+
+    @Field({ nullable: true })
+    Code?: string;
+
+    @Field({ nullable: true })
+    Description: string | null;
+
+    @Field({ nullable: true })
+    IconClass: string | null;
+
+    @Field({ nullable: true })
+    DefaultPriority?: string;
+
+    @Field(() => Boolean, { nullable: true })
+    IsActive?: boolean;
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: Position Change Event Types
+//****************************************************************************
+@InputType()
+export class UpdatemjBizAppsCommonPositionChangeEventTypeInput {
+    @Field()
+    ID: string;
+
+    @Field({ nullable: true })
+    Name?: string;
+
+    @Field({ nullable: true })
+    Code?: string;
+
+    @Field({ nullable: true })
+    Description?: string | null;
+
+    @Field({ nullable: true })
+    IconClass?: string | null;
+
+    @Field({ nullable: true })
+    DefaultPriority?: string;
+
+    @Field(() => Boolean, { nullable: true })
+    IsActive?: boolean;
+
+    @Field(() => [KeyValuePairInput], { nullable: true })
+    OldValues___?: KeyValuePairInput[];
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+//****************************************************************************
+// RESOLVER for MJ_BizApps_Common: Position Change Event Types
+//****************************************************************************
+@Resolver(mjBizAppsCommonPositionChangeEventType_)
+export class mjBizAppsCommonPositionChangeEventTypeResolver extends ResolverBase {
+    @Mutation(() => mjBizAppsCommonPositionChangeEventType_)
+    async CreatemjBizAppsCommonPositionChangeEventType(
+        @Arg('input', () => CreatemjBizAppsCommonPositionChangeEventTypeInput) input: CreatemjBizAppsCommonPositionChangeEventTypeInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.CreateRecord('MJ_BizApps_Common: Position Change Event Types', input, provider, userPayload, pubSub)
+    }
+        
+    @Mutation(() => mjBizAppsCommonPositionChangeEventType_)
+    async UpdatemjBizAppsCommonPositionChangeEventType(
+        @Arg('input', () => UpdatemjBizAppsCommonPositionChangeEventTypeInput) input: UpdatemjBizAppsCommonPositionChangeEventTypeInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.UpdateRecord('MJ_BizApps_Common: Position Change Event Types', input, provider, userPayload, pubSub);
+    }
+    
+    @Mutation(() => mjBizAppsCommonPositionChangeEventType_)
+    async DeletemjBizAppsCommonPositionChangeEventType(@Arg('ID', () => String) ID: string, @Arg('options___', () => DeleteOptionsInput) options: DeleteOptionsInput, @Ctx() { providers, userPayload }: AppContext, @PubSub() pubSub: PubSubEngine) {
+        const provider = GetReadWriteProvider(providers);
+        const key = new CompositeKey([{FieldName: 'ID', Value: ID}]);
+        return this.DeleteRecord('MJ_BizApps_Common: Position Change Event Types', key, options, provider, userPayload, pubSub);
+    }
+    
+}
+
+//****************************************************************************
+// ENTITY CLASS for MJ_BizApps_Common: Position Change Match Methods
+//****************************************************************************
+@ObjectType({ description: "Vendor-neutral lookup table describing how a person was matched during position change detection (ExternalIdentity, Email, HistoricalEmail, Manual)." })
+export class mjBizAppsCommonPositionChangeMatchMethod_ {
+    @Field({description: "Unique identifier for the position change match method."}) 
+    @MaxLength(36)
+    ID: string;
+        
+    @Field({nullable: true, description: "Human-readable name for the match method."}) 
+    @MaxLength(100)
+    Name?: string;
+        
+    @Field({nullable: true, description: "Stable programmatic code for the match method (ExternalIdentity, Email, HistoricalEmail, Manual)."}) 
+    @MaxLength(50)
+    Code?: string;
+        
+    @Field({nullable: true, description: "Optional description of how this match method resolves a person record."}) 
+    @MaxLength(500)
+    Description?: string;
+        
+    @Field(() => Boolean, {nullable: true, description: "Indicates whether this match method is active."}) 
+    IsActive?: boolean;
+        
+    @Field() 
+    _mj__CreatedAt: Date;
+        
+    @Field() 
+    _mj__UpdatedAt: Date;
+        
+    @Field(() => [String], { nullable: true, description: `Field-level security: when non-null, the fields on this entity the calling user may read. Any other field arriving as null was withheld by the server rather than genuinely empty. Null for callers with no field restrictions.` })
+    ReadableFields___?: string[];
+        
+}
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: Position Change Match Methods
+//****************************************************************************
+@InputType()
+export class CreatemjBizAppsCommonPositionChangeMatchMethodInput {
+    @Field({ nullable: true })
+    ID?: string;
+
+    @Field({ nullable: true })
+    Name?: string;
+
+    @Field({ nullable: true })
+    Code?: string;
+
+    @Field({ nullable: true })
+    Description: string | null;
+
+    @Field(() => Boolean, { nullable: true })
+    IsActive?: boolean;
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+
+//****************************************************************************
+// INPUT TYPE for MJ_BizApps_Common: Position Change Match Methods
+//****************************************************************************
+@InputType()
+export class UpdatemjBizAppsCommonPositionChangeMatchMethodInput {
+    @Field()
+    ID: string;
+
+    @Field({ nullable: true })
+    Name?: string;
+
+    @Field({ nullable: true })
+    Code?: string;
+
+    @Field({ nullable: true })
+    Description?: string | null;
+
+    @Field(() => Boolean, { nullable: true })
+    IsActive?: boolean;
+
+    @Field(() => [KeyValuePairInput], { nullable: true })
+    OldValues___?: KeyValuePairInput[];
+
+    @Field(() => RestoreContextInput, { nullable: true })
+    RestoreContext___?: RestoreContextInput;
+}
+    
+//****************************************************************************
+// RESOLVER for MJ_BizApps_Common: Position Change Match Methods
+//****************************************************************************
+@Resolver(mjBizAppsCommonPositionChangeMatchMethod_)
+export class mjBizAppsCommonPositionChangeMatchMethodResolver extends ResolverBase {
+    @Mutation(() => mjBizAppsCommonPositionChangeMatchMethod_)
+    async CreatemjBizAppsCommonPositionChangeMatchMethod(
+        @Arg('input', () => CreatemjBizAppsCommonPositionChangeMatchMethodInput) input: CreatemjBizAppsCommonPositionChangeMatchMethodInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.CreateRecord('MJ_BizApps_Common: Position Change Match Methods', input, provider, userPayload, pubSub)
+    }
+        
+    @Mutation(() => mjBizAppsCommonPositionChangeMatchMethod_)
+    async UpdatemjBizAppsCommonPositionChangeMatchMethod(
+        @Arg('input', () => UpdatemjBizAppsCommonPositionChangeMatchMethodInput) input: UpdatemjBizAppsCommonPositionChangeMatchMethodInput,
+        @Ctx() { providers, userPayload }: AppContext,
+        @PubSub() pubSub: PubSubEngine
+    ) {
+        const provider = GetReadWriteProvider(providers);
+        return this.UpdateRecord('MJ_BizApps_Common: Position Change Match Methods', input, provider, userPayload, pubSub);
+    }
+    
+    @Mutation(() => mjBizAppsCommonPositionChangeMatchMethod_)
+    async DeletemjBizAppsCommonPositionChangeMatchMethod(@Arg('ID', () => String) ID: string, @Arg('options___', () => DeleteOptionsInput) options: DeleteOptionsInput, @Ctx() { providers, userPayload }: AppContext, @PubSub() pubSub: PubSubEngine) {
+        const provider = GetReadWriteProvider(providers);
+        const key = new CompositeKey([{FieldName: 'ID', Value: ID}]);
+        return this.DeleteRecord('MJ_BizApps_Common: Position Change Match Methods', key, options, provider, userPayload, pubSub);
+    }
+    
+}
+
+//****************************************************************************
 // ENTITY CLASS for MJ_BizApps_Common: Relationship Types
 //****************************************************************************
 @ObjectType({ description: "Defines types of relationships between people and organizations with directionality and labeling" })
@@ -5225,6 +7058,9 @@ export class mjBizAppsCommonRelationship_ {
     @MaxLength(36)
     SeniorityLevelID?: string;
         
+    @Field(() => Boolean, {nullable: true, description: "True strictly when this relationship represents the organization's top staff executive (such as CEO, Executive Director, President & CEO, Chief Staff Executive, or standalone Managing Director); false for other C-suite direct reports, division heads, vice presidents, non-executive board roles, and individual contributors. Defaults to false."}) 
+    IsTopExecutive?: boolean;
+        
     @Field({nullable: true}) 
     @MaxLength(100)
     RelationshipType?: string;
@@ -5306,6 +7142,9 @@ export class CreatemjBizAppsCommonRelationshipInput {
     @Field({ nullable: true })
     SeniorityLevelID: string | null;
 
+    @Field(() => Boolean, { nullable: true })
+    IsTopExecutive?: boolean;
+
     @Field(() => RestoreContextInput, { nullable: true })
     RestoreContext___?: RestoreContextInput;
 }
@@ -5354,6 +7193,9 @@ export class UpdatemjBizAppsCommonRelationshipInput {
 
     @Field({ nullable: true })
     SeniorityLevelID?: string | null;
+
+    @Field(() => Boolean, { nullable: true })
+    IsTopExecutive?: boolean;
 
     @Field(() => [KeyValuePairInput], { nullable: true })
     OldValues___?: KeyValuePairInput[];

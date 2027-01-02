@@ -30,8 +30,8 @@ import type { ActivitySourceKind, ItemParticipant, NormalizedItem } from '../typ
 
 const BOX = 'rep@internal.test';
 const BUYER = 'buyer@acme.test';
-const TAG = 'AIDP';
-const SKIP = 'No AIDP';
+const TAG = 'CRM';
+const SKIP = 'No CRM';
 const OWNED: StandingDomains = new Map([['acme.test', 'Acme Corp']]);
 
 function who(address: string, role: ItemParticipant['Role']): ItemParticipant {
@@ -114,8 +114,8 @@ async function decideIgnoringMark(items: NormalizedItem[], target: NormalizedIte
 
 describe('Settings.Consent.Sources and SkipTag', () => {
     it('reads Sources and SkipTag from a Tagged block', () => {
-        const read = ConsentPolicyFromSettings('{"Consent":{"Mode":"Tagged","Tag":"AIDP","SkipTag":" No AIDP ","Sources":["Sales.OwnedAccounts"]}}');
-        expect(read.Policy).toMatchObject({ Mode: 'Tagged', Tag: 'AIDP', SkipTag: 'No AIDP', Sources: ['Sales.OwnedAccounts'] });
+        const read = ConsentPolicyFromSettings('{"Consent":{"Mode":"Tagged","Tag":"CRM","SkipTag":" No CRM ","Sources":["Sales.OwnedAccounts"]}}');
+        expect(read.Policy).toMatchObject({ Mode: 'Tagged', Tag: 'CRM', SkipTag: 'No CRM', Sources: ['Sales.OwnedAccounts'] });
     });
 
     it('a block without them is exactly the Tagged policy of before: no sources, no skip tag', () => {
@@ -130,7 +130,7 @@ describe('Settings.Consent.Sources and SkipTag', () => {
         ['Sources on a KnownContact connection', '{"Consent":{"Mode":"KnownContact","Sources":["Sales.OwnedAccounts"]}}'],
         ['a blank skip tag', '{"Consent":{"Mode":"Tagged","SkipTag":" "}}'],
         ['a skip tag that is not text', '{"Consent":{"Mode":"Tagged","SkipTag":true}}'],
-        ['a skip tag equal to the tag', '{"Consent":{"Mode":"Tagged","Tag":"AIDP","SkipTag":"aidp"}}'],
+        ['a skip tag equal to the tag', '{"Consent":{"Mode":"Tagged","Tag":"CRM","SkipTag":"crm"}}'],
     ])('fails closed on %s', (_label, settings) => {
         const read = ConsentPolicyFromSettings(settings);
         expect(read.Policy).toBeUndefined();
@@ -279,7 +279,7 @@ describe('A meeting whose sensitivity was not returned', () => {
 
 describe('SkipTag: the owner said never to log this', () => {
     it('blocks an item on an owned-account domain', async () => {
-        const m = mail({ id: 'm1', from: BUYER, to: [BOX], tags: ['no aidp'] });
+        const m = mail({ id: 'm1', from: BUYER, to: [BOX], tags: ['no crm'] });
         expect(await decide([m], m)).toMatchObject({ Decision: 'Exclude', StageName: 'ConsentBlock' });
     });
 

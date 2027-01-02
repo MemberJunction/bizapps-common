@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BaseEntity, BaseEntityResult, CompositeKey, RunView, type UserInfo } from '@memberjunction/core';
-import { CALENDAR_WATERMARK_SETTING, MergeCalendarBackfillProgress, MergeConsentSweptThrough } from '@mj-biz-apps/common-activity-sync';
+import { BaseEntity, BaseEntityResult, CompositeKey, RunView, type IMetadataProvider, type UserInfo } from '@memberjunction/core';
+import {
+    CALENDAR_WATERMARK_SETTING,
+    DatabaseConsentStore,
+    MergeCalendarBackfillProgress,
+    MergeConsentSweptThrough,
+    WITHDRAWN_TITLE,
+} from '@mj-biz-apps/common-activity-sync';
 import {
     ActivityEntityServer,
     ActivityLinkEntityServer,
@@ -39,6 +45,7 @@ function make<T extends BaseEntity>(cls: { prototype: T }, state: Pinned): { ent
         RunViewProviderToUse: {},
         RegisterResultHistoryEntry: (r: BaseEntityResult) => results.push(r),
         GetFieldByName: () => ({ NotLoaded: false }),
+        ExternalID: null,
         ...state,
     };
     for (const [name, value] of Object.entries(pinned)) {
@@ -61,6 +68,47 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+describe('Activity withdrawal authorization', () => {
+    function activity(externalID: string, isSaved = true) {
+        storedRow({ LoggedByUserID: INTEGRATION.ID });
+        return make(ActivityEntityServer, {
+            ID: RECORD_ID, IsSaved: isSaved, ActiveUser: INTEGRATION, LoggedByUserID: INTEGRATION.ID,
+            Load: async () => true, SourceSystem: 'Test', ExternalID: externalID, ExternalThreadID: null,
+            ICalUID: null, Title: WITHDRAWN_TITLE, Description: null, Details: null, Location: null,
+            Visibility: 'Private', SentimentScore: null, MeaningfulnessScore: null,
+            MeaningfulnessScoredAt: null, MeaningfulnessReason: null,
+        });
+    }
+
+    it.each([
+        [true, `withdrawn:${RECORD_ID}`],
+        [true, `WITHDRAWN:${RECORD_ID}`],
+        [false, 'withdrawn:other'],
+    ] as const)('refuses a direct save (saved=%s, marker=%s) even with the complete withdrawn shape', async (saved, marker) => {
+        const { entity, results } = activity(marker, saved);
+        expect(await entity.Save({ SkipRecordChanges: true, SkipAsyncValidation: true })).toBe(false);
+        expect(results[0].Message).toMatch(/withdrawn:.*reserved/);
+        expect(baseSave).not.toHaveBeenCalled();
+    });
+
+    it('allows the locked consent store save once and refuses reuse of its options', async () => {
+        const { entity } = activity('message-id');
+        const commit = vi.fn();
+        const provider = Object.assign({} as IMetadataProvider, {
+            BeginEntityTransaction: async () => ({ Commit: commit, Rollback: vi.fn() }),
+            GetEntityObject: async () => entity,
+        });
+        vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue(new RunView());
+        runView.mockResolvedValueOnce({ Success: true, Results: [] });
+        expect(await new DatabaseConsentStore(provider, INTEGRATION).Withdraw(RECORD_ID)).toBeNull();
+        expect(entity.ExternalID).toBe(`withdrawn:${RECORD_ID}`);
+        expect(commit).toHaveBeenCalledOnce();
+        expect(baseSave).toHaveBeenCalledWith({ SkipRecordChanges: true });
+        expect(await entity.Save(baseSave.mock.calls[0][0])).toBe(false);
+        expect(baseSave).toHaveBeenCalledOnce();
+    });
+});
 
 describe('Activity: LoggedByUserID is the saving user (#395)', () => {
     it('stamps the saving user on a create, over whatever the caller sent', async () => {
@@ -209,7 +257,7 @@ describe('Activity Sync Connection: only an administrator changes routing (#392)
     });
 
     it('refuses a non-administrator changing a nested setting', async () => {
-        const nested = { ...stored, Settings: '{"Consent":{"Mode":"Tagged","Tag":"AIDP"}}' };
+        const nested = { ...stored, Settings: '{"Consent":{"Mode":"Tagged","Tag":"CRM"}}' };
         storedRow(nested);
         const { entity, results } = connection({ Settings: '{"Consent":{"Mode":"KnownContact"}}' });
         expect(await entity.Save()).toBe(false);
@@ -260,18 +308,18 @@ describe('Activity Sync Connection: only an administrator changes routing (#392)
     // read. Refused as routing changes, a sync running as an ordinary user could never record either,
     // and re-read the same slice every run. They are positions like the watermark, and only they pass.
     it('allows the backfill and sweep positions the sync engine writes, pinned to the engine itself', () => {
-        const stored = JSON.stringify({ Consent: { Mode: 'Tagged', Tag: 'AIDP' }, CalendarBackfill: { From: '2022-01-01' } });
+        const stored = JSON.stringify({ Consent: { Mode: 'Tagged', Tag: 'CRM' }, CalendarBackfill: { From: '2022-01-01' } });
         const swept = MergeConsentSweptThrough(stored, new Date('2026-12-01T00:00:00Z'))!;
         const progressed = MergeCalendarBackfillProgress(swept, new Date('2022-01-01T00:00:00Z'), new Date('2023-06-01T00:00:00Z'))!;
         expect(ChangedRoutingFields({ Settings: progressed }, { Settings: stored })).toEqual([]);
     });
 
     it('still refuses the rest of those blocks: the backfill start, the consent tag', () => {
-        const stored = '{"Consent":{"Mode":"Tagged","Tag":"AIDP"},"CalendarBackfill":{"From":"2022-01-01"}}';
-        expect(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged","Tag":"AIDP"},"CalendarBackfill":{"From":"2015-01-01"}}')).not.toBe(SettingsWithoutWatermark(stored));
+        const stored = '{"Consent":{"Mode":"Tagged","Tag":"CRM"},"CalendarBackfill":{"From":"2022-01-01"}}';
+        expect(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged","Tag":"CRM"},"CalendarBackfill":{"From":"2015-01-01"}}')).not.toBe(SettingsWithoutWatermark(stored));
         expect(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged","Tag":"ANY"},"CalendarBackfill":{"From":"2022-01-01"}}')).not.toBe(SettingsWithoutWatermark(stored));
         expect(SettingsWithoutWatermark('{"Consent":{"Mode":"KnownContact","SweptThrough":"x"}}')).not.toBe(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged","SweptThrough":"x"}}'));
-        // The two privacy keys of #518 stay an administrator's (rkihm-BC's PR #519 review).
+        // The two privacy keys of #518 stay an administrator's (PR #519 review).
         expect(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged","StandingIgnoresSensitivity":true}}')).not.toBe(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged"}}'));
         expect(SettingsWithoutWatermark('{"Visibility":"Internal"}')).not.toBe(SettingsWithoutWatermark('{"Visibility":"Private"}'));
         expect(SettingsWithoutWatermark('{"Visibility":"Internal"}')).not.toBeNull();

@@ -88,6 +88,7 @@ import {
 } from './watermark.js';
 import { ExclusionsExtraFilter, FromRunView, RulesExtraFilter, type ViewLoad } from './load.js';
 import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from './limits.config.js';
+import { RedactIncludedItem, RedactionPhrases } from './content-redaction.js';
 import { ActivityWriter, StoreBodyFromSettings, SyncVisibilityFromSettings } from './writer.js';
 import {
     AcquireConnectionLock,
@@ -96,6 +97,11 @@ import {
     ShouldRenewConnectionLock,
     type ConnectionLockHandle,
 } from './connection-lock.js';
+import {
+    CompleteActivitySyncFailureNotifications,
+    NotifyActivitySyncFailureIfNeeded,
+    type ActivitySyncNotificationOptions,
+} from './sync-notifications.js';
 
 export interface SyncEngineResult {
     Success: boolean;
@@ -367,6 +373,7 @@ export class ActivitySyncEngine {
          */
         private readonly cipher: ActivityContentCipher | null = HostActivityContentCipher(),
         private readonly consentIntake: ConsentIntake = new ConsentIntake(),
+        private readonly notificationOptions?: ActivitySyncNotificationOptions,
     ) {}
 
     public async Run(
@@ -733,8 +740,9 @@ export class ActivitySyncEngine {
                       tagged.StandingIgnoresSensitivity,
                   )
                 : null;
+        const phrases = RedactionPhrases(bound.Rows);
         const stages = tagged ? ConsentStages() : this.stages;
-        for (const item of batch.Items) {
+        for (const original of batch.Items) {
             if (!(await ensureLockHeld(false))) {
                 return this.failClosed(connection, options, result, since, provider, contextUser, lockLostIssue, false);
             }
@@ -746,7 +754,7 @@ export class ActivitySyncEngine {
             try {
                 verdict = await RunQualificationCascade(
                     stages,
-                    item,
+                    original,
                     ctx,
                     defaultPolicy,
                 );
@@ -754,7 +762,7 @@ export class ActivitySyncEngine {
                 result.Failed++;
                 result.Issues.push(String(err));
                 details.push({
-                    Item: item,
+                    Item: original,
                     Decision: 'Failed',
                     Stage: 'Qualification',
                     Reason: String(err),
@@ -765,7 +773,7 @@ export class ActivitySyncEngine {
             if (verdict.Decision === 'Exclude') {
                 result.Excluded++;
                 details.push({
-                    Item: item,
+                    Item: original,
                     Decision: options.DryRun ? 'WouldExclude' : 'Excluded',
                     Stage: verdict.StageName,
                     Reason: verdict.Reason,
@@ -778,7 +786,7 @@ export class ActivitySyncEngine {
             if (verdict.Decision !== 'Include') {
                 result.Excluded++;
                 details.push({
-                    Item: item,
+                    Item: original,
                     Decision: options.DryRun ? 'WouldExclude' : 'Excluded',
                     Stage: verdict.StageName,
                     Reason: verdict.Reason,
@@ -786,13 +794,16 @@ export class ActivitySyncEngine {
                 continue;
             }
 
+            // Keep the provider batch intact for consent withdrawal. Only this copy may reach
+            // the writer, extensions, or skipped-content encryption after a failed write.
+            const { Item: item, Reason: inclusionReason } = RedactIncludedItem(original, phrases, verdict, options.DryRun);
             if (options.DryRun) {
                 result.Included++;
                 details.push({
                     Item: item,
                     Decision: 'WouldInclude',
                     Stage: verdict.StageName,
-                    Reason: verdict.Reason,
+                    Reason: inclusionReason,
                     RuleID: verdict.ActivitySyncRuleID,
                 });
                 continue;
@@ -897,7 +908,11 @@ export class ActivitySyncEngine {
                     // ADs' mailboxes is one Activity; the second owner's tag is recorded here, on their own
                     // connection's run, or their consent would be invisible to proof and to withdrawal.
                     Stage: tagged ? verdict.StageName : 'Write',
-                    Reason: tagged ? verdict.Reason : 'SourceSystem+ExternalID already present',
+                    Reason: tagged
+                        ? inclusionReason
+                        : written.DedupeMatch === 'ICalUID'
+                          ? 'ICalUID already present'
+                          : 'SourceSystem+ExternalID already present',
                     ActivityID: written.ActivityID,
                 });
                 continue;
@@ -907,7 +922,7 @@ export class ActivitySyncEngine {
                 Item: item,
                 Decision: 'Included',
                 Stage: verdict.StageName,
-                Reason: verdict.Reason,
+                Reason: inclusionReason,
                 RuleID: verdict.ActivitySyncRuleID,
                 ActivityID: written.ActivityID,
             });
@@ -1327,7 +1342,7 @@ export class ActivitySyncEngine {
      * Only when this run also WROTE another item. A database that refuses writes fails every new item in
      * every run, and setting those aside would move the position past all of them. A duplicate is no
      * proof: it needs only a read, and mail and the calendar window re-read an item they already hold on
-     * almost every run (rkihm-BC, #554). One item written is the proof that the failure belongs to the
+     * almost every run (#554). One item written is the proof that the failure belongs to the
      * item. If the earlier failures cannot be read, nothing is set aside. Returns how many items were set
      * aside; their reasons are rewritten in `details`.
      */
@@ -1428,6 +1443,8 @@ export class ActivitySyncEngine {
                 LogError(`ActivitySyncEngine: connection ${connectionID} could not be loaded to record its health.`);
                 return;
             }
+            const previousStatus = row.Status;
+            const previousLastError = row.LastError;
             if (success) {
                 row.LastError = null;
                 if (row.Status === 'Error') row.Status = 'Active';
@@ -1445,6 +1462,27 @@ export class ActivitySyncEngine {
                 LogError(
                     `ActivitySyncEngine: the health of connection ${connectionID} was not saved: ` +
                         `${row.LatestResult?.CompleteMessage ?? 'no message'}`,
+                );
+            }
+            if (success) {
+                if (previousStatus === 'Error' || Boolean(previousLastError)) {
+                    await CompleteActivitySyncFailureNotifications(connectionID, provider, user);
+                }
+            } else {
+                await NotifyActivitySyncFailureIfNeeded(
+                    {
+                        ConnectionID: connectionID,
+                        ConnectionName: row.Name,
+                        Mailbox: row.Mailbox,
+                        OwnerUserID: row.OwnerUserID,
+                        PreviousStatus: previousStatus,
+                        PreviousLastError: previousLastError,
+                        CurrentStatus: row.Status,
+                    },
+                    row.LastError,
+                    provider,
+                    user,
+                    this.notificationOptions,
                 );
             }
         } catch (err) {
@@ -1534,6 +1572,7 @@ export class ActivitySyncEngine {
                 ExtraFilter: `ActivitySyncConnectionID = '${RequireUUID(connectionID, 'ActivitySyncConnectionID')}'`,
                 Fields: ['ActivitySyncRuleSetID'],
                 ResultType: 'simple',
+                CacheLocal: false,
             },
             user,
         );
@@ -1768,6 +1807,10 @@ export class ActivitySyncEngine {
                 row.ActivitySyncRunID = run.ID;
                 row.ExternalID = detail.Item.ExternalID;
                 row.ExternalThreadID = detail.Item.ExternalThreadID;
+                row.ICalUID =
+                    detail.Item.TypeCode.toLowerCase() === 'meeting'
+                        ? (detail.Item.ICalUID ?? null)
+                        : null;
                 row.OccurredAt = detail.Item.StartedAt;
                 row.Decision = options.DryRun ? AsDryRunDecision(detail.Decision) : detail.Decision;
                 row.DecidedByStage = detail.Stage;

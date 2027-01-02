@@ -159,7 +159,7 @@ describe('Epic 1b limits sweep report integrity', () => {
         expect(resolvedInAngular.every((row) => row.File === 'packages/Angular/src/lib/config/limits.config.ts')).toBe(true);
 
         const protocolLimits = rows.filter((row) => row.Category === 'ProtocolLimit');
-        expect(protocolLimits.length).toBe(8);
+        expect(protocolLimits.length).toBe(9);
         expect(protocolLimits.every((row) => row.ActionRequired === 'AnnotatedProtocolLimit')).toBe(true);
 
         const md = readFileSync(SWEEP_MD_PATH, 'utf8');
@@ -201,23 +201,24 @@ describe('Epic 1b limits sweep report integrity', () => {
         });
 
         // 33 before #551, plus its MESSAGE_ID_FILTER_CHARS, plus MaxItemFailedRuns and the two
-        // column widths in column-width.ts, plus ConnectionLockLeaseMs and ConnectionLockHeartbeatMs.
-        expect(otherRows.length).toBe(39);
+        // column widths in column-width.ts, plus ConnectionLockLeaseMs and ConnectionLockHeartbeatMs,
+        // plus ICAL_UID_MAX_LENGTH, ICAL_OCCURRENCE_TOLERANCE_MS, and MAX_DEDUPE_CANDIDATE_ROWS.
+        expect(otherRows.length).toBe(42);
         expect(otherCounts).toEqual({
             RunawayGuard: 0,
-            ResourceGuard: 12,
-            ProtocolLimit: 8,
+            ResourceGuard: 13,
+            ProtocolLimit: 9,
             UX: 1,
-            Tuning: 18,
+            Tuning: 19,
         });
 
-        expect(rows.length).toBe(84);
+        expect(rows.length).toBe(87);
         expect(totalCounts).toEqual({
             RunawayGuard: 0,
-            ResourceGuard: 22,
-            ProtocolLimit: 8,
+            ResourceGuard: 23,
+            ProtocolLimit: 9,
             UX: 30,
-            Tuning: 24,
+            Tuning: 25,
         });
 
         // Verify the Markdown Section 3 summary table matches the exact CSV counts.

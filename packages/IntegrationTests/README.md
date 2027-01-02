@@ -45,9 +45,10 @@ Rows are keyed by `@com-world.test` emails so they are idempotent and easy to fi
 | `organizations` | O1–O3 |
 | `contacts-addresses` | CA1–CA3 |
 | `relationships` | R1–R4 |
-| `activities` | A1–A7 (types, regarding/xor/unresolved links, ExternalID, sync, `SaveReturnMode`, and A7 Category B Hybrid `Activity.ArtifactID` fast-path/link/unlink/FK refusal) |
+| `activities` | A1–A8 (types, regarding/xor/unresolved links, ExternalID, sync, `SaveReturnMode`, A7 Category B Hybrid `Activity.ArtifactID`, and A8 `Activity.MeaningfulnessScore` 0–5 bounds/CHECK/pipeline metadata) |
 | `party-lookup` | PL1–PL4 |
 | `company-org-mirror` | CM1–CM4 (`MJ: Companies` → `Organization` auto-mirroring, update sync, `SyncCompaniesToOrganizations` RPC, `UQ_Organization_LinkedCompanyID` uniqueness) |
+| `user-employee-person-sync` | UES1–UES4 (opt-in `Common.SyncUsersAndEmployeesToPeople` DryRun preview, linking/provisioning/dedup/idempotency, `AMBIGUOUS_EMAIL_MATCH` conflict handling, Disabled scheduled job & `SyncInactiveStatus`) |
 | `activity-sync` | AS-D1–D4, AS-R1–R5, AS-S1–S3, AS-C1–C5 (needs a sandbox host, below; not in the default run, so name it) |
 
 ## Activity Sync sandbox (`activity-sync`)
@@ -76,7 +77,7 @@ Microsoft Graph. Like a payment sandbox test mode: same front door, test data.
   collide between runs.
 - **Rows written are `Source = 'System'`**, never `'Integration'`. Connections end Disabled.
 - **Tagged (consent) connections** (`AS-C1–C5`, `consent` and `consent-late` scenarios): a connection
-  whose `Settings` holds `{"Consent":{"Mode":"Tagged","Tag":"AIDP"}}` captures only what the mailbox
+  whose `Settings` holds `{"Consent":{"Mode":"Tagged","Tag":"CRM"}}` captures only what the mailbox
   owner tagged, proven replies to it and the earlier messages it names. `consent-late` is the same
   mailbox after the owner tagged one old email and untagged one email and one meeting, so the checks
   cover the late-tag sweep and the withdrawal. The fixtures carry the reply headers and sensitivity as

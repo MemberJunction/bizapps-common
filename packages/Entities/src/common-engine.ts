@@ -36,10 +36,13 @@ import {
     mjBizAppsCommonAddressTypeEntity,
     mjBizAppsCommonConsentPurposeEntity,
     mjBizAppsCommonContactTypeEntity,
+    mjBizAppsCommonExternalIdentityTypeEntity,
     mjBizAppsCommonJobFunctionEntity,
     mjBizAppsCommonOrganizationEntity,
     mjBizAppsCommonOrganizationTypeEntity,
     mjBizAppsCommonPersonEntity,
+    mjBizAppsCommonPositionChangeEventTypeEntity,
+    mjBizAppsCommonPositionChangeMatchMethodEntity,
     mjBizAppsCommonRelationshipEntity,
     mjBizAppsCommonRelationshipTypeEntity,
     mjBizAppsCommonSeniorityLevelEntity,
@@ -51,8 +54,11 @@ export const COMMON_ENGINE_ENTITIES = {
     AddressTypes: 'MJ_BizApps_Common: Address Types',
     ConsentPurposes: 'MJ_BizApps_Common: Consent Purposes',
     ContactTypes: 'MJ_BizApps_Common: Contact Types',
+    ExternalIdentityTypes: 'MJ_BizApps_Common: External Identity Types',
     JobFunctions: 'MJ_BizApps_Common: Job Functions',
     OrganizationTypes: 'MJ_BizApps_Common: Organization Types',
+    PositionChangeEventTypes: 'MJ_BizApps_Common: Position Change Event Types',
+    PositionChangeMatchMethods: 'MJ_BizApps_Common: Position Change Match Methods',
     RelationshipTypes: 'MJ_BizApps_Common: Relationship Types',
     SeniorityLevels: 'MJ_BizApps_Common: Seniority Levels',
     ActivitySyncProviderTypes: 'MJ_BizApps_Common: Activity Sync Provider Types',
@@ -163,8 +169,11 @@ const TAXONOMY_CONFIGS: ReadonlyArray<TaxonomyConfigSpec> = [
     { PropertyName: '_addressTypes', EntityName: COMMON_ENGINE_ENTITIES.AddressTypes, OrderBy: 'DefaultRank ASC, Name ASC' },
     { PropertyName: '_consentPurposes', EntityName: COMMON_ENGINE_ENTITIES.ConsentPurposes, OrderBy: 'Sequence ASC, Name ASC' },
     { PropertyName: '_contactTypes', EntityName: COMMON_ENGINE_ENTITIES.ContactTypes, OrderBy: 'DisplayRank ASC, Name ASC' },
+    { PropertyName: '_externalIdentityTypes', EntityName: COMMON_ENGINE_ENTITIES.ExternalIdentityTypes, OrderBy: 'Name ASC' },
     { PropertyName: '_jobFunctions', EntityName: COMMON_ENGINE_ENTITIES.JobFunctions, OrderBy: 'Sequence ASC, Name ASC' },
     { PropertyName: '_organizationTypes', EntityName: COMMON_ENGINE_ENTITIES.OrganizationTypes, OrderBy: 'DisplayRank ASC, Name ASC' },
+    { PropertyName: '_positionChangeEventTypes', EntityName: COMMON_ENGINE_ENTITIES.PositionChangeEventTypes, OrderBy: 'Name ASC' },
+    { PropertyName: '_positionChangeMatchMethods', EntityName: COMMON_ENGINE_ENTITIES.PositionChangeMatchMethods, OrderBy: 'Name ASC' },
     { PropertyName: '_relationshipTypes', EntityName: COMMON_ENGINE_ENTITIES.RelationshipTypes, OrderBy: 'Name ASC' },
     { PropertyName: '_seniorityLevels', EntityName: COMMON_ENGINE_ENTITIES.SeniorityLevels, OrderBy: 'Sequence ASC, Name ASC' },
     { PropertyName: '_activitySyncProviderTypes', EntityName: COMMON_ENGINE_ENTITIES.ActivitySyncProviderTypes, OrderBy: 'Sequence ASC, Name ASC' },
@@ -216,8 +225,11 @@ export class CommonEngine extends BaseEngine<CommonEngine> {
     private _addressTypes: mjBizAppsCommonAddressTypeEntity[] = [];
     private _consentPurposes: mjBizAppsCommonConsentPurposeEntity[] = [];
     private _contactTypes: mjBizAppsCommonContactTypeEntity[] = [];
+    private _externalIdentityTypes: mjBizAppsCommonExternalIdentityTypeEntity[] = [];
     private _jobFunctions: mjBizAppsCommonJobFunctionEntity[] = [];
     private _organizationTypes: mjBizAppsCommonOrganizationTypeEntity[] = [];
+    private _positionChangeEventTypes: mjBizAppsCommonPositionChangeEventTypeEntity[] = [];
+    private _positionChangeMatchMethods: mjBizAppsCommonPositionChangeMatchMethodEntity[] = [];
     private _relationshipTypes: mjBizAppsCommonRelationshipTypeEntity[] = [];
     private _seniorityLevels: mjBizAppsCommonSeniorityLevelEntity[] = [];
     private _activitySyncProviderTypes: mjBizAppsCommonActivitySyncProviderTypeEntity[] = [];
@@ -232,10 +244,19 @@ export class CommonEngine extends BaseEngine<CommonEngine> {
     private _consentPurposesByName = new Map<string, mjBizAppsCommonConsentPurposeEntity>();
     private _contactTypesByID = new Map<string, mjBizAppsCommonContactTypeEntity>();
     private _contactTypesByName = new Map<string, mjBizAppsCommonContactTypeEntity>();
+    private _externalIdentityTypesByID = new Map<string, mjBizAppsCommonExternalIdentityTypeEntity>();
+    private _externalIdentityTypesByCode = new Map<string, mjBizAppsCommonExternalIdentityTypeEntity>();
+    private _externalIdentityTypesByName = new Map<string, mjBizAppsCommonExternalIdentityTypeEntity>();
     private _jobFunctionsByID = new Map<string, mjBizAppsCommonJobFunctionEntity>();
     private _jobFunctionsByName = new Map<string, mjBizAppsCommonJobFunctionEntity>();
     private _organizationTypesByID = new Map<string, mjBizAppsCommonOrganizationTypeEntity>();
     private _organizationTypesByName = new Map<string, mjBizAppsCommonOrganizationTypeEntity>();
+    private _positionChangeEventTypesByID = new Map<string, mjBizAppsCommonPositionChangeEventTypeEntity>();
+    private _positionChangeEventTypesByCode = new Map<string, mjBizAppsCommonPositionChangeEventTypeEntity>();
+    private _positionChangeEventTypesByName = new Map<string, mjBizAppsCommonPositionChangeEventTypeEntity>();
+    private _positionChangeMatchMethodsByID = new Map<string, mjBizAppsCommonPositionChangeMatchMethodEntity>();
+    private _positionChangeMatchMethodsByCode = new Map<string, mjBizAppsCommonPositionChangeMatchMethodEntity>();
+    private _positionChangeMatchMethodsByName = new Map<string, mjBizAppsCommonPositionChangeMatchMethodEntity>();
     private _relationshipTypesByID = new Map<string, mjBizAppsCommonRelationshipTypeEntity>();
     private _relationshipTypesByName = new Map<string, mjBizAppsCommonRelationshipTypeEntity>();
     private _seniorityLevelsByID = new Map<string, mjBizAppsCommonSeniorityLevelEntity>();
@@ -249,10 +270,17 @@ export class CommonEngine extends BaseEngine<CommonEngine> {
 
     // Multi-provider & impersonation tracking
     private _explicitProvider: IMetadataProvider | null = null;
+    private _lastRequestedProvider: IMetadataProvider | null = null;
+    private _lastRequestedUserID: string | null = null;
     private _configuredProvider: IMetadataProvider | null = null;
     private _configuredUserID: string | null = null;
     private _partyCacheProvider: IMetadataProvider | null = null;
     private _partyCacheUserID: string | null = null;
+    private _configQueue: Promise<void> = Promise.resolve();
+    private _lastLoadFailed = false;
+    private _staleAfterFailedLoad = false;
+    private _loadConfigsEntered = false;
+    private _additionalLoadingCompleted = false;
 
     public static get Instance(): CommonEngine {
         return super.getInstance<CommonEngine>();
@@ -267,42 +295,154 @@ export class CommonEngine extends BaseEngine<CommonEngine> {
     }
 
     /**
+     * Returns `true` ONLY when `CommonEngine` is loaded AND its cached taxonomy maps were
+     * populated for the exact `(provider, contextUser)` pair (preventing stale reads after an
+     * ambient `Metadata.Provider` or impersonation user switch).
+     */
+    public IsConfiguredFor(provider: IMetadataProvider, contextUser?: UserInfo): boolean {
+        if (!this.Loaded || this._configuredProvider !== provider) {
+            return false;
+        }
+        const targetUser = contextUser ?? provider.CurrentUser;
+        const targetUserID = targetUser?.ID ? NormalizeUUID(targetUser.ID) : null;
+        return UUIDsEqual(this._configuredUserID, targetUserID);
+    }
+
+    /**
      * Loads all readable bounded Common taxonomy tables in a single batched `BaseEngine.Load`.
-     * Automatically detects provider switches and `userId` (impersonation) switches, evicting
-     * per-user bounded caches and refreshing permission-gated configs.
+     * Serializes concurrent configuration switches so `_configuredProvider` and `_configuredUserID`
+     * ALWAYS correspond to the exact provider/user whose taxonomy is loaded in memory (M4).
      */
     public async Config(forceRefresh?: boolean, contextUser?: UserInfo, provider?: IMetadataProvider): Promise<void> {
+        const previous = this._configQueue;
+        let release!: () => void;
+        this._configQueue = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        await previous;
+        try {
+            await this.runConfigSerialized(forceRefresh, contextUser, provider);
+        } finally {
+            release();
+        }
+    }
+
+    private async runConfigSerialized(
+        forceRefresh?: boolean,
+        contextUser?: UserInfo,
+        provider?: IMetadataProvider,
+    ): Promise<void> {
         const targetProvider = provider ?? Metadata.Provider;
         const targetUser = contextUser ?? targetProvider?.CurrentUser;
         const targetUserID = targetUser?.ID ? NormalizeUUID(targetUser.ID) : null;
 
         const hasPriorConfig = this._configuredProvider !== null;
-        const providerChanged = hasPriorConfig && targetProvider !== this._configuredProvider;
-        const userChanged = hasPriorConfig && !UUIDsEqual(this._configuredUserID, targetUserID);
+        const hasPriorRequest = this._lastRequestedProvider !== null;
+        const providerChanged =
+            (hasPriorConfig && targetProvider !== this._configuredProvider) ||
+            (hasPriorRequest && targetProvider !== this._lastRequestedProvider);
+        const userChanged =
+            (hasPriorConfig && !UUIDsEqual(this._configuredUserID, targetUserID)) ||
+            (hasPriorRequest && !UUIDsEqual(this._lastRequestedUserID, targetUserID));
 
         if (providerChanged || userChanged) {
             this.InvalidateAllPartyCaches();
         }
+        this._lastRequestedProvider = targetProvider ?? null;
+        this._lastRequestedUserID = targetUserID;
 
         this._explicitProvider = provider ?? null;
-        const shouldForceRefresh = Boolean(forceRefresh) || providerChanged || userChanged;
+        // H5: If a previous reload failed (or the engine is already Loaded without a certified
+        // configured provider), ALWAYS force a refresh so an unforced retry on provider B never
+        // reuses stale cached data from provider A and certifies it as B's data!
+        const uncertifiedLoadedState = this.Loaded && !hasPriorConfig;
+        const shouldForceRefresh =
+            Boolean(forceRefresh) || providerChanged || userChanged || Boolean(this._staleAfterFailedLoad) || uncertifiedLoadedState;
         const configs = this.buildReadableTaxonomyConfigs(targetProvider, targetUser);
 
-        // Reset backing arrays for any taxonomy entity the current persona cannot read
+        // Reset backing arrays AND O(1) lookup maps for any taxonomy entity the current persona cannot read
+        // so switching to a provider with zero readable taxonomies NEVER retains stale lookup maps (H4)!
         this.clearUnreadTaxonomyProperties(configs);
+        this.rebuildLookupMaps();
 
-        await this.Load(configs, targetProvider, shouldForceRefresh, targetUser);
+        // Clear configured markers during load so concurrent readers never observe mismatched metadata.
+        // Only re-publish configured identity when BaseEngine.Load completes cleanly without any
+        // thrown or failed config load (M2 + H5).
+        this._configuredProvider = null;
+        this._configuredUserID = null;
+        this._lastLoadFailed = false;
+        this._loadConfigsEntered = false;
+        this._additionalLoadingCompleted = false;
 
-        this._configuredProvider = targetProvider ?? null;
-        this._configuredUserID = targetUserID;
+        try {
+            await this.Load(configs, targetProvider, shouldForceRefresh, targetUser);
+        } catch (err) {
+            this._lastLoadFailed = true;
+            this._staleAfterFailedLoad = true;
+            throw err;
+        }
+
+        // H4/H6: When a refresh or provider/user switch was requested (or no prior certified config exists),
+        // REQUIRE AdditionalLoading (and LoadConfigs when configs.length > 0) to have executed and succeeded
+        // before certifying `_configuredProvider` so initialization failures before LoadConfigs can NEVER
+        // certify stale data from a previous provider — even when configs.length === 0!
+        const requiresFreshRebuild = shouldForceRefresh || providerChanged || userChanged || !hasPriorConfig;
+        const rebuildVerified =
+            configs.length === 0
+                ? requiresFreshRebuild
+                    ? this._additionalLoadingCompleted && !this._lastLoadFailed
+                    : !this._lastLoadFailed
+                : requiresFreshRebuild
+                  ? this._loadConfigsEntered && this._additionalLoadingCompleted
+                  : !this._loadConfigsEntered || this._additionalLoadingCompleted;
+        if (this.Loaded && !this._lastLoadFailed && this.hasNoFailedDataMapEntries() && rebuildVerified) {
+            this._configuredProvider = targetProvider ?? null;
+            this._configuredUserID = targetUserID;
+            this._staleAfterFailedLoad = false;
+        } else {
+            this._staleAfterFailedLoad = true;
+        }
+    }
+
+    protected override async LoadConfigs(
+        configs: BaseEnginePropertyConfig[],
+        contextUser: UserInfo,
+        bypassCache?: boolean,
+    ): Promise<void> {
+        this._loadConfigsEntered = true;
+        try {
+            await super.LoadConfigs(configs, contextUser, bypassCache);
+        } catch (err) {
+            this._lastLoadFailed = true;
+            throw err;
+        }
     }
 
     /**
      * Rebuilds all O(1) lookup maps from the loaded taxonomy arrays on initial load and
-     * after every `BaseEngine` refresh.
+     * after every `BaseEngine` refresh, marking `_additionalLoadingCompleted` only if
+     * loading completes without error (H6).
      */
     protected override async AdditionalLoading(_contextUser?: UserInfo): Promise<void> {
-        this.rebuildLookupMaps();
+        try {
+            this.rebuildLookupMaps();
+            this._additionalLoadingCompleted = true;
+        } catch (err) {
+            this._lastLoadFailed = true;
+            this._additionalLoadingCompleted = false;
+            throw err;
+        }
+    }
+
+    private hasNoFailedDataMapEntries(): boolean {
+        const dataMap: unknown = Reflect.get(this, '_dataMap');
+        if (!(dataMap instanceof Map)) return true;
+        for (const entry of dataMap.values()) {
+            if (entry && typeof entry === 'object' && 'loadedSuccessfully' in entry && entry.loadedSuccessfully === false) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -394,6 +534,39 @@ export class CommonEngine extends BaseEngine<CommonEngine> {
         return this.ActivitySyncProviderTypes.filter((t) => t.IsActive);
     }
 
+    public get ExternalIdentityTypes(): mjBizAppsCommonExternalIdentityTypeEntity[] {
+        return this.readConfigArray<mjBizAppsCommonExternalIdentityTypeEntity>(
+            '_externalIdentityTypes',
+            this._externalIdentityTypes,
+        );
+    }
+
+    public get ActiveExternalIdentityTypes(): mjBizAppsCommonExternalIdentityTypeEntity[] {
+        return this.ExternalIdentityTypes.filter((t) => t.IsActive);
+    }
+
+    public get PositionChangeEventTypes(): mjBizAppsCommonPositionChangeEventTypeEntity[] {
+        return this.readConfigArray<mjBizAppsCommonPositionChangeEventTypeEntity>(
+            '_positionChangeEventTypes',
+            this._positionChangeEventTypes,
+        );
+    }
+
+    public get ActivePositionChangeEventTypes(): mjBizAppsCommonPositionChangeEventTypeEntity[] {
+        return this.PositionChangeEventTypes.filter((t) => t.IsActive);
+    }
+
+    public get PositionChangeMatchMethods(): mjBizAppsCommonPositionChangeMatchMethodEntity[] {
+        return this.readConfigArray<mjBizAppsCommonPositionChangeMatchMethodEntity>(
+            '_positionChangeMatchMethods',
+            this._positionChangeMatchMethods,
+        );
+    }
+
+    public get ActivePositionChangeMatchMethods(): mjBizAppsCommonPositionChangeMatchMethodEntity[] {
+        return this.PositionChangeMatchMethods.filter((m) => m.IsActive);
+    }
+
     // -------------------------------------------------------------------------
     // O(1) Taxonomy lookup methods
     // -------------------------------------------------------------------------
@@ -472,6 +645,42 @@ export class CommonEngine extends BaseEngine<CommonEngine> {
 
     public GetActivitySyncProviderTypeByCode(code: string | null | undefined): mjBizAppsCommonActivitySyncProviderTypeEntity | undefined {
         return code ? this._activitySyncProviderTypesByCode.get(normalizeKey(code)) : undefined;
+    }
+
+    public GetExternalIdentityTypeByID(id: string | null | undefined): mjBizAppsCommonExternalIdentityTypeEntity | undefined {
+        return id ? this._externalIdentityTypesByID.get(NormalizeUUID(id)) : undefined;
+    }
+
+    public GetExternalIdentityTypeByCode(code: string | null | undefined): mjBizAppsCommonExternalIdentityTypeEntity | undefined {
+        return code ? this._externalIdentityTypesByCode.get(normalizeKey(code)) : undefined;
+    }
+
+    public GetExternalIdentityTypeByName(name: string | null | undefined): mjBizAppsCommonExternalIdentityTypeEntity | undefined {
+        return name ? this._externalIdentityTypesByName.get(normalizeKey(name)) : undefined;
+    }
+
+    public GetPositionChangeEventTypeByID(id: string | null | undefined): mjBizAppsCommonPositionChangeEventTypeEntity | undefined {
+        return id ? this._positionChangeEventTypesByID.get(NormalizeUUID(id)) : undefined;
+    }
+
+    public GetPositionChangeEventTypeByCode(code: string | null | undefined): mjBizAppsCommonPositionChangeEventTypeEntity | undefined {
+        return code ? this._positionChangeEventTypesByCode.get(normalizeKey(code)) : undefined;
+    }
+
+    public GetPositionChangeEventTypeByName(name: string | null | undefined): mjBizAppsCommonPositionChangeEventTypeEntity | undefined {
+        return name ? this._positionChangeEventTypesByName.get(normalizeKey(name)) : undefined;
+    }
+
+    public GetPositionChangeMatchMethodByID(id: string | null | undefined): mjBizAppsCommonPositionChangeMatchMethodEntity | undefined {
+        return id ? this._positionChangeMatchMethodsByID.get(NormalizeUUID(id)) : undefined;
+    }
+
+    public GetPositionChangeMatchMethodByCode(code: string | null | undefined): mjBizAppsCommonPositionChangeMatchMethodEntity | undefined {
+        return code ? this._positionChangeMatchMethodsByCode.get(normalizeKey(code)) : undefined;
+    }
+
+    public GetPositionChangeMatchMethodByName(name: string | null | undefined): mjBizAppsCommonPositionChangeMatchMethodEntity | undefined {
+        return name ? this._positionChangeMatchMethodsByName.get(normalizeKey(name)) : undefined;
     }
 
     // -------------------------------------------------------------------------
@@ -692,8 +901,11 @@ export class CommonEngine extends BaseEngine<CommonEngine> {
         if (!activeNames.has('_addressTypes')) this._addressTypes = [];
         if (!activeNames.has('_consentPurposes')) this._consentPurposes = [];
         if (!activeNames.has('_contactTypes')) this._contactTypes = [];
+        if (!activeNames.has('_externalIdentityTypes')) this._externalIdentityTypes = [];
         if (!activeNames.has('_jobFunctions')) this._jobFunctions = [];
         if (!activeNames.has('_organizationTypes')) this._organizationTypes = [];
+        if (!activeNames.has('_positionChangeEventTypes')) this._positionChangeEventTypes = [];
+        if (!activeNames.has('_positionChangeMatchMethods')) this._positionChangeMatchMethods = [];
         if (!activeNames.has('_relationshipTypes')) this._relationshipTypes = [];
         if (!activeNames.has('_seniorityLevels')) this._seniorityLevels = [];
         if (!activeNames.has('_activitySyncProviderTypes')) this._activitySyncProviderTypes = [];
@@ -772,6 +984,33 @@ export class CommonEngine extends BaseEngine<CommonEngine> {
         for (const row of this.ActivitySyncProviderTypes) {
             this._activitySyncProviderTypesByID.set(NormalizeUUID(row.ID), row);
             if (row.Code) this._activitySyncProviderTypesByCode.set(normalizeKey(row.Code), row);
+        }
+
+        this._externalIdentityTypesByID.clear();
+        this._externalIdentityTypesByCode.clear();
+        this._externalIdentityTypesByName.clear();
+        for (const row of this.ExternalIdentityTypes) {
+            this._externalIdentityTypesByID.set(NormalizeUUID(row.ID), row);
+            if (row.Code) this._externalIdentityTypesByCode.set(normalizeKey(row.Code), row);
+            if (row.Name) this._externalIdentityTypesByName.set(normalizeKey(row.Name), row);
+        }
+
+        this._positionChangeEventTypesByID.clear();
+        this._positionChangeEventTypesByCode.clear();
+        this._positionChangeEventTypesByName.clear();
+        for (const row of this.PositionChangeEventTypes) {
+            this._positionChangeEventTypesByID.set(NormalizeUUID(row.ID), row);
+            if (row.Code) this._positionChangeEventTypesByCode.set(normalizeKey(row.Code), row);
+            if (row.Name) this._positionChangeEventTypesByName.set(normalizeKey(row.Name), row);
+        }
+
+        this._positionChangeMatchMethodsByID.clear();
+        this._positionChangeMatchMethodsByCode.clear();
+        this._positionChangeMatchMethodsByName.clear();
+        for (const row of this.PositionChangeMatchMethods) {
+            this._positionChangeMatchMethodsByID.set(NormalizeUUID(row.ID), row);
+            if (row.Code) this._positionChangeMatchMethodsByCode.set(normalizeKey(row.Code), row);
+            if (row.Name) this._positionChangeMatchMethodsByName.set(normalizeKey(row.Name), row);
         }
     }
 

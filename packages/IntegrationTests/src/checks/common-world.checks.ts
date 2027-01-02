@@ -6,7 +6,12 @@ import {
     type NamedCheck,
 } from '@memberjunction/testing-integration/registry';
 import { WORLD_EMAIL_DOMAIN } from '../entity-names.js';
-import { LoadWorld } from '../world/load-world.js';
+import { COMMON_WORLD_APP_SLUG } from '../world/canonical-ids.js';
+import {
+    EXPECTED_CANONICAL_RECORD_COUNT,
+    LoadWorld,
+    VerifyAndEmitCommonWorldManifest,
+} from '../world/load-world.js';
 import { World } from '../world/world.js';
 
 const checks: NamedCheck[] = [
@@ -17,9 +22,9 @@ const checks: NamedCheck[] = [
         Fn: async (ctx: IntegrationCheckContext) => {
             const world = await LoadWorld(ctx);
             Assert(!!world.Organizations.RIV, 'Riverside Library missing');
-            Assert(!!world.Organizations.BCP, 'Blue Cypress Press missing');
-            Assert(!!world.Organizations.IMP, 'Blue Cypress Imprint missing');
-            AssertEqual(world.Organizations.IMP.Name, 'Blue Cypress Imprint', 'imprint name');
+            Assert(!!world.Organizations.BCP, 'Beacon Cedar Press missing');
+            Assert(!!world.Organizations.IMP, 'Beacon Cedar Imprint missing');
+            AssertEqual(world.Organizations.IMP.Name, 'Beacon Cedar Imprint', 'imprint name');
             Assert(Object.keys(world.People).length >= 30, `expected ≥30 people, got ${Object.keys(world.People).length}`);
             Assert(!!world.People[`nora.calhoun@${WORLD_EMAIL_DOMAIN}`], 'Nora Calhoun missing');
             Assert(!!world.People[`jordan.blake@${WORLD_EMAIL_DOMAIN}`], 'Jordan Blake missing');
@@ -52,6 +57,19 @@ const checks: NamedCheck[] = [
             const elena = rows.find((r) => r.Email === `elena.voss@${WORLD_EMAIL_DOMAIN}`);
             Assert(!!elena?.PhotoURL, 'Elena PhotoURL missing');
             Assert(elena!.PhotoURL === WorldAvatarURL(elena!.Email), 'Elena PhotoURL should be the CC0 lorelei avatar');
+        },
+    },
+    {
+        Id: 'common-world.CW3',
+        Name: 'CW3 — COM-WORLD verifies all 99 canonical IDs and writes world-manifest.common.json',
+        RequiresMutation: true,
+        Fn: async (ctx: IntegrationCheckContext) => {
+            await LoadWorld(ctx);
+            const manifest = await VerifyAndEmitCommonWorldManifest(ctx);
+            const ownCount = Object.values(manifest.Records).filter(
+                (r) => r.AppSlug === COMMON_WORLD_APP_SLUG && r.Scratch !== true,
+            ).length;
+            AssertEqual(ownCount, EXPECTED_CANONICAL_RECORD_COUNT, 'emitted canonical record count');
         },
     },
 ];

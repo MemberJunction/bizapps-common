@@ -120,9 +120,9 @@ const REQUIRED: Record<string, RegExp[]> = {
         // same table pointing at the same ToOrganizationID. Drop it and a holding company's
         // subsidiaries start counting as staff — a number that stays plausible.
         /'PersonToOrganization'/,
-        // Both counts are of ACTIVE rows: without it, relationships ended years ago and
-        // organizations merged away years ago keep inflating them.
-        /'Active'/,
+        // Both counts (ActivePersonCount and ChildOrgCount) filter to `'Active'` rows independently;
+        // requiring two occurrences ensures dropping either filter fails the guard (#325).
+        /'Active'[\s\S]*'Active'/,
     ],
 };
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ClassifyParticipants, DomainOf, MatchesParticipantScope } from '../participants.js';
 import type { ItemParticipant } from '../types.js';
 
-const INTERNAL = ['bluecypress.io', 'memberjunction.com'];
+const INTERNAL = ['northstar.example', 'partner.example'];
 
 function p(address: string): ItemParticipant {
     return { Address: address, Name: null, Role: 'To', IdentityKind: 'Email' };
@@ -11,7 +11,7 @@ function p(address: string): ItemParticipant {
 
 describe('DomainOf', () => {
     it('lower-cases and extracts the domain', () => {
-        expect(DomainOf('Amith@BlueCypress.IO')).toBe('bluecypress.io');
+        expect(DomainOf('Alex.Morgan@Northstar.Example')).toBe('northstar.example');
     });
 
     it('returns null for anything without a usable domain', () => {
@@ -27,22 +27,22 @@ describe('DomainOf', () => {
 
 describe('ClassifyParticipants', () => {
     it('splits internal from external, case-insensitively', () => {
-        const c = ClassifyParticipants([p('a@BLUECYPRESS.io'), p('b@customer.com')], INTERNAL);
+        const c = ClassifyParticipants([p('a@NORTHSTAR.example'), p('b@customer.com')], INTERNAL);
         expect(c).toEqual({ Internal: 1, External: 1, Unknown: 0 });
     });
 
     it('tolerates internal domains written with a leading @', () => {
-        const c = ClassifyParticipants([p('a@bluecypress.io')], ['@bluecypress.io']);
+        const c = ClassifyParticipants([p('a@northstar.example')], ['@northstar.example']);
         expect(c.Internal).toBe(1);
     });
 
     it('counts an unparseable address as Unknown — never as internal', () => {
-        const c = ClassifyParticipants([p('a@bluecypress.io'), p('garbage')], INTERNAL);
+        const c = ClassifyParticipants([p('a@northstar.example'), p('garbage')], INTERNAL);
         expect(c).toEqual({ Internal: 1, External: 0, Unknown: 1 });
     });
 
     it('treats everything as external when no internal domains are configured', () => {
-        const c = ClassifyParticipants([p('a@bluecypress.io')], []);
+        const c = ClassifyParticipants([p('a@northstar.example')], []);
         expect(c).toEqual({ Internal: 0, External: 1, Unknown: 0 });
     });
 });

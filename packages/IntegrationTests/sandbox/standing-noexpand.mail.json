@@ -4,15 +4,15 @@
     "Message shapes were compared field-by-field with 25 live Graph payloads on 2026-09-04 (see that file).",
     "Every address is on a reserved .test domain.",
     "",
-    "EXPECTED ON A TAGGED CONNECTION WITH Sources [\"Sandbox.OwnedAccounts\"] AND SkipTag \"No AIDP\":",
+    "EXPECTED ON A TAGGED CONNECTION WITH Sources [\"Sandbox.OwnedAccounts\"] AND SkipTag \"No CRM\":",
     "sbx-s1-owned: Excluded (untagged, from an account the owner owns)",
     "sbx-s2-other-owner: Excluded (an account somebody else owns: its domain is not on this owner's list)",
     "sbx-s3-school: Excluded (a school office: no account at all)",
     "sbx-s4-owned-private: Excluded (owned-account domain, but the owner marked it Private)",
     "sbx-s5-gmail: Excluded (personal Gmail: a free-mail domain on an account never grants)",
     "sbx-s6-tag-fallback: Included (no account, but the owner tagged it (the fallback))",
-    "sbx-s7-skip: Excluded (owned-account domain, but the owner tagged it \"No AIDP\")",
-    "sbx-s8-auto-then-skip: Excluded (captured automatically; the owner tags it \"No AIDP\" afterwards (standing-late))",
+    "sbx-s7-skip: Excluded (owned-account domain, but the owner tagged it \"No CRM\")",
+    "sbx-s8-auto-then-skip: Excluded (captured automatically; the owner tags it \"No CRM\" afterwards (standing-late))",
     "sbx-s9-reply-to-s8: Excluded (a reply, from a personal address, to the item above: proven by it and withdrawn with it)",
     "sbx-s10-reply-to-s1: Excluded (a reply, from a personal address, to an automatically captured item)",
     "sbx-s11-internal: Excluded (colleagues only: our own domain on an account never grants, and the AllInternal rule wins)",
@@ -334,7 +334,7 @@
       "lastModifiedDateTime": "2026-11-02T14:00:00Z",
       "changeKey": "CQAAABYAAAA0xX9r7pQKSbGZ0mF9K1pQAAB1a2Zy",
       "categories": [
-        "AIDP"
+        "CRM"
       ],
       "receivedDateTime": "2026-11-02T14:00:00Z",
       "sentDateTime": "2026-11-02T14:00:00Z",
@@ -397,7 +397,7 @@
       "lastModifiedDateTime": "2026-11-02T15:00:00Z",
       "changeKey": "CQAAABYAAAA0xX9r7pQKSbGZ0mF9K1pQAAB1a2Zy",
       "categories": [
-        "No AIDP"
+        "No CRM"
       ],
       "receivedDateTime": "2026-11-02T15:00:00Z",
       "sentDateTime": "2026-11-02T15:00:00Z",

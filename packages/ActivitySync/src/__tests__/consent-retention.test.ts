@@ -37,7 +37,7 @@ import type { IdentityResolver, IdentityResolution } from '../identity.js';
 import type { ActivityWriter } from '../writer.js';
 import type { NormalizedItem } from '../types.js';
 
-/** Personal mail: no AIDP category, no reply headers, so no consent can be granted. */
+/** Personal mail: no CRM category, no reply headers, so no consent can be granted. */
 const PERSONAL: NormalizedItem = {
     ExternalID: 'msg-personal',
     ExternalThreadID: null,
@@ -46,7 +46,7 @@ const PERSONAL: NormalizedItem = {
     Body: 'Private medical details.',
     StartedAt: new Date('2026-11-05T10:00:00Z'),
     EndedAt: null,
-    Participants: [{ Address: 'friend@gmail.com', Name: null, Role: 'From', IdentityKind: 'Email' }],
+    Participants: [{ Address: 'friend@example.com', Name: null, Role: 'From', IdentityKind: 'Email' }],
     HasAttachments: false,
     Location: null,
     Direction: 'Inbound',
@@ -81,14 +81,14 @@ async function runTagged(policy: { connection: string | null; type: string | nul
         ID: CONN, Status: 'Active', Provider: 'Microsoft365', Mailbox: 'rep@tenant.test',
         StartAt: null, EndAt: null, LastSyncAt: null, ActivitySyncProviderTypeID: TYPE,
         SkippedContentPolicy: policy.connection, EncryptionKeyID: KEY,
-        Settings: '{"Consent":{"Mode":"Tagged","Tag":"AIDP"}}',
+        Settings: '{"Consent":{"Mode":"Tagged","Tag":"CRM"}}',
     };
     typeRow = {
         ID: TYPE, Code: 'Microsoft365', DriverClass: 'Microsoft365', DefaultQualificationPolicy: 'Exclude',
         CalendarDriverClass: null, IsActive: true, DefaultSkippedContentPolicy: policy.type, DefaultEncryptionKeyID: null,
     };
     const resolution: IdentityResolution = {
-        LookupFailed: false, Resolved: [], Unresolved: [{ Kind: 'Email', Value: 'friend@gmail.com', Role: 'From' }], Known: new Map(),
+        LookupFailed: false, Resolved: [], Unresolved: [{ Kind: 'Email', Value: 'friend@example.com', Role: 'From' }], Known: new Map(),
     };
     const resolver = { Resolve: async () => resolution } as unknown as IdentityResolver;
     const writer = { Write: async () => { throw new Error('nothing should be written'); } } as unknown as ActivityWriter;

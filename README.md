@@ -14,6 +14,9 @@
 
 <p align="center">
   <a href="#visual-tour">Visual Tour</a> &middot;
+  <a href="docs/BUILT_IN_VIEWS.md">Built-In Views</a> &middot;
+  <a href="docs/NOTIFICATIONS.md">Notifications</a> &middot;
+  <a href="docs/external-identities-hiring-signals-and-position-changes.md">External Identities &amp; Hiring Signals</a> &middot;
   <a href="docs/SHOWCASE_GUIDE.md">More Cheese Showcase Guide</a> &middot;
   <a href="#architecture">Architecture</a> &middot;
   <a href="#quick-start">Quick Start</a> &middot;
@@ -48,6 +51,7 @@ Instead of duplicating `Contacts` and `Accounts` in every silo, **BizApps Common
 | **Auditable Communication Consent** | `ContactMethodConsents` + immutable `ContactMethodConsentHistories` tracking `Opted In`, `Opted Out`, and `Not Specified` per `ConsentPurpose` (`Marketing`, `Transactional`) and requesting organization |
 | **Interactive Relationship Network Graph** | Directional `Relationships` (`Employee`, `Board Member`, `Member`, `Partner`, `Vendor`, `Consultant`, `Reports To`) rendered in Force, Hierarchy, and Circular network layouts |
 | **Unified Cross-App Activity Timeline** | `Activities` + polymorphic `ActivityLinks` + optional `MJ Docs` (`ArtifactID`) + pluggable mailbox/calendar sync (`ActivitySyncConnections`, `ActivitySyncRuleSets`) with `Internal` vs `Private` visibility |
+| **External Identities, Hiring Signals & Position Changes** | Metadata-driven `ExternalIdentities` (`BaseExternalIdentity` drivers for Apollo & LinkedIn), prioritized `OrganizationJobsPages` + `OrganizationJobPostings` + `OrganizationJobCrawlRuns` (3-layer member board filter, 2-miss close guard, 180-day repost linking), and `Activity.MeaningfulnessScore` warmth-gated `PersonPositionChangeEvents` ([guide](docs/external-identities-hiring-signals-and-position-changes.md)) |
 | **AI Chief of Staff Integration** | Native **`Common Directory & Activity`** skill with RLS-safe `Get Records` / `Get Record` + `Common.GetPartySignals` + `Common.LogActivity` actions for grounded executive briefings |
 
 ---
@@ -137,7 +141,7 @@ flowchart TB
 |---|---|---|
 | `packages/Entities` | `@mj-biz-apps/common-entities` | Generated `BaseEntity` subclasses, Zod schemas, `ReportingChain`, `ContactPreferenceEngine`, `PersonUserLink` |
 | `packages/CoreEntitiesServer` | `@mj-biz-apps/common-core-entities-server` | Server-authoritative entity subclasses (`Activity` immutability, consent history auditing, primary invariants) |
-| `packages/ActivitySync` | `@mj-biz-apps/common-activity-sync` | Pluggable mailbox/calendar ingestion contracts, rule-set evaluation, and exclusion filters |
+| `packages/ActivitySync` | `@mj-biz-apps/common-activity-sync` | Pluggable mailbox/calendar ingestion contracts, rule-set evaluation, exclusion filters, and [content redaction and withdrawal](docs/activity-sync-privacy.md) |
 | `packages/Actions` | `@mj-biz-apps/common-actions` | Generated typed action wrappers |
 | `packages/Server` | `@mj-biz-apps/common-server` | Server bootstrap (`LoadBizAppsCommonServer`), GraphQL resolvers, `Common.GetPartySignals`, `Common.LogActivity` |
 | `packages/Angular` | `@mj-biz-apps/common-ng` | Explorer `Common` application (5 tabs), custom forms, and 15+ standalone reusable UI widgets |
@@ -197,6 +201,7 @@ pnpm run screenshots:refresh -- --url http://localhost:4205 --out docs/images/re
 
 - **Reusable Agent Skill**: [`.claude/skills/refresh-readme-screenshots/SKILL.md`](.claude/skills/refresh-readme-screenshots/SKILL.md) (mirrored in [`.agents/skills/refresh-readme-screenshots/SKILL.md`](.agents/skills/refresh-readme-screenshots/SKILL.md))
 - **Playbook & 7-Point Visual QA Rubric**: [`docs/README_SCREENSHOTS_PLAYBOOK.md`](docs/README_SCREENSHOTS_PLAYBOOK.md)
+- **Notifications & Unified Inbox Guide**: [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md)
 - **Full Functional Walkthrough**: [`docs/SHOWCASE_GUIDE.md`](docs/SHOWCASE_GUIDE.md)
 
 ---

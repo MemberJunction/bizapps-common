@@ -19,7 +19,8 @@ export class mjBizAppsCommonJobFunctionFormComponent extends BaseFormComponent {
             { sectionKey: 'jobFunctionDetails', sectionName: 'Job Function Details', isExpanded: true },
             { sectionKey: 'systemMetadata', sectionName: 'System Metadata', isExpanded: false },
             { sectionKey: 'mJBizAppsCommonPersonJobFunctions', sectionName: 'Person Job Functions', isExpanded: false },
-            { sectionKey: 'mJBizAppsCommonRelationships', sectionName: 'Relationships', isExpanded: false }
+            { sectionKey: 'mJBizAppsCommonRelationships', sectionName: 'Relationships', isExpanded: false },
+            { sectionKey: 'mJBizAppsCommonOrganizationJobPostings', sectionName: 'Organization Job Postings', isExpanded: false }
         ]);
     }
 }

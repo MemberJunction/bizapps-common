@@ -92,9 +92,39 @@ export function ResolveBusinessTimeZoneSetting(rows: ReadonlyArray<InstanceConfi
 export class BusinessTimeZoneEngine extends BaseEngine<BusinessTimeZoneEngine> {
     private _configurations: InstanceConfigurationRow[] = [];
     private warned = new Set<string>();
+    private testOverride: BusinessTimeZoneSetting | null = null;
 
     public static get Instance(): BusinessTimeZoneEngine {
         return super.getInstance<BusinessTimeZoneEngine>();
+    }
+
+    /**
+     * Pins the resolved business time zone for tests without mutating private engine fields.
+     * Returns a restore callback that reverts to the prior override (or live resolution).
+     * Pass `null` (or call {@link ClearZoneForTests}) to clear the override directly.
+     */
+    public SetZoneForTests(iana: string | null, sql: string = UTC_ZONE): () => void {
+        const previous = this.testOverride;
+        if (iana === null) {
+            this.testOverride = null;
+        } else {
+            if (!IsKnownTimeZone(iana)) {
+                throw new Error(`BusinessTimeZoneEngine.SetZoneForTests: unknown IANA time zone '${iana}'`);
+            }
+            const trimmedSql = sql.trim();
+            if (trimmedSql.length === 0) {
+                throw new Error('BusinessTimeZoneEngine.SetZoneForTests: sql time zone name must be non-empty');
+            }
+            this.testOverride = { Iana: iana, Sql: trimmedSql, Source: 'fallback' };
+        }
+        return () => {
+            this.testOverride = previous;
+        };
+    }
+
+    /** Clears any zone pinned by {@link SetZoneForTests}. */
+    public ClearZoneForTests(): void {
+        this.testOverride = null;
     }
 
     public async Config(forceRefresh?: boolean, contextUser?: UserInfo, provider?: IMetadataProvider): Promise<unknown> {
@@ -112,6 +142,9 @@ export class BusinessTimeZoneEngine extends BaseEngine<BusinessTimeZoneEngine> {
 
     /** The resolved setting; UTC before load, on any unreadable row, or without read permission. */
     public get Setting(): BusinessTimeZoneSetting {
+        if (this.testOverride) {
+            return this.testOverride;
+        }
         if (!this.Loaded) {
             return this.warnOnce('engine not configured — call BusinessTimeZoneEngine.Instance.Config() where you configure your other engines');
         }

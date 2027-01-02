@@ -78,6 +78,11 @@ export interface ConsentPolicy {
 
 /** The key under `ActivitySyncConnection.Settings`. */
 export const CONSENT_SETTING = 'Consent';
+/**
+ * Default Outlook category tag when a Tagged connection omits `Settings.Consent.Tag`.
+ * Retained for backwards compatibility with existing connections that omit `Tag` so
+ * upgrading does not trigger withdrawal of previously consented items.
+ */
 export const DEFAULT_CONSENT_TAG = 'AIDP';
 export const DEFAULT_WITHDRAW_WINDOW_DAYS = DEFAULT_ACTIVITY_SYNC_LIMITS.Tuning.WithdrawWindowDays;
 /** Bounds the re-check of tagged items, so one run's cost has a ceiling. Reported when it binds. */
@@ -85,7 +90,7 @@ export const MAX_WITHDRAW_CHECKS = DEFAULT_ACTIVITY_SYNC_LIMITS.ResourceGuards.M
 
 /** A withdrawn activity keeps its row (deal links, notes, holds) but gives up its dedupe key. */
 // Intentional copy of ACTIVITY_WITHDRAWN_* in common-entities, which the readers (the Angular feed)
-// use. This package imports common-entities for types only, so it keeps its own value;
+// use. Keep this module independent of entity registration at runtime.
 // withdrawal-marker.test.ts fails if the two drift.
 export const WITHDRAWN_PREFIX = 'withdrawn:';
 export const WITHDRAWN_TITLE = '(withdrawn by the mailbox owner)';
@@ -123,7 +128,7 @@ export function ConsentPolicyFromSettings(settings: string | null | undefined): 
         };
     }
     if (block === null || typeof block !== 'object' || Array.isArray(block)) {
-        return { Error: `Settings.${CONSENT_SETTING} must be an object like {"Mode":"Tagged","Tag":"AIDP"}.` };
+        return { Error: `Settings.${CONSENT_SETTING} must be an object like {"Mode":"Tagged","Tag":"CRM"}.` };
     }
     return policyFromBlock(block as Record<string, unknown>);
 }
@@ -180,7 +185,7 @@ function standingFromBlock(block: Record<string, unknown>, mode: ConsentMode, ta
     }
     const skip = typeof rawSkip === 'string' ? rawSkip.trim() : '';
     if (rawSkip !== undefined && !skip) {
-        return { Error: `Settings.${CONSENT_SETTING}.SkipTag must be a category name, e.g. "No AIDP".` };
+        return { Error: `Settings.${CONSENT_SETTING}.SkipTag must be a category name, e.g. "No CRM".` };
     }
     if (skip && skip.toLowerCase() === tag.toLowerCase()) {
         return { Error: `Settings.${CONSENT_SETTING}.SkipTag is the same category as Tag ("${tag}"); one category cannot mean both.` };
@@ -436,6 +441,16 @@ export function IsSensitive(raw: Record<string, unknown>, kind: ActivitySourceKi
  */
 export function StableExternalId(item: NormalizedItem, kind: ActivitySourceKind): string {
     const stable = kind === 'Calendar' ? item.Raw['iCalUId'] : item.Raw['internetMessageId'];
+    // Recurring calendar occurrences in Exchange can share one iCalUId across weeks.
+    // Disambiguate recurring occurrences by StartedAt (when seriesMasterId is present on the
+    // calendar event) so tagged intake, consent store, and writer never collapse distinct
+    // weekly occurrences while two mailboxes syncing the same occurrence still share one key.
+    const seriesMaster = typeof item.Raw['seriesMasterId'] === 'string' ? item.Raw['seriesMasterId'].trim() : '';
+    if (kind === 'Calendar' && typeof stable === 'string' && stable.trim()) {
+        const trimmed = stable.trim();
+        const rawKey = seriesMaster ? `${trimmed}@${item.StartedAt.toISOString()}` : trimmed;
+        return ExternalKey(rawKey);
+    }
     // CUT TO THE COLUMN: an id longer than ExternalID's 400 characters is stored under a key that fits
     // (see external-key.ts); it used to fail every run and hold the surface's position forever.
     return ExternalKey(typeof stable === 'string' && stable.trim() ? stable.trim() : item.ExternalID);

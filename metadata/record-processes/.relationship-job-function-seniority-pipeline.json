@@ -1,0 +1,131 @@
+[
+  {
+    "fields": {
+      "Name": "Relationship Job Function and Seniority Derivation",
+      "Description": "Derives per-employer primary job function, seniority level FK fields, and top staff executive classification (IsTopExecutive) from a person-to-organization relationship's Title and RelationshipType using LLM inference with title-and-relationship-type-keyed deduplicating feature value caching and checksum change detection.",
+      "CategoryID": "@lookup:MJ: Record Process Categories.Name=Feature Pipeline",
+      "PromptID": "9EE7F9D9-939A-4CFD-8C38-5784D3D14622",
+      "WorkType": "Infer",
+      "Status": "Active",
+      "ScopeType": "Filter",
+      "ScopeFilter": "FromPersonID IS NOT NULL AND ToOrganizationID IS NOT NULL AND Title IS NOT NULL AND LTRIM(RTRIM(Title)) <> '' AND RelationshipTypeID IN ('27CFD031-5663-4000-A7AB-8AC87DB88C1D', '2FE33D05-5FD0-4076-8EF2-A30A640651B4', '5B8C871C-025B-410A-9D44-4D30C76534C7', 'DF72DDBB-A829-41AC-8698-01FCCD21FEEF', '6BF6959D-18B4-4615-AFCE-643963A87C1B')",
+      "SkipUnchanged": true,
+      "WatermarkStrategy": "Checksum",
+      "EntityID": "@lookup:MJ: Entities.Name=MJ_BizApps_Common: Relationships",
+      "OutputMapping": {
+        "fields": {
+          "JobFunctionID": "$.JobFunction",
+          "SeniorityLevelID": "$.SeniorityLevel",
+          "IsTopExecutive": "$.IsTopExecutive"
+        },
+        "fieldLookups": {
+          "JobFunctionID": {
+            "matchField": "Name",
+            "onLookupMiss": "fail"
+          },
+          "SeniorityLevelID": {
+            "matchField": "Name",
+            "onLookupMiss": "fail"
+          }
+        }
+      },
+      "Configuration": {
+        "Name": "Relationship Job Function and Seniority Derivation",
+        "Description": "Derives per-employer primary job function, seniority level FK fields, and top staff executive classification (IsTopExecutive) from a person-to-organization relationship's Title and RelationshipType using LLM inference with title-and-relationship-type-keyed deduplicating feature value caching and checksum change detection.",
+        "PromptID": "9EE7F9D9-939A-4CFD-8C38-5784D3D14622",
+        "ProcessorExtensionKey": "JobFunctionSeniorityInferProcessor",
+        "Context": {
+          "Fields": [
+            "Title",
+            "RelationshipType"
+          ],
+          "RecordAsUserMessage": true
+        },
+        "Outputs": [
+          {
+            "Ref": "$.JobFunction",
+            "Name": "JobFunction",
+            "FeatureKind": "categorical",
+            "ConfidenceRef": "$.JobFunctionConfidence",
+            "MinConfidence": 0.5,
+            "OnLowConfidence": "null",
+            "Constraint": {
+              "Type": "lookup",
+              "Entity": "MJ_BizApps_Common: Job Functions",
+              "MatchField": "Name",
+              "DisplayFields": [
+                "Description"
+              ],
+              "Filter": "Status='Active'",
+              "OnViolation": "fail"
+            },
+            "Target": {
+              "Mode": "field",
+              "EntityFieldName": "JobFunctionID",
+              "LookupMatchField": "Name",
+              "OnLookupMiss": "fail"
+            }
+          },
+          {
+            "Ref": "$.SeniorityLevel",
+            "Name": "SeniorityLevel",
+            "FeatureKind": "categorical",
+            "ConfidenceRef": "$.SeniorityConfidence",
+            "MinConfidence": 0.5,
+            "OnLowConfidence": "null",
+            "Constraint": {
+              "Type": "lookup",
+              "Entity": "MJ_BizApps_Common: Seniority Levels",
+              "MatchField": "Name",
+              "DisplayFields": [
+                "Description"
+              ],
+              "Filter": "Status='Active'",
+              "OnViolation": "fail"
+            },
+            "Target": {
+              "Mode": "field",
+              "EntityFieldName": "SeniorityLevelID",
+              "LookupMatchField": "Name",
+              "OnLookupMiss": "fail"
+            }
+          },
+          {
+            "Ref": "$.IsTopExecutive",
+            "Name": "IsTopExecutive",
+            "FeatureKind": "categorical",
+            "ConfidenceRef": "$.IsTopExecutiveConfidence",
+            "MinConfidence": 0.5,
+            "OnLowConfidence": "null",
+            "Target": {
+              "Mode": "field",
+              "EntityFieldName": "IsTopExecutive"
+            }
+          }
+        ],
+        "Caching": {
+          "Cacheable": true,
+          "KeyFields": [
+            "Title",
+            "RelationshipType"
+          ],
+          "TTLSeconds": 2592000,
+          "Scope": "pipeline"
+        },
+        "Watermark": {
+          "Enabled": true,
+          "Strategy": "Checksum"
+        },
+        "CaptureReasoning": true,
+        "Activation": {
+          "GoldenSetTestID": "680642CD-0F99-4AB9-A6A8-81CC0FEF6C2E",
+          "Metric": "accuracy",
+          "Threshold": 0.9
+        }
+      }
+    },
+    "primaryKey": {
+      "ID": "818BCBB4-36DB-4CB8-A959-E7A68748C537"
+    }
+  }
+]

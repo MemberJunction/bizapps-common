@@ -3,7 +3,7 @@
 Date: 2026-11-02
 Issue: [MemberJunction/bizapps-common#391](https://github.com/MemberJunction/bizapps-common/issues/391)
 Follow-ups (not this design): bizapps-caliber#671, bizapps-ats#227
-Status: draft, awaiting Soham's approval
+Status: draft, awaiting maintainer approval
 
 ## 1. Intent
 
@@ -25,7 +25,7 @@ department may use which letterhead. In this first release the desk does **not**
 office. An operator verifies the address in SendGrid's own dashboard, then adds it to the
 register.
 
-## 2. Decisions already made (with Soham, 2026-11-02)
+## 2. Decisions already made (2026-11-02)
 
 | Decision | Choice | Why |
 |---|---|---|

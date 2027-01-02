@@ -292,7 +292,7 @@ const PRODUCT = [
         id: 'M-PA1',
         file: PARTS,
         expect: ['refuses text that is not JSON'],
-        from: "            Issue: `Rule set \"${ruleSetName}\" has InternalDomains that is not valid JSON. Expected an array like [\"bluecypress.io\"].`,",
+        from: "            Issue: `Rule set \"${ruleSetName}\" has InternalDomains that is not valid JSON. Expected an array like [\"northstar.example\"].`,",
         to: '            Issue: undefined,',
     },
     {
@@ -1026,7 +1026,7 @@ const PRODUCT = [
         from: '    if (from.getTime() > now.getTime()) {',
         to: '    if (false) {',
     },
-    /** PR #519 review (rkihm-BC): no backfill on a connection that never reads the Private mark. */
+    /** PR #519 review: no backfill on a connection that never reads the Private mark. */
     {
         id: 'M-BF13',
         file: WATER,

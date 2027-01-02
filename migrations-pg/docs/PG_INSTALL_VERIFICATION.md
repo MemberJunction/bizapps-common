@@ -22,9 +22,16 @@ what makes the one-shot install work and makes a subsequent codegen run a no-op.
 ## 0. Fresh PostgreSQL (throwaway container)
 
 ```bash
-docker run -d --name bac-pg-test \
-  -e POSTGRES_USER=mj_admin -e POSTGRES_PASSWORD=<pw> \
-  -e POSTGRES_DB=BAC_Test -p 5434:5432 postgres:17
+docker run -d --name bac-pg-test -e POSTGRES_PASSWORD='<admin-pw>' \
+  -e POSTGRES_DB=BAC_Test -p 5434:5432 postgres:16
+# Once PostgreSQL accepts connections, provision the owner and group roles.
+docker exec -i bac-pg-test psql -U postgres -d BAC_Test -v ON_ERROR_STOP=1 <<'SQL'
+CREATE ROLE mj_admin LOGIN NOSUPERUSER PASSWORD '<pw>';
+ALTER DATABASE "BAC_Test" OWNER TO mj_admin;
+CREATE ROLE "cdp_UI"; CREATE ROLE "cdp_Developer"; CREATE ROLE "cdp_Integration";
+CREATE ROLE "cdp_CodeGen"; CREATE ROLE mj_rls_bypass NOLOGIN BYPASSRLS;
+GRANT mj_rls_bypass, "cdp_CodeGen" TO mj_admin;
+SQL
 ```
 
 ## 1. Point the MJ CLI at it
@@ -33,8 +40,8 @@ Shell exports take precedence over `.env`, so nothing in the repo needs editing:
 
 ```bash
 export DB_PLATFORM=postgresql DB_HOST=localhost DB_PORT=5434 \
-  DB_DATABASE=BAC_Test DB_USERNAME=mj_admin DB_PASSWORD=<pw> \
-  CODEGEN_DB_USERNAME=mj_admin CODEGEN_DB_PASSWORD=<pw> DB_ENCRYPT=false
+  DB_DATABASE=BAC_Test DB_USERNAME=mj_admin DB_PASSWORD='<pw>' \
+  CODEGEN_DB_USERNAME=mj_admin CODEGEN_DB_PASSWORD='<pw>' DB_ENCRYPT=false
 ```
 
 `CODEGEN_DB_*` is required even for migrate — the CLI opens its admin
@@ -43,7 +50,7 @@ connection with those credentials.
 ## 2. Platform install (the consumer's `mj migrate`)
 
 ```bash
-npx mj migrate --tag v5.44.0        # expect: 61 applied on a virgin DB
+pnpm exec mj migrate --tag v6.3.0-edge.8
 ```
 
 Do **not** run plain `npx mj migrate` — without `--tag` it uses this repo's
@@ -64,16 +71,16 @@ psql -h localhost -p 5434 -U mj_admin -d BAC_Test -c \
    WHERE LOWER(\"SchemaName\")=LOWER('__mj_bizappscommon');"
 
 # [Migration] HandleMigrations — the app's PG migrations from YOUR branch
-npx mj migrate --schema __mj_BizAppsCommon --dir ./migrations-pg   # expect: 7 applied
-# (the .pgonly.sql metadata backfill runs last; the history table gains one
-# extra row for flyway's schema-creation entry)
+pnpm run mj:migrate:pg
+PGPASSWORD="$DB_PASSWORD" psql -h localhost -p 5434 -U mj_admin -d BAC_Test \
+  -v ON_ERROR_STOP=1 -f scripts/verify-pg-install.sql -f scripts/verify-pg-withdrawal.sql
 
 # [Record] RecordInstallationAtomically + finalize Status=Active
 psql -h localhost -p 5434 -U mj_admin -d BAC_Test -c \
   "INSERT INTO __mj.\"OpenApp\" (\"ID\",\"Name\",\"DisplayName\",\"Version\",\"Publisher\",
     \"RepositoryURL\",\"MJVersionRange\",\"ManifestJSON\",\"SchemaName\",\"InstalledByUserID\",\"Status\")
    SELECT gen_random_uuid(),'mj-bizapps-common','BizApps Common','<version>','MemberJunction',
-    'https://github.com/MemberJunction/bizapps-common','>=5.40.2 <6.0.0','{}',
+    'https://github.com/MemberJunction/bizapps-common','>=6.3.0-edge.8 <6.4.0','{}',
     '__mj_BizAppsCommon',(SELECT \"ID\" FROM __mj.\"User\" LIMIT 1),'Active';"
 ```
 
@@ -153,16 +160,22 @@ rm -rf temp_sql_scripts
 
 - **Flyway history schema casing**: `mj migrate --schema __mj_BizAppsCommon`
   creates the history table in a quoted `"__mj_BizAppsCommon"` schema, while
-  the real installer uses the lowercase physical schema. Cosmetic CLI
-  inconsistency; affects nothing.
+  the real installer uses the lowercase physical schema. The metadata refresh
+  registers both schemas and recreates an unprefixed second row. Use the
+  lowercase physical name for new installs. If the quoted schema already holds
+  your migration history, keep using it until the history is moved by a DBA.
+  Switching to a fresh history table can replay already-applied migrations.
 - **15 EntityField rows typed `TEXT`/`UUID`**: these are virtual view columns
   (FK display names like `Person`, `Organization`, plus `RootParentID`). On PG
   CodeGen types them from the view's column types — this is CodeGen's own
   fixed-point output, not leftover conversion damage.
-- **Two SchemaInfo rows** (`__mj_bizappscommon` + `__mj_BizAppsCommon`): the
-  second is what CodeGen auto-creates keyed by the canonical name; the
-  metadata-sync migration pre-creates it with a pinned ID so codegen has
-  nothing to add.
+- **Single canonical SchemaInfo row** (`__mj_bizappscommon` with
+  `CanonicalSchemaName = '__mj_BizAppsCommon'`): `V202612220101` removes the
+  legacy mixed-case duplicate row (`870e2e72-...`) left by `V202607092207` so
+  fresh installs and upgrades with lowercase history retain one row. On older
+  hosts with duplicate prefixes, MJ's refresh warns and leaves the index
+  unchanged. Run core migrations again after the cleanup to rebuild the index
+  with `NULLS NOT DISTINCT`.
 
 ## Maintenance contract
 

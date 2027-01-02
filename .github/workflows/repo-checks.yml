@@ -66,6 +66,14 @@ jobs:
           node ./.github/scripts/check-pg-query-parity.mjs --self-test
           node ./.github/scripts/check-pg-query-parity.mjs
 
+      # PostgreSQL folds unquoted schema DDL to lowercase, and MJ v6.1.0+ double-quotes
+      # Entity.SchemaName in PostgreSQLDialect.QuoteSchema. Refuse mixed-case SchemaName literals
+      # in new PostgreSQL Entity INSERTs so runtime views and R__RefreshMetadata never break.
+      - name: PostgreSQL Entity.SchemaName lowercase gate
+        run: |
+          node ./.github/scripts/check-pg-entity-schemaname-case.mjs --self-test
+          node ./.github/scripts/check-pg-entity-schemaname-case.mjs
+
       # The release-line model relies on `mj migrate` refusing an out-of-order migration. Through
       # `mj app install` / `upgrade` that check is always on, but the CLI path passes
       # mj.config.cjs `outOfOrder` straight to Skyway, and `true` switches it off. Keep it unset.

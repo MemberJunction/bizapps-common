@@ -29,7 +29,7 @@
       "comments": {
         "patch": [
           {
-            "author": "craig.adam@bluecypress.io",
+            "author": "maintainer",
             "package": "mj_generatedentities",
             "commit": "132a31efd0093b6674265ea4b5063f741a89b867",
             "comment": "Update build and publish automation"

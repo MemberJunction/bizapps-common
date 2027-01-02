@@ -63,7 +63,10 @@ function matchesIn(filter: string, field: string, value: string): boolean {
 }
 
 vi.mock('@memberjunction/core', () => ({
-    RunView: class {
+    RunView: class MockRunView {
+        public static FromMetadataProvider() {
+            return new MockRunView();
+        }
         public async RunView(params: { EntityName?: string; ExtraFilter?: string }) {
             const name = params.EntityName ?? '';
             const filter = params.ExtraFilter ?? '';
@@ -87,6 +90,9 @@ vi.mock('@memberjunction/core', () => ({
                 return { Success: true, Results: rows };
             }
             return { Success: true, Results: [] };
+        }
+        public async RunViews(requests: Array<{ EntityName?: string; ExtraFilter?: string }>) {
+            return Promise.all(requests.map((r) => this.RunView(r)));
         }
     },
     LogError: (message: unknown) => { logged.push(String(message)); },
@@ -122,7 +128,7 @@ function meeting(over: Partial<NormalizedItem> = {}): NormalizedItem {
         Direction: 'Internal',
         Participants: [{ Address: 'buyer@acme.test', Name: null, Role: 'Attendee', IdentityKind: 'Email' }],
         Cancelled: false,
-        Raw: { categories: ['AIDP'] },
+        Raw: { categories: ['CRM'] },
         ...over,
     } as NormalizedItem;
 }
@@ -200,7 +206,7 @@ async function hourlyRun(
         ID: CONN, Status: 'Active', Provider: 'Microsoft365', Mailbox: 'rep@tenant.test', OwnerUserID: null,
         StartAt: null, EndAt: null, LastSyncAt: null, ActivitySyncProviderTypeID: TYPE,
         SkippedContentPolicy: null, EncryptionKeyID: null, LastError: null,
-        Settings: JSON.stringify({ Consent: options.Consent ?? { Mode: 'Tagged', Tag: 'AIDP' }, ...settings }),
+        Settings: JSON.stringify({ Consent: options.Consent ?? { Mode: 'Tagged', Tag: 'CRM' }, ...settings }),
     };
     typeRow = {
         ID: TYPE, Code: 'Microsoft365', DriverClass: 'Microsoft365', DefaultQualificationPolicy: 'Exclude',
@@ -381,7 +387,7 @@ describe('an item that fails on every run', () => {
     });
 
     it('a duplicate is no proof: when inserts fail and reads work, nothing is set aside and the mail watermark stays', async () => {
-        // rkihm-BC's probe on #554: a stored message comes back as a duplicate (a read), two new ones are refused.
+        // Review probe on #554: a stored message comes back as a duplicate (a read), two new ones are refused.
         const stored1 = meeting({ TypeCode: 'Email', EndedAt: null });
         await hourlyRun(new BackfillingFixture([stored1], 'Message'), {});
         poisonTitle = 'POISON';

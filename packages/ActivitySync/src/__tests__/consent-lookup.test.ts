@@ -19,8 +19,8 @@ import { RecordedMessageTransport } from '../providers/RecordedMessageTransport.
 
 const BOX = 'rep@internal.test';
 const payloads = [
-    { id: 'a', internetMessageId: '<a@x>', categories: ['AIDP'], lastModifiedDateTime: '2026-11-01T00:00:00Z' },
-    { id: 'b', internetMessageId: '<b@x>', categories: ['AIDP'], lastModifiedDateTime: '2026-11-09T00:00:00Z' },
+    { id: 'a', internetMessageId: '<a@x>', categories: ['CRM'], lastModifiedDateTime: '2026-11-01T00:00:00Z' },
+    { id: 'b', internetMessageId: '<b@x>', categories: ['CRM'], lastModifiedDateTime: '2026-11-09T00:00:00Z' },
     { id: 'c', internetMessageId: '<c@x>', categories: [], lastModifiedDateTime: '2026-11-09T00:00:00Z' },
 ];
 const transport = new RecordedMessageTransport([{ Mailbox: BOX, Payloads: payloads, Provenance: 'test' }]);
@@ -31,7 +31,7 @@ describe('RecordedMessageTransport lookups', () => {
             Mailbox: BOX,
             Since: new Date('2030-01-01T00:00:00Z'),
             Limit: 50,
-            Lookup: { Kind: 'Tagged', Tag: 'aidp', ModifiedSince: new Date('2026-11-05T00:00:00Z') },
+            Lookup: { Kind: 'Tagged', Tag: 'crm', ModifiedSince: new Date('2026-11-05T00:00:00Z') },
         });
         expect(batch.Payloads.map((p) => p.id)).toEqual(['b']);
     });
@@ -44,7 +44,7 @@ describe('RecordedMessageTransport lookups', () => {
     });
 
     it('a lookup that binds the limit is capped', async () => {
-        const batch = await transport.Fetch({ Mailbox: BOX, Since: null, Limit: 1, Lookup: { Kind: 'Tagged', Tag: 'AIDP', ModifiedSince: null } });
+        const batch = await transport.Fetch({ Mailbox: BOX, Since: null, Limit: 1, Lookup: { Kind: 'Tagged', Tag: 'CRM', ModifiedSince: null } });
         expect(batch.Capped).toBe(true);
     });
 });
@@ -54,7 +54,7 @@ describe('live lookup filters', () => {
         expect(TaggedFilter("O'Brien", new Date('2026-11-05T00:00:00Z'))).toBe(
             "categories/any(c:c eq 'O''Brien') and lastModifiedDateTime ge 2026-11-05T00:00:00.000Z",
         );
-        expect(TaggedFilter('AIDP', null)).toBe("categories/any(c:c eq 'AIDP')");
+        expect(TaggedFilter('CRM', null)).toBe("categories/any(c:c eq 'CRM')");
     });
 
     it('MessageIdFilter ORs the ids', () => {
@@ -78,13 +78,13 @@ describe('GraphCommunicationTransport lookups — what reaches MJ', () => {
         const expanded = { id: 'a', singleValueExtendedProperties: [] };
         const { transport, GetMessages } = live([[expanded]]);
         const since = new Date('2026-11-05T00:00:00Z');
-        const batch = await transport.Fetch({ Mailbox: BOX, Since: null, Limit: 50, Lookup: { Kind: 'Tagged', Tag: 'AIDP', ModifiedSince: since } });
+        const batch = await transport.Fetch({ Mailbox: BOX, Since: null, Limit: 50, Lookup: { Kind: 'Tagged', Tag: 'CRM', ModifiedSince: since } });
         expect(batch.Payloads).toEqual([expanded]);
         expect(GetMessages).toHaveBeenCalledTimes(1);
         expect(GetMessages.mock.calls[0][0]).toMatchObject({
             Identifier: BOX,
             NumMessages: 50,
-            ContextData: { Filter: TaggedFilter('AIDP', since), Expand: CONSENT_MESSAGE_EXPAND },
+            ContextData: { Filter: TaggedFilter('CRM', since), Expand: CONSENT_MESSAGE_EXPAND },
         });
     });
 
@@ -133,6 +133,6 @@ describe('GraphCommunicationTransport lookups — what reaches MJ', () => {
             ResolveCredential: async () => ({ tenantId: 't', clientId: 'c', clientSecret: 's' }),
             ResolveProvider: async () => ({ GetMessages }),
         });
-        await expect(transport.Fetch({ Mailbox: BOX, Since: null, Limit: 50, Lookup: { Kind: 'Tagged', Tag: 'AIDP', ModifiedSince: null } })).rejects.toThrow('Forbidden');
+        await expect(transport.Fetch({ Mailbox: BOX, Since: null, Limit: 50, Lookup: { Kind: 'Tagged', Tag: 'CRM', ModifiedSince: null } })).rejects.toThrow('Forbidden');
     });
 });

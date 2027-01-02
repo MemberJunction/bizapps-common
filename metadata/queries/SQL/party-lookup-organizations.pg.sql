@@ -5,7 +5,7 @@
 SELECT
     o."ID",
     o."Name",
-    NULLIF(CONCAT_WS(' · ', o."Acronym", o."WebsiteDomain"), '') AS "Detail"
+    NULLIF(CONCAT_WS(' · ', NULLIF(o."Acronym", ''), NULLIF(o."WebsiteDomain", '')), '') AS "Detail"
 FROM __mj_bizappscommon."Organization" AS o
 WHERE o."Name" ILIKE {{ Term | sqlLikeBegins }}
    OR o."LegalName" ILIKE {{ Term | sqlLikeBegins }}

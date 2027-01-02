@@ -1,5 +1,33 @@
 # Change Log - mj_generatedentities
 
+## 7.2.0
+
+### Minor Changes
+
+- 4bdd835: Add additive `Activity.ICalUID` (`NVARCHAR(255) NULL` / `VARCHAR(255) NULL`, historical backfill, and unique filtered index `UQ_Activity_ICalUID_StartedAt`) across SQL Server and PostgreSQL, canonicalize `ICalUID` across ORM and stored procedures, upgrade `ActivitySyncEngine` / `MSGraphCalendarSyncProvider` / `ActivityWriter` / `DatabaseConsentStore` to deduplicate calendar activities across multiple internal mailboxes by `ICalUID` (with recurring occurrence disambiguation and fallback to provider `ExternalID` when `ICalUID` is absent), and expose consumer-blind `ProjectMeetingToActivityTimeline(...)` for downstream apps to project customer-facing meetings onto the CRM Activity timeline with `ICalUID` deduplication, visibility enforcement, and withdrawal-safe enrichment.
+- 6be0e57: Ship five Layer 2 built-in Data Explorer `MJ: User Views` plus two Entity-Bound 360° Record Dashboards (`Person 360 — Record Dashboard` and `Organization 360 — Record Dashboard`, with eight parameterized companion views wired into inline Grid Row Expansion) for BizApps Common, with paired `UI`-role `MJ: Resource Permissions`, updated `metadata/.mj-sync.json` sync ordering (`user-views` → `dashboards` → `resource-permissions`), and `docs/BUILT_IN_VIEWS.md`.
+- 4b46600: Fix empty-string separator in organization party lookup queries (#389), add `SetZoneForTests` / `ClearZoneForTests` public test hooks to `BusinessTimeZoneEngine` (#301), declare `@types/node` in `packages/Entities` (#317), hide `bizapps-related-chips` when `(Navigate)` is unbound (#318), and add component delete-fallback tests for `AddressEditorComponent` (#305).
+- c994cfb: Add PostgreSQL-only forward migration (`V202612220101__v7.2.x__Deduplicate_SchemaInfo.pg-only.sql`) to remove the duplicate `__mj_BizAppsCommon` `SchemaInfo` row, ensure exactly one canonical `__mj_bizappscommon` row remains on fresh installs and upgrades, and normalize mixed-case `Entity.SchemaName` rows (`ConsentPurpose`, `ContactMethodConsent`, `ContactMethodConsentHistory`) so `vwEntities` resolves cleanly on PostgreSQL.
+- db02a5e: Add opt-in one-way User & Employee to Person synchronization (`UserEmployeePersonSyncService`, on-demand `Common.SyncUsersAndEmployeesToPeople` Action with `DryRun` preview and conflict-safe reporting, and a `Disabled`-by-default hourly Scheduled Job) plus dual-DB `Activity.MeaningfulnessScore` (0-5 CHECK-constrained `DECIMAL(3,2)` / `NUMERIC(3,2)`), `MeaningfulnessScoredAt`, and non-PII `MeaningfulnessReason` columns with regenerated entity/GraphQL types, `ActivityMeaningfulnessInferProcessor` privacy sanitizer, and a one-click-enable Knowledge Hub Feature Pipeline (`Activity Meaningfulness Scoring`).
+- 57aaa7d: Add dual-dialect (SQL Server + PostgreSQL) schema, declarative metadata, CodeGen entities/resolvers/forms, and server engines for External Identities (`ExternalIdentityType`, `ExternalIdentity`, `BaseExternalIdentity` driver hierarchy with `ApolloExternalIdentityDriver` and `LinkedInExternalIdentityDriver`, and `CommonExternalIdentityEntityStore`), Association / Organization Job Posting Crawler (`OrganizationJobsPage` with `Priority`, `OrganizationJobPosting` wired to `JobFunctionID`/`SeniorityLevelID` and shared Feature Pipeline classification, `OrganizationJobCrawlRun`, and `OrganizationJobCrawlerService` with 3-layer member job board filter, 2-miss close guard, and 180-day repost linking), and Position Change Alerts (`PositionChangeEventType`, `PositionChangeMatchMethod`, `PersonPositionChangeEvent`, and `PositionChangeEvaluator` wired to the `Activity.MeaningfulnessScore` warmth gate).
+- 804ef06: Migrate Job Function and Seniority classification to first-class MemberJunction Feature Pipelines (`Job Function and Seniority Derivation` on `MJ_BizApps_Common: People` and `Relationship Job Function and Seniority Derivation` on `MJ_BizApps_Common: Relationships`). Both pipelines use dynamic database-backed `lookup` constraints rendered via `{{ ConstraintBlock }}`, prompt-injection-resistant system/user message separation (`Context.RecordAsUserMessage`), per-output confidence floors (`MinConfidence: 0.5` on `JobFunctions`, `JobFunction`, and `SeniorityLevel`), checksum watermarking (`WatermarkStrategy: 'Checksum'`, `SkipUnchanged: true`) so title changes are detected on subsequent pipeline runs while unchanged titles are skipped, deterministic inference (`Temperature: 0`, `Seed: 42`), title-keyed deduplicating feature value caching, and golden-set activation gates (`EVAL-COMMON-0001` and `EVAL-COMMON-0002`). Registers `JobFunctionSeniorityInferProcessor` in `@mj-biz-apps/common-server` to enforce pre-cache structural validation (fail-closed lookup checks, non-empty `SeniorityLevel`, unique normalized `JobFunctionID`s, complete child items, deterministic `Sequence` ordering, secondary confidence pruning, and sub-floor `< 0.5` abstention invariants for `"Unknown"` seniority and `null` job functions). Adds `Education & Training` to `JobFunction`, `Unknown` (`Sequence: 0`) to `SeniorityLevel`, child-row reconciliation stamping `Source='Derived'` on `PersonJobFunction`, and a dual-engine (SQL Server + PostgreSQL) idempotent row-provenance-gated data migration restamping legacy pipeline-created `PersonJobFunction` rows (verified via non-dry-run `writeBack.createdChildIDs`) without transferring ownership of manual assignments.
+- 7c35e1f: Require MJ 6.3.0-edge.8 for temporary PostgreSQL schema grants on managed hosts. Use lowercase migration history on new PostgreSQL installations.
+
+  Add opt-in, rule-set-scoped phrase redaction for Activity Sync. Withdrawal now clears derived scores and scrubs Record Change payloads, including earlier withdrawals. The server reserves the `withdrawn:` prefix for consent withdrawals. Pause Activity writes and sync until the updated server, worker and migrations are all deployed.
+
+- 55ed76d: Curate `(Default)` view columns for `MJ_BizApps_Common: People` (6 columns: `DisplayName`, `Title`, `CurrentOrganizationName`, `PrimaryEmail`, `PrimaryPhone`, `Status` with explicit column widths) and `MJ_BizApps_Common: Organizations` (7 columns: `Name`, `OrganizationType`, `Website`, `PrimaryPhone`, `PrimaryAddressCity`, `PrimaryAddressCountry`, `Status`), hiding redundant/duplicate fields and pinning `AutoUpdateDefaultInView: false` so CodeGen preserves these defaults.
+- 5655f02: Fix PostgreSQL `Entity.SchemaName` casing for the three Contact Method Consent entities (`ConsentPurpose`, `ContactMethodConsent`, `ContactMethodConsentHistory`), restore any `EntityField` / `EntityFieldValue` metadata pruned by `R__RefreshMetadata.pg-only.sql` on upgraded PostgreSQL hosts running MJ v6.1.0+, and add CI + `pg-finalize.mjs` guards to prevent recurrence.
+- 86b3567: Add structured `Relationship.IsTopExecutive` classification and generic mover-safe enrichment sync adapter:
+
+  - Add additive `Relationship.IsTopExecutive BIT NOT NULL DEFAULT (0)` column with paired SQL Server and PostgreSQL migrations, view refreshes (`vwRelationshipsGenerated` + `vwRelationships`), CRUD procedure updates, and generated ORM/GraphQL schema types.
+  - Extend the Relationship Job Function & Seniority Feature Pipeline (`818BCBB4-36DB-4CB8-A959-E7A68748C537`) prompt, output mapping, pre-cache validator (`JobFunctionSeniorityInferProcessor`), and golden-set test suite (`EVAL-COMMON-0002`, expanded with 28 new positive/negative `IsTopExecutive` edge cases to 64 total cases).
+  - Export `CommonApolloMoverSyncAdapter` bridging MemberJunction's `ApolloPersonSyncEngine` (`IApolloPersonStoreAdapter`) to BizApps Common's `Person`, `Organization`, `Relationship`, `ContactMethod`, and optional multi-provider `PersonExternalIdentity` entities, with mover-safe end-dating (`Status = 'Ended'`), historical email preservation, and a structured `OnPersonEmployerMoved` hook carrying `{ personId, originOrganizationId, destinationOrganizationId, newRelationshipId, jobFunctionCode, seniorityLevelCode, isTopExecutive }`.
+
+### Patch Changes
+
+- 832022d: Harden repository and CI guards: reject exact own-package version pins (#342), allow `refs/tags/` expressions and catch REST merges in `check-release-pushes` (#339, #334), reject shallow clones, `.mj-sync.json` defaults drift, and boilerplate-only seeds in `check-release-seed-cadence` (#337, #336, #335), remove unused `simple-git` devDependency (#332), tighten nested-delete and layered-view unit guards (#328, #325), and add local `lint:entityfield-sequence` / `lint:no-prune` scripts (#322).
+- ad8c9f3: Scrub internal, customer, and personal references from package sources, tests, prototypes, and changelogs, replacing fixture domains, identities, and example tags with generic neutral examples (no runtime behavior change).
+
 ## 7.1.0
 
 ### Minor Changes
@@ -10,7 +38,7 @@
   - Adds `Activity.IsAutoReply` (`BIT NOT NULL DEFAULT 0`) schema column and edit-mode checkbox in `ActivityIdentityComponent`; the automated-reply header detector is deferred pending real-mailbox header verification.
 - d99d45c: Regeneration-only `@memberjunction/cli@6.3.0-edge.4` CodeGen catch-up on `next` (no schema DDL changes):
   - Captures verbatim `EntityUniqueKey`, `EntityIndex`, `EntityFieldValue`, base view, FK index, and CRUD stored-procedure updates emitted by `6.3.0-edge.4` in `migrations/V202612171200__v7.1.x__MJ_6_3_Edge4_CodeGen_Regen.sql` (PostgreSQL twin is release work per `CLAUDE.md`).
-  - Regenerates `packages/Server/src/generated/graphql-schemas/__mj_BizAppsCommon.ts` (removes legacy per-entity `Run<E>View*` / `<E>(pk)` read operations and `Run<E>ViewResult` wrapper types dropped by `@memberjunction/codegen-lib@6.3.0-edge.4`; zero hand-written callers found in Common, Sales, Marketing, `aidp-next`, or `edge5-browser-host`).
+  - Regenerates `packages/Server/src/generated/graphql-schemas/__mj_BizAppsCommon.ts` (removes legacy per-entity `Run<E>View*` / `<E>(pk)` read operations and `Run<E>ViewResult` wrapper types dropped by `@memberjunction/codegen-lib@6.3.0-edge.4`; zero hand-written callers found across BizApps packages or downstream hosts).
   - Regenerates entity/schema outputs and generated Angular form templates from the same CLI run, appends an entity-scoped `spUpdateExistingEntityFieldsFromSchema` call for the 3 entities whose virtual view-joined columns became nullable (`AllowsNull` 0 → 1) after base-view regeneration (5 fields total), and adds the matching `|| ''` null guard in `contact-method-list.component.ts`.
   - Adds `@memberjunction/core-entities` (`>=6.3.0-edge.4 <6.4.0`) as a peer dependency on `@mj-biz-apps/common-entities` and exports the generated typed query wrappers (`packages/Entities/src/generated/queries/`) for Common's three approved reusable queries (`Common: Activity With Contact History`, `Common: Party Lookup Organizations`, `Common: Party Lookup People`).
 - a392074: Add PostgreSQL counterparts (`.pg.sql` and `MJ: Query SQLs` entries) for all five stored queries under `metadata/queries/`, remove SQL Server schema brackets from the Job Function & Seniority `ScopeFilter` and `packages/IntegrationTests/src/sandbox-sync.ts` subquery filters, and add a self-tested CI parity guard (`.github/scripts/check-pg-query-parity.mjs`) wired into `.github/workflows/repo-checks.yml`.
@@ -206,7 +234,7 @@
 
 - c588769: New SQL function `[__mj_BizAppsCommon].[fnBusinessDayOf](@At DATETIMEOFFSET) RETURNS DATE`, with a
   PostgreSQL twin `__mj_bizappscommon."fnBusinessDayOf"(at timestamptz) RETURNS date`
-  (migration `V202610062305__v5.51.x__Business_Day_Of`; MemberJunction/bc-aidp-next-golive#168). It
+  (migration `V202610062305__v5.51.x__Business_Day_Of`). It
   returns the calendar day an instant falls on in the business time zone, reading the zone from
   `fnBusinessToday()` so the two always agree, and NULL for NULL. Queries use it instead of
   `AT TIME ZONE bt.SqlZone`, which MJ's SQL parser cannot parse. A `DATETIME`/`DATETIME2` argument is
@@ -223,8 +251,8 @@
 
 ### Patch Changes
 
-- d325500: Build, test and generate against MemberJunction's 6.1 LTS line, the version AIDP Next runs
-  (MemberJunction/bc-aidp-next-golive#298). Every `@memberjunction/*` range moves from
+- d325500: Build, test and generate against MemberJunction's 6.1 LTS line.
+  Every `@memberjunction/*` range moves from
   `^6.1.0-edge.6` to `~6.1.5`, `mj-app.json` declares `>=6.1.5 <7.0.0`, and the generated code is
   regenerated on 6.1.5 from a database built from migrations. Nullable `__mj_` columns such as Address
   `__mj_Latitude` / `__mj_Longitude` are now declared nullable in the GraphQL types
@@ -261,14 +289,14 @@
 ### Minor Changes
 
 - 4222b02: The 5.48 Metadata_Sync takes People `PrimaryEmail` and Organization `Website` out of user search (#199), so the new lookup indexes can answer Bill To Person and Bill To Organization lookups in milliseconds. Two matches go away: a person's primary contact-method email that differs from `Person.Email`, and Organization website search. Field-level security for People (#186) is declared in metadata but not shipped yet. It needs an MJ 6.1.4 floor and host-side permission rows, so People access on hosts is unchanged.
-- e67224c: People and Organization pickers can now answer in milliseconds on large databases instead of timing out. Every column the curated user search uses now has an index, and the People and Organizations views join addresses in a way SQL Server can index. On a restored 1.2M-person AIDP database, a lookup for a rare name went from 15-19 seconds to 2-5 ms (People) and 2-4 ms (Organizations). On PostgreSQL, the prefix-searched columns are indexed with pattern operator classes, so `LIKE 'x%'` can use them under the default collation.
+- e67224c: People and Organization pickers can now answer in milliseconds on large databases instead of timing out. Every column the curated user search uses now has an index, and the People and Organizations views join addresses in a way SQL Server can index. On a restored 1.2M-person production-scale database, a lookup for a rare name went from 15-19 seconds to 2-5 ms (People) and 2-4 ms (Organizations). On PostgreSQL, the prefix-searched columns are indexed with pattern operator classes, so `LIKE 'x%'` can use them under the default collation.
 
   Two matches go away. People search no longer looks at the computed PrimaryEmail, so a person is no longer found by a primary contact-method email that differs from `Person.Email`. `Email` itself still matches exactly. Organization search no longer includes Website: most stored values carry a scheme (`https://...`), which `BeginsWith` never matched, and an unindexed field in the search would force a scan. Both search settings are metadata, and they ship in this release's Metadata_Sync (`V202609301930__v5.48.x__Metadata_Sync.sql`), so installing 5.48.0 applies the indexes and the search settings together.
 
 ### Patch Changes
 
 - 680a2de: Addresses open again. Every Address single-record load failed with `Cannot query field
-"_mj__Latitude" on type "mjBizAppsCommonAddress_"` (MemberJunction/bc-aidp-next-golive#295).
+"_mj__Latitude" on type "mjBizAppsCommonAddress_"`.
   `vwAddresses` exposes the native coordinates as MJ's geo virtual fields `__mj_Latitude` and
   `__mj_Longitude`, and migration V202609101800 registers both as EntityFields. The client asks for
   every EntityField, but the Address GraphQL type was not regenerated after that migration, so it
@@ -467,7 +495,7 @@ string` in the GraphQL type. Where this migration removes the field those read `
   The cost is drift: the next `mj codegen` on a healed database emits a three-file deletion, and
   whoever sees it should know it belongs here.
 
-- ec6fab7: The business time zone, and calendar-day helpers every BizApp shares (bc-aidp-next-golive#168).
+- ec6fab7: The business time zone, and calendar-day helpers every BizApp shares.
 
   `Order Date` defaulted to the UTC calendar day, so an order entered after 7 PM Central was dated
   tomorrow; the accounting journal-entry draft used the browser's local day; every view compared
@@ -779,6 +807,6 @@ Sat, 13 Apr 2024 02:32:44 GMT
 
 ### Patches
 
-- Update build and publish automation (craig.adam@bluecypress.io)
+- Update build and publish automation (maintainer)
 - Bump @memberjunction/core to v1.0.8
 - Bump @memberjunction/global to v1.0.8

@@ -19,7 +19,7 @@ describe('PartyLookupParamsFor', () => {
     });
 
     it('treats a person term with @ or . as an email domain, without the leading @', () => {
-        expect(PartyLookupParamsFor('Person', '@AQHA.com')).toEqual({ Term: '@AQHA.com', Domain: 'aqha.com' });
+        expect(PartyLookupParamsFor('Person', '@NORTHSTAR.example')).toEqual({ Term: '@NORTHSTAR.example', Domain: 'northstar.example' });
         expect(PartyLookupParamsFor('Person', 'dave.smith')).toEqual({ Term: 'dave.smith', Domain: 'dave.smith' });
     });
 

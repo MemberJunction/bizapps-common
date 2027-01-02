@@ -7,12 +7,14 @@ import { createInMemoryLockProvider } from './lock-mock.js';
  * writer, the transport, the cascade or withdrawal, so one of them quietly applies the old rule. And a
  * Visibility nobody can read must stop the run before the mailbox is read, so no row is written under it.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IMetadataProvider, UserInfo } from '@memberjunction/core';
 import { MJGlobal } from '@memberjunction/global';
 
 const CONN = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const TYPE = '9a1f8c22-51de-4f0a-9e77-2b6d0a4c1f31';
+const SET = '420c4a2f-a307-468b-aaf4-af85d98ff02e';
+let boundSets: string[] | null = [];
 const OWNER = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
 let connectionRow: Record<string, unknown> = {};
@@ -24,12 +26,16 @@ vi.mock('@memberjunction/core', () => ({
             const name = params.EntityName ?? '';
             if (name === 'MJ_BizApps_Common: Activity Sync Connections') return { Success: true, Results: [connectionRow] };
             if (name === 'MJ_BizApps_Common: Activity Sync Provider Types') return { Success: true, Results: [typeRow] };
+            if (name === 'MJ_BizApps_Common: Activity Sync Connection Rule Sets') {
+                return { Success: boundSets !== null, Results: (boundSets ?? []).map(ActivitySyncRuleSetID => ({ ActivitySyncRuleSetID })) };
+            }
             return { Success: true, Results: [] };
         }
     },
     LogError: () => undefined,
 }));
 
+import { RegisterActivityRedactionRules } from '../content-redaction.js';
 import { ActivitySyncEngine } from '../ActivitySyncEngine.js';
 import { BaseActivityConsentSource, type StandingConsent } from '../BaseActivityConsentSource.js';
 import { PROP_MESSAGE_CLASS, PROP_SENSITIVITY, type ConsentPolicy } from '../consent.js';
@@ -86,7 +92,7 @@ function recordingEntity() {
     });
 }
 
-async function run(settings: Record<string, unknown>, items: NormalizedItem[]) {
+async function run(settings: object, items: NormalizedItem[], dryRun = false) {
     connectionRow = {
         ID: CONN, Status: 'Active', Provider: 'Microsoft365', Mailbox: 'rep@tenant.test', OwnerUserID: OWNER,
         StartAt: null, EndAt: null, LastSyncAt: null, ActivitySyncProviderTypeID: TYPE,
@@ -114,14 +120,22 @@ async function run(settings: Record<string, unknown>, items: NormalizedItem[]) {
             return { Withdrawn: 0, Unknown: 0, Issues: [], Revoked: [] };
         },
     } as unknown as ConsentIntake;
-    const provider = { Entities: [], ...createInMemoryLockProvider().sql, GetEntityObject: async () => recordingEntity() } as unknown as IMetadataProvider;
+    const details: ReturnType<typeof recordingEntity>[] = [];
+    const provider = Object.assign({} as IMetadataProvider, {
+        Entities: [], ...createInMemoryLockProvider().sql,
+        GetEntityObject: async (name: string) => {
+            const row = recordingEntity();
+            if (name === 'MJ_BizApps_Common: Activity Sync Run Details') details.push(row);
+            return row;
+        },
+    });
     const plugin = new FixtureActivitySyncProvider(items, 'Message');
     const engine = new ActivitySyncEngine(resolver, writer, undefined, null, null, intake);
-    const result = await engine.Run(CONN, { DryRun: false, TriggerType: 'Manual', Limit: 10 }, provider, { ID: 'user-1' } as UserInfo, plugin);
-    return { result, writes, plugin, withdrawPolicies };
+    const result = await engine.Run(CONN, { DryRun: dryRun, TriggerType: 'Manual', Limit: 10 }, provider, { ID: 'user-1' } as UserInfo, plugin);
+    return { result, writes, plugin, withdrawPolicies, details };
 }
 
-const STANDING = { Mode: 'Tagged', Tag: 'AIDP', SkipTag: 'No AIDP', Sources: ['Test.Settings518'] };
+const STANDING = { Mode: 'Tagged', Tag: 'CRM', SkipTag: 'No CRM', Sources: ['Test.Settings518'] };
 
 describe('ActivitySyncEngine: Settings.Visibility', () => {
     it('writes Private when the setting is absent', async () => {
@@ -159,5 +173,60 @@ describe('ActivitySyncEngine: Settings.Consent.StandingIgnoresSensitivity', () =
         const { writes, plugin } = await run({ Consent: STANDING }, [mail('<m1@x>', '2')]);
         expect(writes).toEqual([]);
         expect(plugin.Calls[0]).toMatchObject({ ReadPrivateMarks: true, StandingIgnoresSensitivity: false });
+    });
+});
+
+describe('included content redaction', () => {
+    afterEach(() => {
+        RegisterActivityRedactionRules(null);
+        boundSets = [];
+    });
+
+    it('refreshes rule set bindings for each run, including consent-based inclusion', async () => {
+        RegisterActivityRedactionRules([{ Phrase: 'Quote', ActivitySyncRuleSetID: SET }]);
+        const unbound = await run({ Consent: STANDING }, [mail('<first@x>')]);
+        expect(unbound.writes[0].Item.Subject).toBe('Quote');
+        boundSets = [SET.toUpperCase()];
+        const bound = await run({ Consent: STANDING }, [mail('<second@x>')]);
+        expect(bound.writes[0].Item.Subject).toBe('[redacted]');
+    });
+
+    it('fails without persisting the fetched content or advancing the cursor if bindings cannot be read', async () => {
+        RegisterActivityRedactionRules([{ Phrase: 'Quote', ActivitySyncRuleSetID: SET }]);
+        boundSets = null;
+        const { result, writes, details } = await run({ Consent: STANDING }, [mail('<m1@x>')]);
+        expect(result.Success).toBe(false);
+        expect(result.Issues.join(' ')).toMatch(/ConnectionRuleSet lookup failed/);
+        expect(writes).toEqual([]);
+        expect(details).toEqual([]);
+        expect(result.WatermarkAdvancedTo).toBeNull();
+    });
+
+    it.each(['None', 'Snippet', 'Full'])('applies before the writer and preserves StoreBody %s', async (policy) => {
+        RegisterActivityRedactionRules([{ Phrase: 'medical' }]);
+        const item = mail('<m1@x>');
+        item.Subject = 'Medical appointment';
+        item.Body = 'Confidential medical report';
+        item.Raw['nested'] = [{ preview: item.Body }];
+        const { result, writes, details } = await run({ Consent: STANDING, StoreBody: policy }, [item]);
+        expect(result.Success, result.Issues.join(' | ')).toBe(true);
+        expect(writes[0]).toMatchObject({
+            StoreBody: policy, Visibility: 'Private',
+            Item: { Subject: '[redacted]', Body: '[redacted]', Raw: { internetMessageId: item.ExternalID } },
+        });
+        expect(details[0]).toMatchObject({ Decision: 'Included', DecidedByStage: 'Consent' });
+        expect(details[0].Reason).toContain('Redacted Subject, Body');
+        expect(JSON.stringify({ writes, details, result })).not.toMatch(/medical|Confidential/i);
+        expect(item.Subject).toBe('Medical appointment');
+    });
+
+    it('reports only field names on a dry run and leaves exclusions alone', async () => {
+        RegisterActivityRedactionRules([{ Phrase: 'Quote' }]);
+        const { writes, details, result } = await run({ Consent: STANDING }, [mail('<m1@x>'), mail('<m2@x>', '2')], true);
+        expect(writes).toEqual([]);
+        expect(details[0]).toMatchObject({ Decision: 'WouldInclude', Reason: expect.stringContaining('Would redact Subject') });
+        expect(details[1]).toMatchObject({ Decision: 'WouldExclude', Reason: expect.not.stringContaining('Would redact') });
+        expect(JSON.stringify(details)).not.toContain('Quote');
+        expect(result.WatermarkAdvancedTo).toBeNull();
     });
 });

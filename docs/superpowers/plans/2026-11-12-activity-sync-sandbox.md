@@ -17,7 +17,7 @@
 - Internal domain `sandbox-internal.test`; mailbox `rep@sandbox-internal.test`; customers are COM-WORLD people (`nora.calhoun@com-world.test`, `ada.lovelace@com-world.test`); unknown external `@stranger.test`.
 - Action: `Sync Activities`, ID `B2CAEFB7-60FD-41FF-8B12-DB908A7BEF0E`, params `DryRun`, `ConnectionIDs`, `Limit`.
 - Repo rules: no `any`; never swallow errors; `contextUser` on every server call; no `RunView` in a loop; no re-exports between packages.
-- **No commits by the agent** (repo CLAUDE.md rule 1). "Commit" steps below mean: stop and leave the change for Soham to stage and commit.
+- **No commits by the agent** (repo CLAUDE.md rule 1). "Commit" steps below mean: stop and leave the change for the maintainer to stage and commit.
 - No migration, no metadata change.
 
 ## Review Focus
@@ -70,7 +70,7 @@ Behavior: for `DriverClass` `Microsoft365` / `Microsoft365.Calendar` and a trimm
 - [ ] **Step 2:** `cd packages/Server && pnpm exec vitest run src/__tests__/activity-sync-sandbox.test.ts` → FAIL (module missing).
 - [ ] **Step 3:** Implement `activity-sync-sandbox.ts` and the bootstrap change.
 - [ ] **Step 4:** Same command → PASS; then `pnpm test` and `pnpm run build` in `packages/Server` → all pass, no TS errors.
-- [ ] **Step 5:** Stop for Soham to commit (`feat(server): activity-sync sandbox transport`).
+- [ ] **Step 5:** Stop for the maintainer to commit (`feat(server): activity-sync sandbox transport`).
 
 ### Task 2: Fixtures (`packages/IntegrationTests/sandbox/`)
 
@@ -100,7 +100,7 @@ Shapes copied from `packages/ActivitySync/demo/graph-sample-messages.json` / `gr
 - [ ] **Step 1:** Write the files; `node -e` JSON-parse each → no error.
 - [ ] **Step 2:** Write a vitest `src/__tests__/sandbox-fixtures.test.ts` in IntegrationTests asserting: every file parses, has `mailbox`, `capturedAt`, `value` array; every id in the table above exists exactly once; no address outside `sandbox-internal.test`, `com-world.test`, `stranger.test` (plus the documented malformed token).
 - [ ] **Step 3:** `cd packages/IntegrationTests && pnpm test` → PASS.
-- [ ] **Step 4:** Stop for Soham to commit.
+- [ ] **Step 4:** Stop for the maintainer to commit.
 
 ### Task 3: `activity-sync` check bundle (`packages/IntegrationTests`)
 
@@ -138,11 +138,11 @@ Shapes copied from `packages/ActivitySync/demo/graph-sample-messages.json` / `gr
 - [ ] **Step 2:** Write AS-S1 first and run it against the Task 0 MJAPI started **without** the env var → expect failure mode = `SANDBOX_DISABLED_REFUSAL` (proves item 23 on the wire too). Restart MJAPI with `ACTIVITY_SYNC_SANDBOX_DIR=<repo>/packages/IntegrationTests/sandbox`.
 - [ ] **Step 3:** Write the remaining checks; run `activity-sync` bundle → every check passes. Fix code, not expectations, unless the expectation contradicts the spec (then stop and report).
 - [ ] **Step 4:** Run all bundles once → no regressions.
-- [ ] **Step 5:** Stop for Soham to commit.
+- [ ] **Step 5:** Stop for the maintainer to commit.
 
 ### Task 4: Wrap-up
 
 - [ ] Run `pnpm test` at the repo root; report pass/fail/skip counts per package.
 - [ ] Update `docs/superpowers/specs/...` §8 if any call changed during the build.
 - [ ] Fresh reviewer (`adversarial-reviewer`) over the branch diff; fix confirmed findings.
-- [ ] Report to Soham: what ran, counts, anything not run, and the commits to make.
+- [ ] Report to the maintainer: what ran, counts, anything not run, and the commits to make.

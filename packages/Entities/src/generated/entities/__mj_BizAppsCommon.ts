@@ -24,11 +24,19 @@ import type {
   mjBizAppsCommonContactMethodConsentEntityType,
   mjBizAppsCommonContactMethodEntityType,
   mjBizAppsCommonContactTypeEntityType,
+  mjBizAppsCommonExternalIdentityEntityType,
+  mjBizAppsCommonExternalIdentityTypeEntityType,
   mjBizAppsCommonJobFunctionEntityType,
+  mjBizAppsCommonOrganizationJobCrawlRunEntityType,
+  mjBizAppsCommonOrganizationJobPostingEntityType,
+  mjBizAppsCommonOrganizationJobsPageEntityType,
   mjBizAppsCommonOrganizationTypeEntityType,
   mjBizAppsCommonOrganizationEntityType,
   mjBizAppsCommonPersonEntityType,
   mjBizAppsCommonPersonJobFunctionEntityType,
+  mjBizAppsCommonPersonPositionChangeEventEntityType,
+  mjBizAppsCommonPositionChangeEventTypeEntityType,
+  mjBizAppsCommonPositionChangeMatchMethodEntityType,
   mjBizAppsCommonRelationshipTypeEntityType,
   mjBizAppsCommonRelationshipEntityType,
   mjBizAppsCommonSeniorityLevelEntityType
@@ -100,6 +108,7 @@ export class mjBizAppsCommonActivityEntity extends BaseEntity<mjBizAppsCommonAct
 
     /**
     * Validate() method override for MJ_BizApps_Common: Activities entity. This is an auto-generated method that invokes the generated validators for this entity for the following fields:
+    * * MeaningfulnessScore: The meaningfulness score must be a value between 0.00 and 5.00, or left empty.
     * * SentimentScore: The sentiment score must be a value between -1.000 and 1.000, or left empty.
     * * Table-Level: The end date and time of an activity must be on or after its start date and time. This ensures that the duration of the activity is chronologically valid.
     * * Table-Level: Both External ID and Source System must be provided together, or both must be left empty. This ensures that external records are fully identified with both their identifier and their system of origin.
@@ -109,6 +118,7 @@ export class mjBizAppsCommonActivityEntity extends BaseEntity<mjBizAppsCommonAct
     */
     public override Validate(): ValidationResult {
         const result = super.Validate();
+        this.ValidateMeaningfulnessScoreRange(result);
         this.ValidateSentimentScoreRange(result);
         this.ValidateEndedAtAfterStartedAt(result);
         this.ValidateExternalIdAndSourceSystemCoexistence(result);
@@ -116,6 +126,23 @@ export class mjBizAppsCommonActivityEntity extends BaseEntity<mjBizAppsCommonAct
 
         return result;
     }
+
+    /**
+    * The meaningfulness score must be a value between 0.00 and 5.00, or left empty.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    	public ValidateMeaningfulnessScoreRange(result: ValidationResult) {
+    		if (this.MeaningfulnessScore != null && (!Number.isFinite(this.MeaningfulnessScore) || this.MeaningfulnessScore < 0.0 || this.MeaningfulnessScore > 5.0)) {
+    			result.Errors.push(new ValidationErrorInfo(
+    				"MeaningfulnessScore",
+    				"Meaningfulness score must be between 0.00 and 5.00.",
+    				this.MeaningfulnessScore,
+    				ValidationErrorType.Failure
+    			));
+    		}
+    	}
 
     /**
     * The sentiment score must be a value between -1.000 and 1.000, or left empty.
@@ -527,6 +554,58 @@ export class mjBizAppsCommonActivityEntity extends BaseEntity<mjBizAppsCommonAct
     }
     set IsAutoReply(value: boolean) {
         this.Set('IsAutoReply', value);
+    }
+
+    /**
+    * * Field Name: ICalUID
+    * * Display Name: iCal UID
+    * * SQL Data Type: nvarchar(255)
+    * * Description: Lowercase RFC 5545 iCalendar UID (or deterministic hash-keyed form when longer than 255 characters) for cross-mailbox calendar deduplication and meeting-to-activity timeline correlation. Null for non-calendar or withdrawn activities.
+    */
+    get ICalUID(): string | null {
+        return this.Get('ICalUID');
+    }
+    set ICalUID(value: string | null) {
+        this.Set('ICalUID', value);
+    }
+
+    /**
+    * * Field Name: MeaningfulnessScore
+    * * Display Name: Meaningfulness Score
+    * * SQL Data Type: decimal(3, 2)
+    * * Description: Derived meaningfulness score for this activity on a 0.00 to 5.00 scale (0 = automated noise or scheduling ping, 5 = deep project or strategic discussion). Null until scored by the Activity Meaningfulness Scoring feature pipeline.
+    */
+    get MeaningfulnessScore(): number | null {
+        return this.Get('MeaningfulnessScore');
+    }
+    set MeaningfulnessScore(value: number | null) {
+        this.Set('MeaningfulnessScore', value);
+    }
+
+    /**
+    * * Field Name: MeaningfulnessScoredAt
+    * * Display Name: Meaningfulness Scored At
+    * * SQL Data Type: datetimeoffset
+    * * Description: UTC timestamp when MeaningfulnessScore was last computed by the Activity Meaningfulness Scoring feature pipeline (or explicitly assigned). Null when unscored.
+    */
+    get MeaningfulnessScoredAt(): Date | null {
+        return this.Get('MeaningfulnessScoredAt');
+    }
+    set MeaningfulnessScoredAt(value: Date | null) {
+        this.Set('MeaningfulnessScoredAt', value);
+    }
+
+    /**
+    * * Field Name: MeaningfulnessReason
+    * * Display Name: Meaningfulness Reason
+    * * SQL Data Type: nvarchar(250)
+    * * Description: Short, strictly non-PII, non-content structural summary explaining MeaningfulnessScore (e.g. "Project meeting with 4 participants" or "Automated scheduling confirmation"). Must never copy private message bodies, email addresses, or personal data.
+    */
+    get MeaningfulnessReason(): string | null {
+        return this.Get('MeaningfulnessReason');
+    }
+    set MeaningfulnessReason(value: string | null) {
+        this.Set('MeaningfulnessReason', value);
     }
 
     /**
@@ -3290,6 +3369,19 @@ export class mjBizAppsCommonActivitySyncRunDetailEntity extends BaseEntity<mjBiz
     }
 
     /**
+    * * Field Name: ICalUID
+    * * Display Name: iCal UID
+    * * SQL Data Type: nvarchar(255)
+    * * Description: Canonical lowercase RFC 5545 iCalendar UID (or deterministic hash-keyed form when longer than 255 UTF-16 code units) for cross-mailbox calendar consent correlation. Null for non-calendar items.
+    */
+    get ICalUID(): string | null {
+        return this.Get('ICalUID');
+    }
+    set ICalUID(value: string | null) {
+        this.Set('ICalUID', value);
+    }
+
+    /**
     * * Field Name: ActivitySyncRule
     * * Display Name: Activity Sync Rule
     * * SQL Data Type: nvarchar(200)
@@ -5374,6 +5466,462 @@ export class mjBizAppsCommonContactTypeEntity extends BaseEntity<mjBizAppsCommon
 
 
 /**
+ * MJ_BizApps_Common: External Identities - strongly typed entity sub-class
+ * * Schema: __mj_BizAppsCommon
+ * * Base Table: ExternalIdentity
+ * * Base View: vwExternalIdentities
+ * * @description Links a single Person or Organization party to an identifier in an external provider system (such as Apollo or LinkedIn) with match status, confidence, and enrichment metadata.
+ * * Primary Key: ID
+ * @extends {BaseEntity}
+ * @class
+ * @public
+ */
+@RegisterClass(BaseEntity, 'MJ_BizApps_Common: External Identities')
+export class mjBizAppsCommonExternalIdentityEntity extends BaseEntity<mjBizAppsCommonExternalIdentityEntityType> {
+    /**
+    * Loads the MJ_BizApps_Common: External Identities record from the database
+    * @param ID: string - primary key value to load the MJ_BizApps_Common: External Identities record.
+    * @param EntityRelationshipsToLoad - (optional) the relationships to load
+    * @returns {Promise<boolean>} - true if successful, false otherwise
+    * @public
+    * @async
+    * @memberof mjBizAppsCommonExternalIdentityEntity
+    * @method
+    * @override
+    */
+    public async Load(ID: string, EntityRelationshipsToLoad?: string[]) : Promise<boolean> {
+        const compositeKey: CompositeKey = new CompositeKey();
+        compositeKey.KeyValuePairs.push({ FieldName: 'ID', Value: ID });
+        return await super.InnerLoad(compositeKey, EntityRelationshipsToLoad);
+    }
+
+    /**
+    * Validate() method override for MJ_BizApps_Common: External Identities entity. This is an auto-generated method that invokes the generated validators for this entity for the following fields:
+    * * MatchConfidence: Match confidence must be null or between 0.0000 and 1.0000 inclusive.
+    * * RawMetadataJSON: RawMetadataJSON must be null or valid JSON text.
+    * * Table-Level: An external identity must link to either a Person or an Organization, never both and never neither.
+    * @public
+    * @method
+    * @override
+    */
+    public override Validate(): ValidationResult {
+        const result = super.Validate();
+        this.ValidateExternalIdentityMatchConfidenceRange(result);
+        this.ValidateExternalIdentityRawMetadataJSON(result);
+        this.ValidateExternalIdentitySingleParty(result);
+        result.Success = result.Success && (result.Errors.length === 0);
+
+        return result;
+    }
+
+    /**
+    * Match confidence must be null or between 0.0000 and 1.0000 inclusive.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    public ValidateExternalIdentityMatchConfidenceRange(result: ValidationResult) {
+    	if (this.MatchConfidence != null && (!Number.isFinite(this.MatchConfidence) || this.MatchConfidence < 0.0 || this.MatchConfidence > 1.0)) {
+    		result.Errors.push(new ValidationErrorInfo(
+    			"MatchConfidence",
+    			"Match Confidence must be between 0.0000 and 1.0000.",
+    			this.MatchConfidence,
+    			ValidationErrorType.Failure
+    		));
+    	}
+    }
+
+    /**
+    * RawMetadataJSON must be null or valid JSON text.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    public ValidateExternalIdentityRawMetadataJSON(result: ValidationResult) {
+    	if (this.RawMetadataJSON != null) {
+    		try {
+    			const parsed = JSON.parse(this.RawMetadataJSON);
+    			if (parsed === null || typeof parsed !== 'object') {
+    				throw new Error('JSON must be an object or array.');
+    			}
+    		} catch {
+    			result.Errors.push(new ValidationErrorInfo(
+    				"RawMetadataJSON",
+    				"Raw Metadata JSON must be valid JSON.",
+    				this.RawMetadataJSON,
+    				ValidationErrorType.Failure
+    			));
+    		}
+    	}
+    }
+
+    /**
+    * An external identity must link to either a Person or an Organization, never both and never neither.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    public ValidateExternalIdentitySingleParty(result: ValidationResult) {
+    	const hasPerson = this.PersonID != null;
+    	const hasOrg = this.OrganizationID != null;
+    	if (hasPerson === hasOrg) {
+    		result.Errors.push(new ValidationErrorInfo(
+    			"PersonID",
+    			"An external identity must specify either PersonID or OrganizationID, but not both.",
+    			this.PersonID,
+    			ValidationErrorType.Failure
+    		));
+    	}
+    }
+
+    /**
+    * * Field Name: ID
+    * * Display Name: ID
+    * * SQL Data Type: uniqueidentifier
+    * * Default Value: newsequentialid()
+    * * Description: Unique identifier for the external identity link.
+    */
+    get ID(): string {
+        return this.Get('ID');
+    }
+    set ID(value: string) {
+        this.Set('ID', value);
+    }
+
+    /**
+    * * Field Name: ExternalIdentityTypeID
+    * * Display Name: External Identity Type ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: External Identity Types (vwExternalIdentityTypes.ID)
+    * * Description: Foreign key to ExternalIdentityType identifying the external provider system.
+    */
+    get ExternalIdentityTypeID(): string {
+        return this.Get('ExternalIdentityTypeID');
+    }
+    set ExternalIdentityTypeID(value: string) {
+        this.Set('ExternalIdentityTypeID', value);
+    }
+
+    /**
+    * * Field Name: PersonID
+    * * Display Name: Person ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: People (vwPeople.ID)
+    * * Description: Foreign key to Person when this external identity belongs to an individual (mutually exclusive with OrganizationID).
+    */
+    get PersonID(): string | null {
+        return this.Get('PersonID');
+    }
+    set PersonID(value: string | null) {
+        this.Set('PersonID', value);
+    }
+
+    /**
+    * * Field Name: OrganizationID
+    * * Display Name: Organization ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: Organizations (vwOrganizations.ID)
+    * * Description: Foreign key to Organization when this external identity belongs to an organization (mutually exclusive with PersonID).
+    */
+    get OrganizationID(): string | null {
+        return this.Get('OrganizationID');
+    }
+    set OrganizationID(value: string | null) {
+        this.Set('OrganizationID', value);
+    }
+
+    /**
+    * * Field Name: ExternalID
+    * * Display Name: External ID
+    * * SQL Data Type: nvarchar(255)
+    * * Description: Canonical identifier of the person or organization within the external system (e.g., Apollo ID or normalized LinkedIn profile slug).
+    */
+    get ExternalID(): string {
+        return this.Get('ExternalID');
+    }
+    set ExternalID(value: string) {
+        this.Set('ExternalID', value);
+    }
+
+    /**
+    * * Field Name: ExternalURL
+    * * Display Name: External URL
+    * * SQL Data Type: nvarchar(1000)
+    * * Description: Optional direct web URL to the profile or record in the external provider system.
+    */
+    get ExternalURL(): string | null {
+        return this.Get('ExternalURL');
+    }
+    set ExternalURL(value: string | null) {
+        this.Set('ExternalURL', value);
+    }
+
+    /**
+    * * Field Name: MatchStatus
+    * * Display Name: Match Status
+    * * SQL Data Type: nvarchar(30)
+    * * Default Value: Matched
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Matched
+    *   * NeedsReview
+    *   * Rejected
+    * * Description: Resolution status of this external identity link: Matched, NeedsReview, or Rejected.
+    */
+    get MatchStatus(): 'Matched' | 'NeedsReview' | 'Rejected' {
+        return this.Get('MatchStatus');
+    }
+    set MatchStatus(value: 'Matched' | 'NeedsReview' | 'Rejected') {
+        this.Set('MatchStatus', value);
+    }
+
+    /**
+    * * Field Name: MatchConfidence
+    * * Display Name: Match Confidence
+    * * SQL Data Type: decimal(5, 4)
+    * * Description: Optional match confidence score on a 0.0000 to 1.0000 scale.
+    */
+    get MatchConfidence(): number | null {
+        return this.Get('MatchConfidence');
+    }
+    set MatchConfidence(value: number | null) {
+        this.Set('MatchConfidence', value);
+    }
+
+    /**
+    * * Field Name: LastEnrichedAt
+    * * Display Name: Last Enriched At
+    * * SQL Data Type: datetimeoffset
+    * * Description: UTC timestamp when this external identity was last refreshed or enriched from the provider.
+    */
+    get LastEnrichedAt(): Date | null {
+        return this.Get('LastEnrichedAt');
+    }
+    set LastEnrichedAt(value: Date | null) {
+        this.Set('LastEnrichedAt', value);
+    }
+
+    /**
+    * * Field Name: RawMetadataJSON
+    * * Display Name: Raw Metadata JSON
+    * * SQL Data Type: nvarchar(MAX)
+    * * Description: Optional JSON payload storing provider-specific metadata or enrichment attributes.
+    */
+    get RawMetadataJSON(): string | null {
+        return this.Get('RawMetadataJSON');
+    }
+    set RawMetadataJSON(value: string | null) {
+        this.Set('RawMetadataJSON', value);
+    }
+
+    /**
+    * * Field Name: __mj_CreatedAt
+    * * Display Name: Created At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_CreatedAt(): Date {
+        return this.Get('__mj_CreatedAt');
+    }
+
+    /**
+    * * Field Name: __mj_UpdatedAt
+    * * Display Name: Updated At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_UpdatedAt(): Date {
+        return this.Get('__mj_UpdatedAt');
+    }
+
+    /**
+    * * Field Name: ExternalIdentityType
+    * * Display Name: External Identity Type
+    * * SQL Data Type: nvarchar(100)
+    */
+    get ExternalIdentityType(): string | null {
+        return this.Get('ExternalIdentityType');
+    }
+
+    /**
+    * * Field Name: Person
+    * * Display Name: Person
+    * * SQL Data Type: nvarchar(250)
+    */
+    get Person(): string | null {
+        return this.Get('Person');
+    }
+
+    /**
+    * * Field Name: Organization
+    * * Display Name: Organization
+    * * SQL Data Type: nvarchar(255)
+    */
+    get Organization(): string | null {
+        return this.Get('Organization');
+    }
+}
+
+
+/**
+ * MJ_BizApps_Common: External Identity Types - strongly typed entity sub-class
+ * * Schema: __mj_BizAppsCommon
+ * * Base Table: ExternalIdentityType
+ * * Base View: vwExternalIdentityTypes
+ * * @description Metadata-driven registry of external identity providers (such as Apollo and LinkedIn) used to link People and Organizations to external enrichment or directory systems.
+ * * Primary Key: ID
+ * @extends {BaseEntity}
+ * @class
+ * @public
+ */
+@RegisterClass(BaseEntity, 'MJ_BizApps_Common: External Identity Types')
+export class mjBizAppsCommonExternalIdentityTypeEntity extends BaseEntity<mjBizAppsCommonExternalIdentityTypeEntityType> {
+    /**
+    * Loads the MJ_BizApps_Common: External Identity Types record from the database
+    * @param ID: string - primary key value to load the MJ_BizApps_Common: External Identity Types record.
+    * @param EntityRelationshipsToLoad - (optional) the relationships to load
+    * @returns {Promise<boolean>} - true if successful, false otherwise
+    * @public
+    * @async
+    * @memberof mjBizAppsCommonExternalIdentityTypeEntity
+    * @method
+    * @override
+    */
+    public async Load(ID: string, EntityRelationshipsToLoad?: string[]) : Promise<boolean> {
+        const compositeKey: CompositeKey = new CompositeKey();
+        compositeKey.KeyValuePairs.push({ FieldName: 'ID', Value: ID });
+        return await super.InnerLoad(compositeKey, EntityRelationshipsToLoad);
+    }
+
+    /**
+    * * Field Name: ID
+    * * Display Name: ID
+    * * SQL Data Type: uniqueidentifier
+    * * Default Value: newsequentialid()
+    * * Description: Unique identifier for the external identity provider type.
+    */
+    get ID(): string {
+        return this.Get('ID');
+    }
+    set ID(value: string) {
+        this.Set('ID', value);
+    }
+
+    /**
+    * * Field Name: Name
+    * * Display Name: Name
+    * * SQL Data Type: nvarchar(100)
+    * * Description: Human-readable display name of the external identity provider (e.g., Apollo, LinkedIn).
+    */
+    get Name(): string {
+        return this.Get('Name');
+    }
+    set Name(value: string) {
+        this.Set('Name', value);
+    }
+
+    /**
+    * * Field Name: Code
+    * * Display Name: Code
+    * * SQL Data Type: nvarchar(50)
+    * * Description: Stable programmatic code for the external identity provider (e.g., Apollo, LinkedIn).
+    */
+    get Code(): string {
+        return this.Get('Code');
+    }
+    set Code(value: string) {
+        this.Set('Code', value);
+    }
+
+    /**
+    * * Field Name: Description
+    * * Display Name: Description
+    * * SQL Data Type: nvarchar(500)
+    * * Description: Optional description of the external identity system and how identifiers are resolved.
+    */
+    get Description(): string | null {
+        return this.Get('Description');
+    }
+    set Description(value: string | null) {
+        this.Set('Description', value);
+    }
+
+    /**
+    * * Field Name: DriverClass
+    * * Display Name: Driver Class
+    * * SQL Data Type: nvarchar(200)
+    * * Description: Registered ClassFactory driver class key extending BaseExternalIdentity (e.g., ApolloExternalIdentityDriver, LinkedInExternalIdentityDriver).
+    */
+    get DriverClass(): string | null {
+        return this.Get('DriverClass');
+    }
+    set DriverClass(value: string | null) {
+        this.Set('DriverClass', value);
+    }
+
+    /**
+    * * Field Name: BaseURL
+    * * Display Name: Base URL
+    * * SQL Data Type: nvarchar(500)
+    * * Description: Base web URL for constructing external profile links when ExternalURL is not explicitly populated.
+    */
+    get BaseURL(): string | null {
+        return this.Get('BaseURL');
+    }
+    set BaseURL(value: string | null) {
+        this.Set('BaseURL', value);
+    }
+
+    /**
+    * * Field Name: IconClass
+    * * Display Name: Icon Class
+    * * SQL Data Type: nvarchar(100)
+    * * Description: Font Awesome icon class displayed alongside identities of this provider type.
+    */
+    get IconClass(): string | null {
+        return this.Get('IconClass');
+    }
+    set IconClass(value: string | null) {
+        this.Set('IconClass', value);
+    }
+
+    /**
+    * * Field Name: IsActive
+    * * Display Name: Is Active
+    * * SQL Data Type: bit
+    * * Default Value: 1
+    * * Description: Indicates whether this external identity provider type is currently active for matching and enrichment.
+    */
+    get IsActive(): boolean {
+        return this.Get('IsActive');
+    }
+    set IsActive(value: boolean) {
+        this.Set('IsActive', value);
+    }
+
+    /**
+    * * Field Name: __mj_CreatedAt
+    * * Display Name: Created At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_CreatedAt(): Date {
+        return this.Get('__mj_CreatedAt');
+    }
+
+    /**
+    * * Field Name: __mj_UpdatedAt
+    * * Display Name: Updated At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_UpdatedAt(): Date {
+        return this.Get('__mj_UpdatedAt');
+    }
+}
+
+
+/**
  * MJ_BizApps_Common: Job Functions - strongly typed entity sub-class
  * * Schema: __mj_BizAppsCommon
  * * Base Table: JobFunction
@@ -5492,6 +6040,1417 @@ export class mjBizAppsCommonJobFunctionEntity extends BaseEntity<mjBizAppsCommon
     */
     get __mj_UpdatedAt(): Date {
         return this.Get('__mj_UpdatedAt');
+    }
+}
+
+
+/**
+ * MJ_BizApps_Common: Organization Job Crawl Runs - strongly typed entity sub-class
+ * * Schema: __mj_BizAppsCommon
+ * * Base Table: OrganizationJobCrawlRun
+ * * Base View: vwOrganizationJobCrawlRuns
+ * * @description Audit log of each crawl execution against an OrganizationJobsPage, tracking fetch counters, robots.txt blocks, ATS hops, member job board filtering, and 2-miss close eligibility.
+ * * Primary Key: ID
+ * @extends {BaseEntity}
+ * @class
+ * @public
+ */
+@RegisterClass(BaseEntity, 'MJ_BizApps_Common: Organization Job Crawl Runs')
+export class mjBizAppsCommonOrganizationJobCrawlRunEntity extends BaseEntity<mjBizAppsCommonOrganizationJobCrawlRunEntityType> {
+    /**
+    * Loads the MJ_BizApps_Common: Organization Job Crawl Runs record from the database
+    * @param ID: string - primary key value to load the MJ_BizApps_Common: Organization Job Crawl Runs record.
+    * @param EntityRelationshipsToLoad - (optional) the relationships to load
+    * @returns {Promise<boolean>} - true if successful, false otherwise
+    * @public
+    * @async
+    * @memberof mjBizAppsCommonOrganizationJobCrawlRunEntity
+    * @method
+    * @override
+    */
+    public async Load(ID: string, EntityRelationshipsToLoad?: string[]) : Promise<boolean> {
+        const compositeKey: CompositeKey = new CompositeKey();
+        compositeKey.KeyValuePairs.push({ FieldName: 'ID', Value: ID });
+        return await super.InnerLoad(compositeKey, EntityRelationshipsToLoad);
+    }
+
+    /**
+    * Validate() method override for MJ_BizApps_Common: Organization Job Crawl Runs entity. This is an auto-generated method that invokes the generated validators for this entity for the following fields:
+    * * Table-Level: All crawl run counter columns must be 0 or greater.
+    * @public
+    * @method
+    * @override
+    */
+    public override Validate(): ValidationResult {
+        const result = super.Validate();
+        this.ValidateOrganizationJobCrawlRunNonNegativeCounts(result);
+        result.Success = result.Success && (result.Errors.length === 0);
+
+        return result;
+    }
+
+    /**
+    * All crawl run counter columns must be 0 or greater.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    public ValidateOrganizationJobCrawlRunNonNegativeCounts(result: ValidationResult) {
+    	const fields: Array<[string, number | null | undefined]> = [
+    		['PagesFetched', this.PagesFetched],
+    		['RobotsBlockedCount', this.RobotsBlockedCount],
+    		['ExternalHopsUsed', this.ExternalHopsUsed],
+    		['PostingsObserved', this.PostingsObserved],
+    		['PostingsOpened', this.PostingsOpened],
+    		['PostingsReposted', this.PostingsReposted],
+    		['PostingsClosed', this.PostingsClosed],
+    		['MemberBoardFilteredCount', this.MemberBoardFilteredCount],
+    	];
+    	for (const [name, val] of fields) {
+    		if (val != null && val < 0) {
+    			result.Errors.push(new ValidationErrorInfo(name, `${name} must be 0 or greater.`, val, ValidationErrorType.Failure));
+    		}
+    	}
+    }
+
+    /**
+    * * Field Name: ID
+    * * Display Name: ID
+    * * SQL Data Type: uniqueidentifier
+    * * Default Value: newsequentialid()
+    * * Description: Unique identifier for the job crawl run.
+    */
+    get ID(): string {
+        return this.Get('ID');
+    }
+    set ID(value: string) {
+        this.Set('ID', value);
+    }
+
+    /**
+    * * Field Name: BatchID
+    * * Display Name: Batch ID
+    * * SQL Data Type: uniqueidentifier
+    * * Description: Batch correlation UUID grouping page crawl runs executed within the same scheduled sweep.
+    */
+    get BatchID(): string {
+        return this.Get('BatchID');
+    }
+    set BatchID(value: string) {
+        this.Set('BatchID', value);
+    }
+
+    /**
+    * * Field Name: OrganizationID
+    * * Display Name: Organization ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: Organizations (vwOrganizations.ID)
+    * * Description: Foreign key to the Organization crawled.
+    */
+    get OrganizationID(): string {
+        return this.Get('OrganizationID');
+    }
+    set OrganizationID(value: string) {
+        this.Set('OrganizationID', value);
+    }
+
+    /**
+    * * Field Name: OrganizationJobsPageID
+    * * Display Name: Organization Jobs Page ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: Organization Jobs Pages (vwOrganizationJobsPages.ID)
+    * * Description: Foreign key to the OrganizationJobsPage crawled.
+    */
+    get OrganizationJobsPageID(): string {
+        return this.Get('OrganizationJobsPageID');
+    }
+    set OrganizationJobsPageID(value: string) {
+        this.Set('OrganizationJobsPageID', value);
+    }
+
+    /**
+    * * Field Name: StartedAt
+    * * Display Name: Started At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    * * Description: UTC timestamp when the crawl run started.
+    */
+    get StartedAt(): Date {
+        return this.Get('StartedAt');
+    }
+    set StartedAt(value: Date) {
+        this.Set('StartedAt', value);
+    }
+
+    /**
+    * * Field Name: CompletedAt
+    * * Display Name: Completed At
+    * * SQL Data Type: datetimeoffset
+    * * Description: UTC timestamp when the crawl run finished.
+    */
+    get CompletedAt(): Date | null {
+        return this.Get('CompletedAt');
+    }
+    set CompletedAt(value: Date | null) {
+        this.Set('CompletedAt', value);
+    }
+
+    /**
+    * * Field Name: Status
+    * * Display Name: Status
+    * * SQL Data Type: nvarchar(30)
+    * * Default Value: Running
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Completed
+    *   * Failed
+    *   * Partial
+    *   * QuarantinedMemberBoard
+    *   * RobotsBlocked
+    *   * Running
+    * * Description: Terminal or active status of the crawl run: Running, Completed, Partial, RobotsBlocked, QuarantinedMemberBoard, or Failed.
+    */
+    get Status(): 'Completed' | 'Failed' | 'Partial' | 'QuarantinedMemberBoard' | 'RobotsBlocked' | 'Running' {
+        return this.Get('Status');
+    }
+    set Status(value: 'Completed' | 'Failed' | 'Partial' | 'QuarantinedMemberBoard' | 'RobotsBlocked' | 'Running') {
+        this.Set('Status', value);
+    }
+
+    /**
+    * * Field Name: PagesFetched
+    * * Display Name: Pages Fetched
+    * * SQL Data Type: int
+    * * Default Value: 0
+    * * Description: Total HTTP pages fetched during this crawl run.
+    */
+    get PagesFetched(): number {
+        return this.Get('PagesFetched');
+    }
+    set PagesFetched(value: number) {
+        this.Set('PagesFetched', value);
+    }
+
+    /**
+    * * Field Name: RobotsBlockedCount
+    * * Display Name: Robots Blocked Count
+    * * SQL Data Type: int
+    * * Default Value: 0
+    * * Description: Number of URLs skipped due to RFC 9309 robots.txt disallow rules.
+    */
+    get RobotsBlockedCount(): number {
+        return this.Get('RobotsBlockedCount');
+    }
+    set RobotsBlockedCount(value: number) {
+        this.Set('RobotsBlockedCount', value);
+    }
+
+    /**
+    * * Field Name: ExternalHopsUsed
+    * * Display Name: External Hops Used
+    * * SQL Data Type: int
+    * * Default Value: 0
+    * * Description: Number of off-site single-organization ATS hops followed during this crawl run.
+    */
+    get ExternalHopsUsed(): number {
+        return this.Get('ExternalHopsUsed');
+    }
+    set ExternalHopsUsed(value: number) {
+        this.Set('ExternalHopsUsed', value);
+    }
+
+    /**
+    * * Field Name: PostingsObserved
+    * * Display Name: Postings Observed
+    * * SQL Data Type: int
+    * * Default Value: 0
+    * * Description: Total valid postings observed on the page during this run.
+    */
+    get PostingsObserved(): number {
+        return this.Get('PostingsObserved');
+    }
+    set PostingsObserved(value: number) {
+        this.Set('PostingsObserved', value);
+    }
+
+    /**
+    * * Field Name: PostingsOpened
+    * * Display Name: Postings Opened
+    * * SQL Data Type: int
+    * * Default Value: 0
+    * * Description: Number of newly opened postings created during this run.
+    */
+    get PostingsOpened(): number {
+        return this.Get('PostingsOpened');
+    }
+    set PostingsOpened(value: number) {
+        this.Set('PostingsOpened', value);
+    }
+
+    /**
+    * * Field Name: PostingsReposted
+    * * Display Name: Postings Reposted
+    * * SQL Data Type: int
+    * * Default Value: 0
+    * * Description: Number of newly observed postings linked as 180-day reposts during this run.
+    */
+    get PostingsReposted(): number {
+        return this.Get('PostingsReposted');
+    }
+    set PostingsReposted(value: number) {
+        this.Set('PostingsReposted', value);
+    }
+
+    /**
+    * * Field Name: PostingsClosed
+    * * Display Name: Postings Closed
+    * * SQL Data Type: int
+    * * Default Value: 0
+    * * Description: Number of previously open postings closed during this run.
+    */
+    get PostingsClosed(): number {
+        return this.Get('PostingsClosed');
+    }
+    set PostingsClosed(value: number) {
+        this.Set('PostingsClosed', value);
+    }
+
+    /**
+    * * Field Name: MemberBoardFilteredCount
+    * * Display Name: Member Board Filtered Count
+    * * SQL Data Type: int
+    * * Default Value: 0
+    * * Description: Number of candidate postings rejected or filtered by the 3-layer member job board filter.
+    */
+    get MemberBoardFilteredCount(): number {
+        return this.Get('MemberBoardFilteredCount');
+    }
+    set MemberBoardFilteredCount(value: number) {
+        this.Set('MemberBoardFilteredCount', value);
+    }
+
+    /**
+    * * Field Name: EligibleForMissIncrement
+    * * Display Name: Eligible For Miss Increment
+    * * SQL Data Type: bit
+    * * Default Value: 0
+    * * Description: True only when the crawl completed cleanly enough to increment ConsecutiveMissCount on unobserved open postings.
+    */
+    get EligibleForMissIncrement(): boolean {
+        return this.Get('EligibleForMissIncrement');
+    }
+    set EligibleForMissIncrement(value: boolean) {
+        this.Set('EligibleForMissIncrement', value);
+    }
+
+    /**
+    * * Field Name: ErrorSummary
+    * * Display Name: Error Summary
+    * * SQL Data Type: nvarchar(2000)
+    * * Description: Optional error summary if the crawl run encountered warnings or failed.
+    */
+    get ErrorSummary(): string | null {
+        return this.Get('ErrorSummary');
+    }
+    set ErrorSummary(value: string | null) {
+        this.Set('ErrorSummary', value);
+    }
+
+    /**
+    * * Field Name: __mj_CreatedAt
+    * * Display Name: Created At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_CreatedAt(): Date {
+        return this.Get('__mj_CreatedAt');
+    }
+
+    /**
+    * * Field Name: __mj_UpdatedAt
+    * * Display Name: Updated At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_UpdatedAt(): Date {
+        return this.Get('__mj_UpdatedAt');
+    }
+
+    /**
+    * * Field Name: Organization
+    * * Display Name: Organization
+    * * SQL Data Type: nvarchar(255)
+    */
+    get Organization(): string | null {
+        return this.Get('Organization');
+    }
+}
+
+
+/**
+ * MJ_BizApps_Common: Organization Job Postings - strongly typed entity sub-class
+ * * Schema: __mj_BizAppsCommon
+ * * Base Table: OrganizationJobPosting
+ * * Base View: vwOrganizationJobPostings
+ * * @description Observed job posting from an Organization careers page or off-site ATS, including normalized JobFunction/SeniorityLevel classification, 2-miss close tracking, 180-day repost linking, and member job board filtering metadata.
+ * * Primary Key: ID
+ * @extends {BaseEntity}
+ * @class
+ * @public
+ */
+@RegisterClass(BaseEntity, 'MJ_BizApps_Common: Organization Job Postings')
+export class mjBizAppsCommonOrganizationJobPostingEntity extends BaseEntity<mjBizAppsCommonOrganizationJobPostingEntityType> {
+    /**
+    * Loads the MJ_BizApps_Common: Organization Job Postings record from the database
+    * @param ID: string - primary key value to load the MJ_BizApps_Common: Organization Job Postings record.
+    * @param EntityRelationshipsToLoad - (optional) the relationships to load
+    * @returns {Promise<boolean>} - true if successful, false otherwise
+    * @public
+    * @async
+    * @memberof mjBizAppsCommonOrganizationJobPostingEntity
+    * @method
+    * @override
+    */
+    public async Load(ID: string, EntityRelationshipsToLoad?: string[]) : Promise<boolean> {
+        const compositeKey: CompositeKey = new CompositeKey();
+        compositeKey.KeyValuePairs.push({ FieldName: 'ID', Value: ID });
+        return await super.InnerLoad(compositeKey, EntityRelationshipsToLoad);
+    }
+
+    /**
+    * Validate() method override for MJ_BizApps_Common: Organization Job Postings entity. This is an auto-generated method that invokes the generated validators for this entity for the following fields:
+    * * MemberJobBoardConfidence: MemberJobBoardConfidence must be null or between 0.0000 and 1.0000 inclusive.
+    * * RawMetadataJSON: RawMetadataJSON must be null or valid JSON text.
+    * * Table-Level: Closed postings require ClosedAt, CloseReason, and ConsecutiveMissCount >= 2 when CloseReason is TwoConsecutiveMisses.
+    * * Table-Level: A job posting cannot reference itself as RepostOfJobPostingID.
+    * * Table-Level: ConsecutiveMissCount and RepostCount must be 0 or greater.
+    * * Table-Level: SalaryMin and SalaryMax must be non-negative and SalaryMax must be greater than or equal to SalaryMin when both are set.
+    * @public
+    * @method
+    * @override
+    */
+    public override Validate(): ValidationResult {
+        const result = super.Validate();
+        this.ValidateOrganizationJobPostingMemberConfidenceRange(result);
+        this.ValidateOrganizationJobPostingRawMetadataJSON(result);
+        this.ValidateOrganizationJobPostingClosedInvariants(result);
+        this.ValidateOrganizationJobPostingNoSelfRepost(result);
+        this.ValidateOrganizationJobPostingNonNegativeCounts(result);
+        this.ValidateOrganizationJobPostingSalaryBounds(result);
+        result.Success = result.Success && (result.Errors.length === 0);
+
+        return result;
+    }
+
+    /**
+    * MemberJobBoardConfidence must be null or between 0.0000 and 1.0000 inclusive.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    public ValidateOrganizationJobPostingMemberConfidenceRange(result: ValidationResult) {
+    	if (this.MemberJobBoardConfidence != null && (!Number.isFinite(this.MemberJobBoardConfidence) || this.MemberJobBoardConfidence < 0.0 || this.MemberJobBoardConfidence > 1.0)) {
+    		result.Errors.push(new ValidationErrorInfo("MemberJobBoardConfidence", "Member Job Board Confidence must be between 0.0000 and 1.0000.", this.MemberJobBoardConfidence, ValidationErrorType.Failure));
+    	}
+    }
+
+    /**
+    * RawMetadataJSON must be null or valid JSON text.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    public ValidateOrganizationJobPostingRawMetadataJSON(result: ValidationResult) {
+    	if (this.RawMetadataJSON != null) {
+    		try {
+    			const parsed = JSON.parse(this.RawMetadataJSON);
+    			if (parsed === null || typeof parsed !== 'object') {
+    				throw new Error('JSON must be an object or array.');
+    			}
+    		} catch {
+    			result.Errors.push(new ValidationErrorInfo("RawMetadataJSON", "Raw Metadata JSON must be valid JSON.", this.RawMetadataJSON, ValidationErrorType.Failure));
+    		}
+    	}
+    }
+
+    /**
+    * Closed postings require ClosedAt, CloseReason, and ConsecutiveMissCount >= 2 when CloseReason is TwoConsecutiveMisses.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    public ValidateOrganizationJobPostingClosedInvariants(result: ValidationResult) {
+    	if (this.Status === 'Closed') {
+    		if (this.ClosedAt == null) {
+    			result.Errors.push(new ValidationErrorInfo("ClosedAt", "ClosedAt is required when Status is Closed.", this.ClosedAt, ValidationErrorType.Failure));
+    		}
+    		if (this.CloseReason == null) {
+    			result.Errors.push(new ValidationErrorInfo("CloseReason", "CloseReason is required when Status is Closed.", this.CloseReason, ValidationErrorType.Failure));
+    		}
+    		if (this.CloseReason === 'TwoConsecutiveMisses' && (this.ConsecutiveMissCount == null || this.ConsecutiveMissCount < 2)) {
+    			result.Errors.push(new ValidationErrorInfo("ConsecutiveMissCount", "ConsecutiveMissCount must be at least 2 when CloseReason is TwoConsecutiveMisses.", this.ConsecutiveMissCount, ValidationErrorType.Failure));
+    		}
+    	}
+    }
+
+    /**
+    * A job posting cannot reference itself as RepostOfJobPostingID.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    public ValidateOrganizationJobPostingNoSelfRepost(result: ValidationResult) {
+    	if (this.RepostOfJobPostingID != null && this.ID != null && this.RepostOfJobPostingID.toLowerCase() === this.ID.toLowerCase()) {
+    		result.Errors.push(new ValidationErrorInfo("RepostOfJobPostingID", "A job posting cannot reference itself as RepostOfJobPostingID.", this.RepostOfJobPostingID, ValidationErrorType.Failure));
+    	}
+    }
+
+    /**
+    * ConsecutiveMissCount and RepostCount must be 0 or greater.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    public ValidateOrganizationJobPostingNonNegativeCounts(result: ValidationResult) {
+    	if (this.ConsecutiveMissCount != null && this.ConsecutiveMissCount < 0) {
+    		result.Errors.push(new ValidationErrorInfo("ConsecutiveMissCount", "Consecutive Miss Count must be 0 or greater.", this.ConsecutiveMissCount, ValidationErrorType.Failure));
+    	}
+    	if (this.RepostCount != null && this.RepostCount < 0) {
+    		result.Errors.push(new ValidationErrorInfo("RepostCount", "Repost Count must be 0 or greater.", this.RepostCount, ValidationErrorType.Failure));
+    	}
+    }
+
+    /**
+    * SalaryMin and SalaryMax must be non-negative and SalaryMax must be greater than or equal to SalaryMin when both are set.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    public ValidateOrganizationJobPostingSalaryBounds(result: ValidationResult) {
+    	if (this.SalaryMin != null && this.SalaryMin < 0) {
+    		result.Errors.push(new ValidationErrorInfo("SalaryMin", "Salary Min must be 0 or greater.", this.SalaryMin, ValidationErrorType.Failure));
+    	}
+    	if (this.SalaryMax != null && this.SalaryMax < 0) {
+    		result.Errors.push(new ValidationErrorInfo("SalaryMax", "Salary Max must be 0 or greater.", this.SalaryMax, ValidationErrorType.Failure));
+    	}
+    	if (this.SalaryMin != null && this.SalaryMax != null && this.SalaryMax < this.SalaryMin) {
+    		result.Errors.push(new ValidationErrorInfo("SalaryMax", "Salary Max must be greater than or equal to Salary Min.", this.SalaryMax, ValidationErrorType.Failure));
+    	}
+    }
+
+    /**
+    * * Field Name: ID
+    * * Display Name: ID
+    * * SQL Data Type: uniqueidentifier
+    * * Default Value: newsequentialid()
+    * * Description: Unique identifier for the organization job posting.
+    */
+    get ID(): string {
+        return this.Get('ID');
+    }
+    set ID(value: string) {
+        this.Set('ID', value);
+    }
+
+    /**
+    * * Field Name: OrganizationID
+    * * Display Name: Organization ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: Organizations (vwOrganizations.ID)
+    * * Description: Foreign key to the hiring Organization.
+    */
+    get OrganizationID(): string {
+        return this.Get('OrganizationID');
+    }
+    set OrganizationID(value: string) {
+        this.Set('OrganizationID', value);
+    }
+
+    /**
+    * * Field Name: OrganizationJobsPageID
+    * * Display Name: Organization Jobs Page ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: Organization Jobs Pages (vwOrganizationJobsPages.ID)
+    * * Description: Foreign key to the OrganizationJobsPage from which this posting was observed.
+    */
+    get OrganizationJobsPageID(): string {
+        return this.Get('OrganizationJobsPageID');
+    }
+    set OrganizationJobsPageID(value: string) {
+        this.Set('OrganizationJobsPageID', value);
+    }
+
+    /**
+    * * Field Name: ExternalPostingKey
+    * * Display Name: External Posting Key
+    * * SQL Data Type: nvarchar(255)
+    * * Description: Optional ATS or site-specific posting identifier used for stable deduplication.
+    */
+    get ExternalPostingKey(): string | null {
+        return this.Get('ExternalPostingKey');
+    }
+    set ExternalPostingKey(value: string | null) {
+        this.Set('ExternalPostingKey', value);
+    }
+
+    /**
+    * * Field Name: CanonicalURL
+    * * Display Name: Canonical URL
+    * * SQL Data Type: nvarchar(1000)
+    * * Description: Canonical URL of the job posting.
+    */
+    get CanonicalURL(): string {
+        return this.Get('CanonicalURL');
+    }
+    set CanonicalURL(value: string) {
+        this.Set('CanonicalURL', value);
+    }
+
+    /**
+    * * Field Name: Title
+    * * Display Name: Title
+    * * SQL Data Type: nvarchar(300)
+    * * Description: Raw job title as extracted from the careers page or ATS.
+    */
+    get Title(): string {
+        return this.Get('Title');
+    }
+    set Title(value: string) {
+        this.Set('Title', value);
+    }
+
+    /**
+    * * Field Name: NormalizedTitle
+    * * Display Name: Normalized Title
+    * * SQL Data Type: nvarchar(300)
+    * * Description: Normalized lowercase/trimmed job title used for matching and repost fingerprinting.
+    */
+    get NormalizedTitle(): string {
+        return this.Get('NormalizedTitle');
+    }
+    set NormalizedTitle(value: string) {
+        this.Set('NormalizedTitle', value);
+    }
+
+    /**
+    * * Field Name: Department
+    * * Display Name: Department
+    * * SQL Data Type: nvarchar(150)
+    * * Description: Optional department or team label extracted from the posting.
+    */
+    get Department(): string | null {
+        return this.Get('Department');
+    }
+    set Department(value: string | null) {
+        this.Set('Department', value);
+    }
+
+    /**
+    * * Field Name: JobFunctionID
+    * * Display Name: Job Function ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: Job Functions (vwJobFunctions.ID)
+    * * Description: Foreign key to JobFunction derived using the BizApps Common job-title classification pipeline.
+    */
+    get JobFunctionID(): string | null {
+        return this.Get('JobFunctionID');
+    }
+    set JobFunctionID(value: string | null) {
+        this.Set('JobFunctionID', value);
+    }
+
+    /**
+    * * Field Name: SeniorityLevelID
+    * * Display Name: Seniority Level ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: Seniority Levels (vwSeniorityLevels.ID)
+    * * Description: Foreign key to SeniorityLevel derived using the BizApps Common job-title classification pipeline.
+    */
+    get SeniorityLevelID(): string | null {
+        return this.Get('SeniorityLevelID');
+    }
+    set SeniorityLevelID(value: string | null) {
+        this.Set('SeniorityLevelID', value);
+    }
+
+    /**
+    * * Field Name: IsExecutiveRole
+    * * Display Name: Is Executive Role
+    * * SQL Data Type: bit
+    * * Default Value: 0
+    * * Description: True when the posting represents a senior leadership or executive-level role (VP, SVP, C-Level).
+    */
+    get IsExecutiveRole(): boolean {
+        return this.Get('IsExecutiveRole');
+    }
+    set IsExecutiveRole(value: boolean) {
+        this.Set('IsExecutiveRole', value);
+    }
+
+    /**
+    * * Field Name: IsTopExecutiveRole
+    * * Display Name: Is Top Executive Role
+    * * SQL Data Type: bit
+    * * Default Value: 0
+    * * Description: True strictly when the posting is for the organization's top staff executive role (e.g., CEO, Executive Director, President & CEO).
+    */
+    get IsTopExecutiveRole(): boolean {
+        return this.Get('IsTopExecutiveRole');
+    }
+    set IsTopExecutiveRole(value: boolean) {
+        this.Set('IsTopExecutiveRole', value);
+    }
+
+    /**
+    * * Field Name: LocationText
+    * * Display Name: Location Text
+    * * SQL Data Type: nvarchar(250)
+    * * Description: Location text extracted from the posting.
+    */
+    get LocationText(): string | null {
+        return this.Get('LocationText');
+    }
+    set LocationText(value: string | null) {
+        this.Set('LocationText', value);
+    }
+
+    /**
+    * * Field Name: WorkMode
+    * * Display Name: Work Mode
+    * * SQL Data Type: nvarchar(20)
+    * * Default Value: Unknown
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Hybrid
+    *   * OnSite
+    *   * Remote
+    *   * Unknown
+    * * Description: Work location mode: OnSite, Hybrid, Remote, or Unknown.
+    */
+    get WorkMode(): 'Hybrid' | 'OnSite' | 'Remote' | 'Unknown' {
+        return this.Get('WorkMode');
+    }
+    set WorkMode(value: 'Hybrid' | 'OnSite' | 'Remote' | 'Unknown') {
+        this.Set('WorkMode', value);
+    }
+
+    /**
+    * * Field Name: EmploymentType
+    * * Display Name: Employment Type
+    * * SQL Data Type: nvarchar(30)
+    * * Description: Optional employment type label (e.g., Full-Time, Part-Time, Contract).
+    */
+    get EmploymentType(): string | null {
+        return this.Get('EmploymentType');
+    }
+    set EmploymentType(value: string | null) {
+        this.Set('EmploymentType', value);
+    }
+
+    /**
+    * * Field Name: SalaryMin
+    * * Display Name: Salary Min
+    * * SQL Data Type: decimal(14, 2)
+    * * Description: Optional minimum stated compensation amount.
+    */
+    get SalaryMin(): number | null {
+        return this.Get('SalaryMin');
+    }
+    set SalaryMin(value: number | null) {
+        this.Set('SalaryMin', value);
+    }
+
+    /**
+    * * Field Name: SalaryMax
+    * * Display Name: Salary Max
+    * * SQL Data Type: decimal(14, 2)
+    * * Description: Optional maximum stated compensation amount.
+    */
+    get SalaryMax(): number | null {
+        return this.Get('SalaryMax');
+    }
+    set SalaryMax(value: number | null) {
+        this.Set('SalaryMax', value);
+    }
+
+    /**
+    * * Field Name: SalaryCurrency
+    * * Display Name: Salary Currency
+    * * SQL Data Type: nvarchar(10)
+    * * Description: Optional ISO currency code for SalaryMin and SalaryMax (e.g., USD).
+    */
+    get SalaryCurrency(): string | null {
+        return this.Get('SalaryCurrency');
+    }
+    set SalaryCurrency(value: string | null) {
+        this.Set('SalaryCurrency', value);
+    }
+
+    /**
+    * * Field Name: DescriptionExcerpt
+    * * Display Name: Description Excerpt
+    * * SQL Data Type: nvarchar(2000)
+    * * Description: Short sanitized excerpt of the job posting description (up to 2000 characters).
+    */
+    get DescriptionExcerpt(): string | null {
+        return this.Get('DescriptionExcerpt');
+    }
+    set DescriptionExcerpt(value: string | null) {
+        this.Set('DescriptionExcerpt', value);
+    }
+
+    /**
+    * * Field Name: ContentHash
+    * * Display Name: Content Hash
+    * * SQL Data Type: char(64)
+    * * Description: 64-character SHA-256 hex hash of the normalized posting content for change detection.
+    */
+    get ContentHash(): string {
+        return this.Get('ContentHash');
+    }
+    set ContentHash(value: string) {
+        this.Set('ContentHash', value);
+    }
+
+    /**
+    * * Field Name: SignalFingerprint
+    * * Display Name: Signal Fingerprint
+    * * SQL Data Type: char(64)
+    * * Description: 64-character SHA-256 hex fingerprint identifying the logical role for 180-day repost linking.
+    */
+    get SignalFingerprint(): string {
+        return this.Get('SignalFingerprint');
+    }
+    set SignalFingerprint(value: string) {
+        this.Set('SignalFingerprint', value);
+    }
+
+    /**
+    * * Field Name: Status
+    * * Display Name: Status
+    * * SQL Data Type: nvarchar(30)
+    * * Default Value: Open
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Archived
+    *   * Closed
+    *   * Open
+    *   * RejectedMemberBoard
+    * * Description: Lifecycle status of the posting: Open, Closed, RejectedMemberBoard, or Archived.
+    */
+    get Status(): 'Archived' | 'Closed' | 'Open' | 'RejectedMemberBoard' {
+        return this.Get('Status');
+    }
+    set Status(value: 'Archived' | 'Closed' | 'Open' | 'RejectedMemberBoard') {
+        this.Set('Status', value);
+    }
+
+    /**
+    * * Field Name: FirstSeenAt
+    * * Display Name: First Seen At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    * * Description: UTC timestamp when this posting was first observed.
+    */
+    get FirstSeenAt(): Date {
+        return this.Get('FirstSeenAt');
+    }
+    set FirstSeenAt(value: Date) {
+        this.Set('FirstSeenAt', value);
+    }
+
+    /**
+    * * Field Name: LastSeenAt
+    * * Display Name: Last Seen At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    * * Description: UTC timestamp when this posting was most recently observed.
+    */
+    get LastSeenAt(): Date {
+        return this.Get('LastSeenAt');
+    }
+    set LastSeenAt(value: Date) {
+        this.Set('LastSeenAt', value);
+    }
+
+    /**
+    * * Field Name: ClosedAt
+    * * Display Name: Closed At
+    * * SQL Data Type: datetimeoffset
+    * * Description: UTC timestamp when this posting was closed (required when Status = Closed).
+    */
+    get ClosedAt(): Date | null {
+        return this.Get('ClosedAt');
+    }
+    set ClosedAt(value: Date | null) {
+        this.Set('ClosedAt', value);
+    }
+
+    /**
+    * * Field Name: CloseReason
+    * * Display Name: Close Reason
+    * * SQL Data Type: nvarchar(40)
+    * * Value List Type: List
+    * * Possible Values 
+    *   * ExplicitFilledNotice
+    *   * ManualClose
+    *   * MemberBoardRejected
+    *   * PageRemoved
+    *   * TwoConsecutiveMisses
+    * * Description: Reason the posting was closed or rejected: TwoConsecutiveMisses, ExplicitFilledNotice, PageRemoved, ManualClose, or MemberBoardRejected.
+    */
+    get CloseReason(): 'ExplicitFilledNotice' | 'ManualClose' | 'MemberBoardRejected' | 'PageRemoved' | 'TwoConsecutiveMisses' | null {
+        return this.Get('CloseReason');
+    }
+    set CloseReason(value: 'ExplicitFilledNotice' | 'ManualClose' | 'MemberBoardRejected' | 'PageRemoved' | 'TwoConsecutiveMisses' | null) {
+        this.Set('CloseReason', value);
+    }
+
+    /**
+    * * Field Name: ConsecutiveMissCount
+    * * Display Name: Consecutive Miss Count
+    * * SQL Data Type: int
+    * * Default Value: 0
+    * * Description: Number of consecutive eligible crawl runs in which this open posting was absent (closes at 2).
+    */
+    get ConsecutiveMissCount(): number {
+        return this.Get('ConsecutiveMissCount');
+    }
+    set ConsecutiveMissCount(value: number) {
+        this.Set('ConsecutiveMissCount', value);
+    }
+
+    /**
+    * * Field Name: RepostOfJobPostingID
+    * * Display Name: Repost Of Job Posting ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: Organization Job Postings (vwOrganizationJobPostings.ID)
+    * * Description: Optional self-referencing FK to an earlier closed posting when linked as a repost within 180 days.
+    */
+    get RepostOfJobPostingID(): string | null {
+        return this.Get('RepostOfJobPostingID');
+    }
+    set RepostOfJobPostingID(value: string | null) {
+        this.Set('RepostOfJobPostingID', value);
+    }
+
+    /**
+    * * Field Name: RepostCount
+    * * Display Name: Repost Count
+    * * SQL Data Type: int
+    * * Default Value: 0
+    * * Description: Cumulative count of repost generations linked to this role.
+    */
+    get RepostCount(): number {
+        return this.Get('RepostCount');
+    }
+    set RepostCount(value: number) {
+        this.Set('RepostCount', value);
+    }
+
+    /**
+    * * Field Name: IsMemberJobBoardSuspect
+    * * Display Name: Is Member Job Board Suspect
+    * * SQL Data Type: bit
+    * * Default Value: 0
+    * * Description: True when the 3-layer member job board filter flagged this posting as potentially belonging to a third-party member employer.
+    */
+    get IsMemberJobBoardSuspect(): boolean {
+        return this.Get('IsMemberJobBoardSuspect');
+    }
+    set IsMemberJobBoardSuspect(value: boolean) {
+        this.Set('IsMemberJobBoardSuspect', value);
+    }
+
+    /**
+    * * Field Name: MemberJobBoardConfidence
+    * * Display Name: Member Job Board Confidence
+    * * SQL Data Type: decimal(5, 4)
+    * * Description: Confidence score (0.0000 to 1.0000) that this posting came from a member job board rather than the organization's own careers page.
+    */
+    get MemberJobBoardConfidence(): number | null {
+        return this.Get('MemberJobBoardConfidence');
+    }
+    set MemberJobBoardConfidence(value: number | null) {
+        this.Set('MemberJobBoardConfidence', value);
+    }
+
+    /**
+    * * Field Name: EmployerNameExtracted
+    * * Display Name: Employer Name Extracted
+    * * SQL Data Type: nvarchar(250)
+    * * Description: Employer name extracted from the posting content for cross-checking against the target Organization.
+    */
+    get EmployerNameExtracted(): string | null {
+        return this.Get('EmployerNameExtracted');
+    }
+    set EmployerNameExtracted(value: string | null) {
+        this.Set('EmployerNameExtracted', value);
+    }
+
+    /**
+    * * Field Name: ClassificationNotes
+    * * Display Name: Classification Notes
+    * * SQL Data Type: nvarchar(500)
+    * * Description: Brief notes describing job-title classification or member job board filtering rationale.
+    */
+    get ClassificationNotes(): string | null {
+        return this.Get('ClassificationNotes');
+    }
+    set ClassificationNotes(value: string | null) {
+        this.Set('ClassificationNotes', value);
+    }
+
+    /**
+    * * Field Name: RawMetadataJSON
+    * * Display Name: Raw Metadata JSON
+    * * SQL Data Type: nvarchar(MAX)
+    * * Description: Optional JSON payload containing raw structured fields extracted from the posting.
+    */
+    get RawMetadataJSON(): string | null {
+        return this.Get('RawMetadataJSON');
+    }
+    set RawMetadataJSON(value: string | null) {
+        this.Set('RawMetadataJSON', value);
+    }
+
+    /**
+    * * Field Name: __mj_CreatedAt
+    * * Display Name: Created At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_CreatedAt(): Date {
+        return this.Get('__mj_CreatedAt');
+    }
+
+    /**
+    * * Field Name: __mj_UpdatedAt
+    * * Display Name: Updated At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_UpdatedAt(): Date {
+        return this.Get('__mj_UpdatedAt');
+    }
+
+    /**
+    * * Field Name: Organization
+    * * Display Name: Organization
+    * * SQL Data Type: nvarchar(255)
+    */
+    get Organization(): string | null {
+        return this.Get('Organization');
+    }
+
+    /**
+    * * Field Name: JobFunction
+    * * Display Name: Job Function
+    * * SQL Data Type: nvarchar(100)
+    */
+    get JobFunction(): string | null {
+        return this.Get('JobFunction');
+    }
+
+    /**
+    * * Field Name: SeniorityLevel
+    * * Display Name: Seniority Level
+    * * SQL Data Type: nvarchar(100)
+    */
+    get SeniorityLevel(): string | null {
+        return this.Get('SeniorityLevel');
+    }
+}
+
+
+/**
+ * MJ_BizApps_Common: Organization Jobs Pages - strongly typed entity sub-class
+ * * Schema: __mj_BizAppsCommon
+ * * Base Table: OrganizationJobsPage
+ * * Base View: vwOrganizationJobsPages
+ * * @description Monitored careers or jobs page for an Organization, tracking discovery provenance, RFC 9309 robots.txt policy, single-org ATS redirects, member job board quarantine state, and crawl scheduling.
+ * * Primary Key: ID
+ * @extends {BaseEntity}
+ * @class
+ * @public
+ */
+@RegisterClass(BaseEntity, 'MJ_BizApps_Common: Organization Jobs Pages')
+export class mjBizAppsCommonOrganizationJobsPageEntity extends BaseEntity<mjBizAppsCommonOrganizationJobsPageEntityType> {
+    /**
+    * Loads the MJ_BizApps_Common: Organization Jobs Pages record from the database
+    * @param ID: string - primary key value to load the MJ_BizApps_Common: Organization Jobs Pages record.
+    * @param EntityRelationshipsToLoad - (optional) the relationships to load
+    * @returns {Promise<boolean>} - true if successful, false otherwise
+    * @public
+    * @async
+    * @memberof mjBizAppsCommonOrganizationJobsPageEntity
+    * @method
+    * @override
+    */
+    public async Load(ID: string, EntityRelationshipsToLoad?: string[]) : Promise<boolean> {
+        const compositeKey: CompositeKey = new CompositeKey();
+        compositeKey.KeyValuePairs.push({ FieldName: 'ID', Value: ID });
+        return await super.InnerLoad(compositeKey, EntityRelationshipsToLoad);
+    }
+
+    /**
+    * Validate() method override for MJ_BizApps_Common: Organization Jobs Pages entity. This is an auto-generated method that invokes the generated validators for this entity for the following fields:
+    * * Table-Level: Priority, ConsecutiveFailureCount, and optional CrawlDelayMs must be non-negative integers.
+    * @public
+    * @method
+    * @override
+    */
+    public override Validate(): ValidationResult {
+        const result = super.Validate();
+        this.ValidateOrganizationJobsPageNonNegativeCounts(result);
+        result.Success = result.Success && (result.Errors.length === 0);
+
+        return result;
+    }
+
+    /**
+    * Priority, ConsecutiveFailureCount, and optional CrawlDelayMs must be non-negative integers.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    public ValidateOrganizationJobsPageNonNegativeCounts(result: ValidationResult) {
+    	if (this.Priority != null && this.Priority < 0) {
+    		result.Errors.push(new ValidationErrorInfo("Priority", "Priority must be 0 or greater.", this.Priority, ValidationErrorType.Failure));
+    	}
+    	if (this.ConsecutiveFailureCount != null && this.ConsecutiveFailureCount < 0) {
+    		result.Errors.push(new ValidationErrorInfo("ConsecutiveFailureCount", "Consecutive Failure Count must be 0 or greater.", this.ConsecutiveFailureCount, ValidationErrorType.Failure));
+    	}
+    	if (this.CrawlDelayMs != null && this.CrawlDelayMs < 0) {
+    		result.Errors.push(new ValidationErrorInfo("CrawlDelayMs", "Crawl Delay (ms) must be 0 or greater when provided.", this.CrawlDelayMs, ValidationErrorType.Failure));
+    	}
+    }
+
+    /**
+    * * Field Name: ID
+    * * Display Name: ID
+    * * SQL Data Type: uniqueidentifier
+    * * Default Value: newsequentialid()
+    * * Description: Unique identifier for the monitored organization jobs page.
+    */
+    get ID(): string {
+        return this.Get('ID');
+    }
+    set ID(value: string) {
+        this.Set('ID', value);
+    }
+
+    /**
+    * * Field Name: OrganizationID
+    * * Display Name: Organization ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: Organizations (vwOrganizations.ID)
+    * * Description: Foreign key to the Organization whose careers page is being monitored.
+    */
+    get OrganizationID(): string {
+        return this.Get('OrganizationID');
+    }
+    set OrganizationID(value: string) {
+        this.Set('OrganizationID', value);
+    }
+
+    /**
+    * * Field Name: Priority
+    * * Display Name: Priority
+    * * SQL Data Type: int
+    * * Default Value: 100
+    * * Description: Ordering priority for UI presentation and crawl scheduling (lower values represent higher priority; defaults to 100).
+    */
+    get Priority(): number {
+        return this.Get('Priority');
+    }
+    set Priority(value: number) {
+        this.Set('Priority', value);
+    }
+
+    /**
+    * * Field Name: SeedURL
+    * * Display Name: Seed URL
+    * * SQL Data Type: nvarchar(1000)
+    * * Description: Initial seed URL configured or discovered for this organization careers page.
+    */
+    get SeedURL(): string {
+        return this.Get('SeedURL');
+    }
+    set SeedURL(value: string) {
+        this.Set('SeedURL', value);
+    }
+
+    /**
+    * * Field Name: ResolvedCareersURL
+    * * Display Name: Resolved Careers URL
+    * * SQL Data Type: nvarchar(1000)
+    * * Description: Final resolved careers landing URL after redirects or discovery.
+    */
+    get ResolvedCareersURL(): string | null {
+        return this.Get('ResolvedCareersURL');
+    }
+    set ResolvedCareersURL(value: string | null) {
+        this.Set('ResolvedCareersURL', value);
+    }
+
+    /**
+    * * Field Name: ExternalATSURL
+    * * Display Name: External ATSURL
+    * * SQL Data Type: nvarchar(1000)
+    * * Description: Single-organization off-site ATS portal URL when the careers page delegates to an external ATS vendor.
+    */
+    get ExternalATSURL(): string | null {
+        return this.Get('ExternalATSURL');
+    }
+    set ExternalATSURL(value: string | null) {
+        this.Set('ExternalATSURL', value);
+    }
+
+    /**
+    * * Field Name: ATSVendor
+    * * Display Name: ATS Vendor
+    * * SQL Data Type: nvarchar(60)
+    * * Description: Detected applicant tracking system vendor name (e.g., Greenhouse, Lever, Workday, iCIMS).
+    */
+    get ATSVendor(): string | null {
+        return this.Get('ATSVendor');
+    }
+    set ATSVendor(value: string | null) {
+        this.Set('ATSVendor', value);
+    }
+
+    /**
+    * * Field Name: PageClassification
+    * * Display Name: Page Classification
+    * * SQL Data Type: nvarchar(30)
+    * * Default Value: Unclassified
+    * * Value List Type: List
+    * * Possible Values 
+    *   * MemberJobBoard
+    *   * NoCareersPage
+    *   * NotCareers
+    *   * OffSiteATS
+    *   * OrgCareers
+    *   * Unclassified
+    * * Description: Classification of the page: Unclassified, OrgCareers, OffSiteATS, MemberJobBoard, NotCareers, or NoCareersPage.
+    */
+    get PageClassification(): 'MemberJobBoard' | 'NoCareersPage' | 'NotCareers' | 'OffSiteATS' | 'OrgCareers' | 'Unclassified' {
+        return this.Get('PageClassification');
+    }
+    set PageClassification(value: 'MemberJobBoard' | 'NoCareersPage' | 'NotCareers' | 'OffSiteATS' | 'OrgCareers' | 'Unclassified') {
+        this.Set('PageClassification', value);
+    }
+
+    /**
+    * * Field Name: DiscoveryMethod
+    * * Display Name: Discovery Method
+    * * SQL Data Type: nvarchar(30)
+    * * Default Value: AutoDiscovered
+    * * Value List Type: List
+    * * Possible Values 
+    *   * AutoDiscovered
+    *   * ExternalDirectory
+    *   * Manual
+    *   * Sitemap
+    * * Description: How this page was discovered: AutoDiscovered, Manual, Sitemap, or ExternalDirectory.
+    */
+    get DiscoveryMethod(): 'AutoDiscovered' | 'ExternalDirectory' | 'Manual' | 'Sitemap' {
+        return this.Get('DiscoveryMethod');
+    }
+    set DiscoveryMethod(value: 'AutoDiscovered' | 'ExternalDirectory' | 'Manual' | 'Sitemap') {
+        this.Set('DiscoveryMethod', value);
+    }
+
+    /**
+    * * Field Name: RobotsPolicyStatus
+    * * Display Name: Robots Policy Status
+    * * SQL Data Type: nvarchar(30)
+    * * Default Value: Unknown
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Allowed
+    *   * Disallowed
+    *   * ServerError
+    *   * Unknown
+    *   * Unreachable
+    * * Description: Latest RFC 9309 robots.txt policy evaluation status: Unknown, Allowed, Disallowed, ServerError, or Unreachable.
+    */
+    get RobotsPolicyStatus(): 'Allowed' | 'Disallowed' | 'ServerError' | 'Unknown' | 'Unreachable' {
+        return this.Get('RobotsPolicyStatus');
+    }
+    set RobotsPolicyStatus(value: 'Allowed' | 'Disallowed' | 'ServerError' | 'Unknown' | 'Unreachable') {
+        this.Set('RobotsPolicyStatus', value);
+    }
+
+    /**
+    * * Field Name: RobotsLastCheckedAt
+    * * Display Name: Robots Last Checked At
+    * * SQL Data Type: datetimeoffset
+    * * Description: UTC timestamp when robots.txt was last evaluated for this page.
+    */
+    get RobotsLastCheckedAt(): Date | null {
+        return this.Get('RobotsLastCheckedAt');
+    }
+    set RobotsLastCheckedAt(value: Date | null) {
+        this.Set('RobotsLastCheckedAt', value);
+    }
+
+    /**
+    * * Field Name: CrawlDelayMs
+    * * Display Name: Crawl Delay Ms
+    * * SQL Data Type: int
+    * * Description: Optional per-page crawl delay in milliseconds derived from robots.txt or site policy.
+    */
+    get CrawlDelayMs(): number | null {
+        return this.Get('CrawlDelayMs');
+    }
+    set CrawlDelayMs(value: number | null) {
+        this.Set('CrawlDelayMs', value);
+    }
+
+    /**
+    * * Field Name: CrawlStatus
+    * * Display Name: Crawl Status
+    * * SQL Data Type: nvarchar(30)
+    * * Default Value: Pending
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Active
+    *   * Failing
+    *   * Paused
+    *   * Pending
+    *   * QuarantinedMemberBoard
+    *   * RobotsBlocked
+    * * Description: Operational crawl state: Pending, Active, RobotsBlocked, QuarantinedMemberBoard, Failing, or Paused.
+    */
+    get CrawlStatus(): 'Active' | 'Failing' | 'Paused' | 'Pending' | 'QuarantinedMemberBoard' | 'RobotsBlocked' {
+        return this.Get('CrawlStatus');
+    }
+    set CrawlStatus(value: 'Active' | 'Failing' | 'Paused' | 'Pending' | 'QuarantinedMemberBoard' | 'RobotsBlocked') {
+        this.Set('CrawlStatus', value);
+    }
+
+    /**
+    * * Field Name: ConsecutiveFailureCount
+    * * Display Name: Consecutive Failure Count
+    * * SQL Data Type: int
+    * * Default Value: 0
+    * * Description: Count of consecutive failed crawl attempts for backoff and alerting.
+    */
+    get ConsecutiveFailureCount(): number {
+        return this.Get('ConsecutiveFailureCount');
+    }
+    set ConsecutiveFailureCount(value: number) {
+        this.Set('ConsecutiveFailureCount', value);
+    }
+
+    /**
+    * * Field Name: LastCrawledAt
+    * * Display Name: Last Crawled At
+    * * SQL Data Type: datetimeoffset
+    * * Description: UTC timestamp of the most recent crawl attempt regardless of outcome.
+    */
+    get LastCrawledAt(): Date | null {
+        return this.Get('LastCrawledAt');
+    }
+    set LastCrawledAt(value: Date | null) {
+        this.Set('LastCrawledAt', value);
+    }
+
+    /**
+    * * Field Name: LastSuccessfulCrawlAt
+    * * Display Name: Last Successful Crawl At
+    * * SQL Data Type: datetimeoffset
+    * * Description: UTC timestamp of the most recent successful crawl run.
+    */
+    get LastSuccessfulCrawlAt(): Date | null {
+        return this.Get('LastSuccessfulCrawlAt');
+    }
+    set LastSuccessfulCrawlAt(value: Date | null) {
+        this.Set('LastSuccessfulCrawlAt', value);
+    }
+
+    /**
+    * * Field Name: NextCrawlAfter
+    * * Display Name: Next Crawl After
+    * * SQL Data Type: datetimeoffset
+    * * Description: Earliest UTC timestamp when this page is eligible for its next scheduled crawl.
+    */
+    get NextCrawlAfter(): Date | null {
+        return this.Get('NextCrawlAfter');
+    }
+    set NextCrawlAfter(value: Date | null) {
+        this.Set('NextCrawlAfter', value);
+    }
+
+    /**
+    * * Field Name: LastError
+    * * Display Name: Last Error
+    * * SQL Data Type: nvarchar(1000)
+    * * Description: Summary of the most recent error encountered while crawling this page.
+    */
+    get LastError(): string | null {
+        return this.Get('LastError');
+    }
+    set LastError(value: string | null) {
+        this.Set('LastError', value);
+    }
+
+    /**
+    * * Field Name: IsActive
+    * * Display Name: Is Active
+    * * SQL Data Type: bit
+    * * Default Value: 1
+    * * Description: Indicates whether this organization jobs page is active for monitoring.
+    */
+    get IsActive(): boolean {
+        return this.Get('IsActive');
+    }
+    set IsActive(value: boolean) {
+        this.Set('IsActive', value);
+    }
+
+    /**
+    * * Field Name: Notes
+    * * Display Name: Notes
+    * * SQL Data Type: nvarchar(MAX)
+    * * Description: Optional administrative or classification notes about this careers page.
+    */
+    get Notes(): string | null {
+        return this.Get('Notes');
+    }
+    set Notes(value: string | null) {
+        this.Set('Notes', value);
+    }
+
+    /**
+    * * Field Name: __mj_CreatedAt
+    * * Display Name: Created At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_CreatedAt(): Date {
+        return this.Get('__mj_CreatedAt');
+    }
+
+    /**
+    * * Field Name: __mj_UpdatedAt
+    * * Display Name: Updated At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_UpdatedAt(): Date {
+        return this.Get('__mj_UpdatedAt');
+    }
+
+    /**
+    * * Field Name: Organization
+    * * Display Name: Organization
+    * * SQL Data Type: nvarchar(255)
+    */
+    get Organization(): string | null {
+        return this.Get('Organization');
     }
 }
 
@@ -6885,6 +8844,687 @@ export class mjBizAppsCommonPersonJobFunctionEntity extends BaseEntity<mjBizApps
 
 
 /**
+ * MJ_BizApps_Common: Person Position Change Events - strongly typed entity sub-class
+ * * Schema: __mj_BizAppsCommon
+ * * Base Table: PersonPositionChangeEvent
+ * * Base View: vwPersonPositionChangeEvents
+ * * @description Idempotent record of a detected person job/title/employer transition, evaluated against Activity.MeaningfulnessScore warmth gates and optionally linked to a downstream Task or standing-order signal.
+ * * Primary Key: ID
+ * @extends {BaseEntity}
+ * @class
+ * @public
+ */
+@RegisterClass(BaseEntity, 'MJ_BizApps_Common: Person Position Change Events')
+export class mjBizAppsCommonPersonPositionChangeEventEntity extends BaseEntity<mjBizAppsCommonPersonPositionChangeEventEntityType> {
+    /**
+    * Loads the MJ_BizApps_Common: Person Position Change Events record from the database
+    * @param ID: string - primary key value to load the MJ_BizApps_Common: Person Position Change Events record.
+    * @param EntityRelationshipsToLoad - (optional) the relationships to load
+    * @returns {Promise<boolean>} - true if successful, false otherwise
+    * @public
+    * @async
+    * @memberof mjBizAppsCommonPersonPositionChangeEventEntity
+    * @method
+    * @override
+    */
+    public async Load(ID: string, EntityRelationshipsToLoad?: string[]) : Promise<boolean> {
+        const compositeKey: CompositeKey = new CompositeKey();
+        compositeKey.KeyValuePairs.push({ FieldName: 'ID', Value: ID });
+        return await super.InnerLoad(compositeKey, EntityRelationshipsToLoad);
+    }
+
+    /**
+    * Validate() method override for MJ_BizApps_Common: Person Position Change Events entity. This is an auto-generated method that invokes the generated validators for this entity for the following fields:
+    * * MaxMeaningfulnessScore: MaxMeaningfulnessScore must be null or between 0.00 and 5.00 inclusive.
+    * * MeaningfulActivityCount: MeaningfulActivityCount must be 0 or greater.
+    * @public
+    * @method
+    * @override
+    */
+    public override Validate(): ValidationResult {
+        const result = super.Validate();
+        this.ValidatePersonPositionChangeEventMaxMeaningfulnessScore(result);
+        this.ValidatePersonPositionChangeEventMeaningfulActivityCount(result);
+        result.Success = result.Success && (result.Errors.length === 0);
+
+        return result;
+    }
+
+    /**
+    * MaxMeaningfulnessScore must be null or between 0.00 and 5.00 inclusive.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    public ValidatePersonPositionChangeEventMaxMeaningfulnessScore(result: ValidationResult) {
+    	if (this.MaxMeaningfulnessScore != null && (!Number.isFinite(this.MaxMeaningfulnessScore) || this.MaxMeaningfulnessScore < 0.0 || this.MaxMeaningfulnessScore > 5.0)) {
+    		result.Errors.push(new ValidationErrorInfo("MaxMeaningfulnessScore", "Max Meaningfulness Score must be between 0.00 and 5.00.", this.MaxMeaningfulnessScore, ValidationErrorType.Failure));
+    	}
+    }
+
+    /**
+    * MeaningfulActivityCount must be 0 or greater.
+    * @param result - the ValidationResult object to add any errors or warnings to
+    * @public
+    * @method
+    */
+    public ValidatePersonPositionChangeEventMeaningfulActivityCount(result: ValidationResult) {
+    	if (this.MeaningfulActivityCount != null && this.MeaningfulActivityCount < 0) {
+    		result.Errors.push(new ValidationErrorInfo("MeaningfulActivityCount", "Meaningful Activity Count must be 0 or greater.", this.MeaningfulActivityCount, ValidationErrorType.Failure));
+    	}
+    }
+
+    /**
+    * * Field Name: ID
+    * * Display Name: ID
+    * * SQL Data Type: uniqueidentifier
+    * * Default Value: newsequentialid()
+    * * Description: Unique identifier for the person position change event.
+    */
+    get ID(): string {
+        return this.Get('ID');
+    }
+    set ID(value: string) {
+        this.Set('ID', value);
+    }
+
+    /**
+    * * Field Name: IdempotencyKey
+    * * Display Name: Idempotency Key
+    * * SQL Data Type: nvarchar(150)
+    * * Description: Deterministic unique key ensuring repeated detection runs do not emit duplicate position change events.
+    */
+    get IdempotencyKey(): string {
+        return this.Get('IdempotencyKey');
+    }
+    set IdempotencyKey(value: string) {
+        this.Set('IdempotencyKey', value);
+    }
+
+    /**
+    * * Field Name: PositionChangeEventTypeID
+    * * Display Name: Position Change Event Type ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: Position Change Event Types (vwPositionChangeEventTypes.ID)
+    * * Description: Foreign key to PositionChangeEventType identifying the kind of transition.
+    */
+    get PositionChangeEventTypeID(): string {
+        return this.Get('PositionChangeEventTypeID');
+    }
+    set PositionChangeEventTypeID(value: string) {
+        this.Set('PositionChangeEventTypeID', value);
+    }
+
+    /**
+    * * Field Name: PositionChangeMatchMethodID
+    * * Display Name: Position Change Match Method ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: Position Change Match Methods (vwPositionChangeMatchMethods.ID)
+    * * Description: Foreign key to PositionChangeMatchMethod indicating how the Person record was matched.
+    */
+    get PositionChangeMatchMethodID(): string {
+        return this.Get('PositionChangeMatchMethodID');
+    }
+    set PositionChangeMatchMethodID(value: string) {
+        this.Set('PositionChangeMatchMethodID', value);
+    }
+
+    /**
+    * * Field Name: ExternalIdentityID
+    * * Display Name: External Identity ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: External Identities (vwExternalIdentities.ID)
+    * * Description: Optional foreign key to ExternalIdentity when the person was matched through an external identity link.
+    */
+    get ExternalIdentityID(): string | null {
+        return this.Get('ExternalIdentityID');
+    }
+    set ExternalIdentityID(value: string | null) {
+        this.Set('ExternalIdentityID', value);
+    }
+
+    /**
+    * * Field Name: PersonID
+    * * Display Name: Person ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: People (vwPeople.ID)
+    * * Description: Foreign key to the Person whose position changed.
+    */
+    get PersonID(): string {
+        return this.Get('PersonID');
+    }
+    set PersonID(value: string) {
+        this.Set('PersonID', value);
+    }
+
+    /**
+    * * Field Name: PreviousOrganizationID
+    * * Display Name: Previous Organization ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: Organizations (vwOrganizations.ID)
+    * * Description: Optional foreign key to the Person's previous Organization.
+    */
+    get PreviousOrganizationID(): string | null {
+        return this.Get('PreviousOrganizationID');
+    }
+    set PreviousOrganizationID(value: string | null) {
+        this.Set('PreviousOrganizationID', value);
+    }
+
+    /**
+    * * Field Name: NewOrganizationID
+    * * Display Name: New Organization ID
+    * * SQL Data Type: uniqueidentifier
+    * * Related Entity/Foreign Key: MJ_BizApps_Common: Organizations (vwOrganizations.ID)
+    * * Description: Optional foreign key to the Person's new Organization.
+    */
+    get NewOrganizationID(): string | null {
+        return this.Get('NewOrganizationID');
+    }
+    set NewOrganizationID(value: string | null) {
+        this.Set('NewOrganizationID', value);
+    }
+
+    /**
+    * * Field Name: PreviousTitle
+    * * Display Name: Previous Title
+    * * SQL Data Type: nvarchar(255)
+    * * Description: Person's previous role title prior to this change.
+    */
+    get PreviousTitle(): string | null {
+        return this.Get('PreviousTitle');
+    }
+    set PreviousTitle(value: string | null) {
+        this.Set('PreviousTitle', value);
+    }
+
+    /**
+    * * Field Name: NewTitle
+    * * Display Name: New Title
+    * * SQL Data Type: nvarchar(255)
+    * * Description: Person's new role title after this change.
+    */
+    get NewTitle(): string | null {
+        return this.Get('NewTitle');
+    }
+    set NewTitle(value: string | null) {
+        this.Set('NewTitle', value);
+    }
+
+    /**
+    * * Field Name: IsNewTopExecutive
+    * * Display Name: Is New Top Executive
+    * * SQL Data Type: bit
+    * * Default Value: 0
+    * * Description: True when the new position represents the destination organization's top staff executive role.
+    */
+    get IsNewTopExecutive(): boolean {
+        return this.Get('IsNewTopExecutive');
+    }
+    set IsNewTopExecutive(value: boolean) {
+        this.Set('IsNewTopExecutive', value);
+    }
+
+    /**
+    * * Field Name: EffectiveDate
+    * * Display Name: Effective Date
+    * * SQL Data Type: date
+    * * Description: Effective date of the position or employer change.
+    */
+    get EffectiveDate(): Date {
+        return this.Get('EffectiveDate');
+    }
+    set EffectiveDate(value: Date) {
+        this.Set('EffectiveDate', value);
+    }
+
+    /**
+    * * Field Name: MaxMeaningfulnessScore
+    * * Display Name: Max Meaningfulness Score
+    * * SQL Data Type: decimal(3, 2)
+    * * Description: Highest Activity.MeaningfulnessScore (0.00 to 5.00) observed for this person within the warmth lookback window.
+    */
+    get MaxMeaningfulnessScore(): number | null {
+        return this.Get('MaxMeaningfulnessScore');
+    }
+    set MaxMeaningfulnessScore(value: number | null) {
+        this.Set('MaxMeaningfulnessScore', value);
+    }
+
+    /**
+    * * Field Name: MeaningfulActivityCount
+    * * Display Name: Meaningful Activity Count
+    * * SQL Data Type: int
+    * * Default Value: 0
+    * * Description: Count of activities meeting the meaningfulness threshold within the warmth lookback window.
+    */
+    get MeaningfulActivityCount(): number {
+        return this.Get('MeaningfulActivityCount');
+    }
+    set MeaningfulActivityCount(value: number) {
+        this.Set('MeaningfulActivityCount', value);
+    }
+
+    /**
+    * * Field Name: Priority
+    * * Display Name: Priority
+    * * SQL Data Type: nvarchar(20)
+    * * Default Value: Medium
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Critical
+    *   * High
+    *   * Low
+    *   * Medium
+    * * Description: Evaluated alert priority: Critical, High, Medium, or Low.
+    */
+    get Priority(): 'Critical' | 'High' | 'Low' | 'Medium' {
+        return this.Get('Priority');
+    }
+    set Priority(value: 'Critical' | 'High' | 'Low' | 'Medium') {
+        this.Set('Priority', value);
+    }
+
+    /**
+    * * Field Name: AlertStatus
+    * * Display Name: Alert Status
+    * * SQL Data Type: nvarchar(30)
+    * * Default Value: Pending
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Actioned
+    *   * Dismissed
+    *   * Pending
+    *   * Suppressed
+    *   * TaskCreated
+    * * Description: Alert workflow status: Pending, TaskCreated, Suppressed, Dismissed, or Actioned.
+    */
+    get AlertStatus(): 'Actioned' | 'Dismissed' | 'Pending' | 'Suppressed' | 'TaskCreated' {
+        return this.Get('AlertStatus');
+    }
+    set AlertStatus(value: 'Actioned' | 'Dismissed' | 'Pending' | 'Suppressed' | 'TaskCreated') {
+        this.Set('AlertStatus', value);
+    }
+
+    /**
+    * * Field Name: TaskID
+    * * Display Name: Task ID
+    * * SQL Data Type: uniqueidentifier
+    * * Description: Optional soft reference UUID to a downstream Task created for this position change alert.
+    */
+    get TaskID(): string | null {
+        return this.Get('TaskID');
+    }
+    set TaskID(value: string | null) {
+        this.Set('TaskID', value);
+    }
+
+    /**
+    * * Field Name: StandingOrderSignalID
+    * * Display Name: Standing Order Signal ID
+    * * SQL Data Type: nvarchar(150)
+    * * Description: Optional correlation identifier for downstream standing-order or workflow signal dispatch.
+    */
+    get StandingOrderSignalID(): string | null {
+        return this.Get('StandingOrderSignalID');
+    }
+    set StandingOrderSignalID(value: string | null) {
+        this.Set('StandingOrderSignalID', value);
+    }
+
+    /**
+    * * Field Name: DetectedAt
+    * * Display Name: Detected At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    * * Description: UTC timestamp when this position change event was detected and recorded.
+    */
+    get DetectedAt(): Date {
+        return this.Get('DetectedAt');
+    }
+    set DetectedAt(value: Date) {
+        this.Set('DetectedAt', value);
+    }
+
+    /**
+    * * Field Name: __mj_CreatedAt
+    * * Display Name: Created At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_CreatedAt(): Date {
+        return this.Get('__mj_CreatedAt');
+    }
+
+    /**
+    * * Field Name: __mj_UpdatedAt
+    * * Display Name: Updated At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_UpdatedAt(): Date {
+        return this.Get('__mj_UpdatedAt');
+    }
+
+    /**
+    * * Field Name: PositionChangeEventType
+    * * Display Name: Position Change Event Type
+    * * SQL Data Type: nvarchar(100)
+    */
+    get PositionChangeEventType(): string | null {
+        return this.Get('PositionChangeEventType');
+    }
+
+    /**
+    * * Field Name: PositionChangeMatchMethod
+    * * Display Name: Position Change Match Method
+    * * SQL Data Type: nvarchar(100)
+    */
+    get PositionChangeMatchMethod(): string | null {
+        return this.Get('PositionChangeMatchMethod');
+    }
+
+    /**
+    * * Field Name: Person
+    * * Display Name: Person
+    * * SQL Data Type: nvarchar(250)
+    */
+    get Person(): string | null {
+        return this.Get('Person');
+    }
+
+    /**
+    * * Field Name: PreviousOrganization
+    * * Display Name: Previous Organization
+    * * SQL Data Type: nvarchar(255)
+    */
+    get PreviousOrganization(): string | null {
+        return this.Get('PreviousOrganization');
+    }
+
+    /**
+    * * Field Name: NewOrganization
+    * * Display Name: New Organization
+    * * SQL Data Type: nvarchar(255)
+    */
+    get NewOrganization(): string | null {
+        return this.Get('NewOrganization');
+    }
+}
+
+
+/**
+ * MJ_BizApps_Common: Position Change Event Types - strongly typed entity sub-class
+ * * Schema: __mj_BizAppsCommon
+ * * Base Table: PositionChangeEventType
+ * * Base View: vwPositionChangeEventTypes
+ * * @description Lookup table categorizing person position change events (such as MovedOrganization, ChangedTitle, and NewTopExecutive) with default alert priorities.
+ * * Primary Key: ID
+ * @extends {BaseEntity}
+ * @class
+ * @public
+ */
+@RegisterClass(BaseEntity, 'MJ_BizApps_Common: Position Change Event Types')
+export class mjBizAppsCommonPositionChangeEventTypeEntity extends BaseEntity<mjBizAppsCommonPositionChangeEventTypeEntityType> {
+    /**
+    * Loads the MJ_BizApps_Common: Position Change Event Types record from the database
+    * @param ID: string - primary key value to load the MJ_BizApps_Common: Position Change Event Types record.
+    * @param EntityRelationshipsToLoad - (optional) the relationships to load
+    * @returns {Promise<boolean>} - true if successful, false otherwise
+    * @public
+    * @async
+    * @memberof mjBizAppsCommonPositionChangeEventTypeEntity
+    * @method
+    * @override
+    */
+    public async Load(ID: string, EntityRelationshipsToLoad?: string[]) : Promise<boolean> {
+        const compositeKey: CompositeKey = new CompositeKey();
+        compositeKey.KeyValuePairs.push({ FieldName: 'ID', Value: ID });
+        return await super.InnerLoad(compositeKey, EntityRelationshipsToLoad);
+    }
+
+    /**
+    * * Field Name: ID
+    * * Display Name: ID
+    * * SQL Data Type: uniqueidentifier
+    * * Default Value: newsequentialid()
+    * * Description: Unique identifier for the position change event type.
+    */
+    get ID(): string {
+        return this.Get('ID');
+    }
+    set ID(value: string) {
+        this.Set('ID', value);
+    }
+
+    /**
+    * * Field Name: Name
+    * * Display Name: Name
+    * * SQL Data Type: nvarchar(100)
+    * * Description: Human-readable display name for the position change event type.
+    */
+    get Name(): string {
+        return this.Get('Name');
+    }
+    set Name(value: string) {
+        this.Set('Name', value);
+    }
+
+    /**
+    * * Field Name: Code
+    * * Display Name: Code
+    * * SQL Data Type: nvarchar(50)
+    * * Description: Stable programmatic code for the event type (MovedOrganization, ChangedTitle, NewTopExecutive).
+    */
+    get Code(): string {
+        return this.Get('Code');
+    }
+    set Code(value: string) {
+        this.Set('Code', value);
+    }
+
+    /**
+    * * Field Name: Description
+    * * Display Name: Description
+    * * SQL Data Type: nvarchar(500)
+    * * Description: Optional description of when this position change event type is emitted.
+    */
+    get Description(): string | null {
+        return this.Get('Description');
+    }
+    set Description(value: string | null) {
+        this.Set('Description', value);
+    }
+
+    /**
+    * * Field Name: IconClass
+    * * Display Name: Icon Class
+    * * SQL Data Type: nvarchar(100)
+    * * Description: Font Awesome icon class displayed alongside events of this type.
+    */
+    get IconClass(): string | null {
+        return this.Get('IconClass');
+    }
+    set IconClass(value: string | null) {
+        this.Set('IconClass', value);
+    }
+
+    /**
+    * * Field Name: DefaultPriority
+    * * Display Name: Default Priority
+    * * SQL Data Type: nvarchar(20)
+    * * Default Value: Medium
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Critical
+    *   * High
+    *   * Low
+    *   * Medium
+    * * Description: Default alert priority for events of this type: Critical, High, Medium, or Low.
+    */
+    get DefaultPriority(): 'Critical' | 'High' | 'Low' | 'Medium' {
+        return this.Get('DefaultPriority');
+    }
+    set DefaultPriority(value: 'Critical' | 'High' | 'Low' | 'Medium') {
+        this.Set('DefaultPriority', value);
+    }
+
+    /**
+    * * Field Name: IsActive
+    * * Display Name: Is Active
+    * * SQL Data Type: bit
+    * * Default Value: 1
+    * * Description: Indicates whether this event type is active.
+    */
+    get IsActive(): boolean {
+        return this.Get('IsActive');
+    }
+    set IsActive(value: boolean) {
+        this.Set('IsActive', value);
+    }
+
+    /**
+    * * Field Name: __mj_CreatedAt
+    * * Display Name: Created At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_CreatedAt(): Date {
+        return this.Get('__mj_CreatedAt');
+    }
+
+    /**
+    * * Field Name: __mj_UpdatedAt
+    * * Display Name: Updated At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_UpdatedAt(): Date {
+        return this.Get('__mj_UpdatedAt');
+    }
+}
+
+
+/**
+ * MJ_BizApps_Common: Position Change Match Methods - strongly typed entity sub-class
+ * * Schema: __mj_BizAppsCommon
+ * * Base Table: PositionChangeMatchMethod
+ * * Base View: vwPositionChangeMatchMethods
+ * * @description Vendor-neutral lookup table describing how a person was matched during position change detection (ExternalIdentity, Email, HistoricalEmail, Manual).
+ * * Primary Key: ID
+ * @extends {BaseEntity}
+ * @class
+ * @public
+ */
+@RegisterClass(BaseEntity, 'MJ_BizApps_Common: Position Change Match Methods')
+export class mjBizAppsCommonPositionChangeMatchMethodEntity extends BaseEntity<mjBizAppsCommonPositionChangeMatchMethodEntityType> {
+    /**
+    * Loads the MJ_BizApps_Common: Position Change Match Methods record from the database
+    * @param ID: string - primary key value to load the MJ_BizApps_Common: Position Change Match Methods record.
+    * @param EntityRelationshipsToLoad - (optional) the relationships to load
+    * @returns {Promise<boolean>} - true if successful, false otherwise
+    * @public
+    * @async
+    * @memberof mjBizAppsCommonPositionChangeMatchMethodEntity
+    * @method
+    * @override
+    */
+    public async Load(ID: string, EntityRelationshipsToLoad?: string[]) : Promise<boolean> {
+        const compositeKey: CompositeKey = new CompositeKey();
+        compositeKey.KeyValuePairs.push({ FieldName: 'ID', Value: ID });
+        return await super.InnerLoad(compositeKey, EntityRelationshipsToLoad);
+    }
+
+    /**
+    * * Field Name: ID
+    * * Display Name: ID
+    * * SQL Data Type: uniqueidentifier
+    * * Default Value: newsequentialid()
+    * * Description: Unique identifier for the position change match method.
+    */
+    get ID(): string {
+        return this.Get('ID');
+    }
+    set ID(value: string) {
+        this.Set('ID', value);
+    }
+
+    /**
+    * * Field Name: Name
+    * * Display Name: Name
+    * * SQL Data Type: nvarchar(100)
+    * * Description: Human-readable name for the match method.
+    */
+    get Name(): string {
+        return this.Get('Name');
+    }
+    set Name(value: string) {
+        this.Set('Name', value);
+    }
+
+    /**
+    * * Field Name: Code
+    * * Display Name: Code
+    * * SQL Data Type: nvarchar(50)
+    * * Description: Stable programmatic code for the match method (ExternalIdentity, Email, HistoricalEmail, Manual).
+    */
+    get Code(): string {
+        return this.Get('Code');
+    }
+    set Code(value: string) {
+        this.Set('Code', value);
+    }
+
+    /**
+    * * Field Name: Description
+    * * Display Name: Description
+    * * SQL Data Type: nvarchar(500)
+    * * Description: Optional description of how this match method resolves a person record.
+    */
+    get Description(): string | null {
+        return this.Get('Description');
+    }
+    set Description(value: string | null) {
+        this.Set('Description', value);
+    }
+
+    /**
+    * * Field Name: IsActive
+    * * Display Name: Is Active
+    * * SQL Data Type: bit
+    * * Default Value: 1
+    * * Description: Indicates whether this match method is active.
+    */
+    get IsActive(): boolean {
+        return this.Get('IsActive');
+    }
+    set IsActive(value: boolean) {
+        this.Set('IsActive', value);
+    }
+
+    /**
+    * * Field Name: __mj_CreatedAt
+    * * Display Name: Created At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_CreatedAt(): Date {
+        return this.Get('__mj_CreatedAt');
+    }
+
+    /**
+    * * Field Name: __mj_UpdatedAt
+    * * Display Name: Updated At
+    * * SQL Data Type: datetimeoffset
+    * * Default Value: getutcdate()
+    */
+    get __mj_UpdatedAt(): Date {
+        return this.Get('__mj_UpdatedAt');
+    }
+}
+
+
+/**
  * MJ_BizApps_Common: Relationship Types - strongly typed entity sub-class
  * * Schema: __mj_BizAppsCommon
  * * Base Table: RelationshipType
@@ -7330,6 +9970,20 @@ export class mjBizAppsCommonRelationshipEntity extends BaseEntity<mjBizAppsCommo
     }
     set SeniorityLevelID(value: string | null) {
         this.Set('SeniorityLevelID', value);
+    }
+
+    /**
+    * * Field Name: IsTopExecutive
+    * * Display Name: Is Top Executive
+    * * SQL Data Type: bit
+    * * Default Value: 0
+    * * Description: True strictly when this relationship represents the organization's top staff executive (such as CEO, Executive Director, President & CEO, Chief Staff Executive, or standalone Managing Director); false for other C-suite direct reports, division heads, vice presidents, non-executive board roles, and individual contributors. Defaults to false.
+    */
+    get IsTopExecutive(): boolean {
+        return this.Get('IsTopExecutive');
+    }
+    set IsTopExecutive(value: boolean) {
+        this.Set('IsTopExecutive', value);
     }
 
     /**
