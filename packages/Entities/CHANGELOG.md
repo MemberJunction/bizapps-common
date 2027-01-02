@@ -10,7 +10,7 @@
   - Adds `Activity.IsAutoReply` (`BIT NOT NULL DEFAULT 0`) schema column and edit-mode checkbox in `ActivityIdentityComponent`; the automated-reply header detector is deferred pending real-mailbox header verification.
 - d99d45c: Regeneration-only `@memberjunction/cli@6.3.0-edge.4` CodeGen catch-up on `next` (no schema DDL changes):
   - Captures verbatim `EntityUniqueKey`, `EntityIndex`, `EntityFieldValue`, base view, FK index, and CRUD stored-procedure updates emitted by `6.3.0-edge.4` in `migrations/V202612171200__v7.1.x__MJ_6_3_Edge4_CodeGen_Regen.sql` (PostgreSQL twin is release work per `CLAUDE.md`).
-  - Regenerates `packages/Server/src/generated/graphql-schemas/__mj_BizAppsCommon.ts` (removes legacy per-entity `Run<E>View*` / `<E>(pk)` read operations and `Run<E>ViewResult` wrapper types dropped by `@memberjunction/codegen-lib@6.3.0-edge.4`; zero hand-written callers found in Common, Sales, Marketing, `aidp-next`, or `edge5-browser-host`).
+  - Regenerates `packages/Server/src/generated/graphql-schemas/__mj_BizAppsCommon.ts` (removes legacy per-entity `Run<E>View*` / `<E>(pk)` read operations and `Run<E>ViewResult` wrapper types dropped by `@memberjunction/codegen-lib@6.3.0-edge.4`; zero hand-written callers found across BizApps packages or downstream hosts).
   - Regenerates entity/schema outputs and generated Angular form templates from the same CLI run, appends an entity-scoped `spUpdateExistingEntityFieldsFromSchema` call for the 3 entities whose virtual view-joined columns became nullable (`AllowsNull` 0 → 1) after base-view regeneration (5 fields total), and adds the matching `|| ''` null guard in `contact-method-list.component.ts`.
   - Adds `@memberjunction/core-entities` (`>=6.3.0-edge.4 <6.4.0`) as a peer dependency on `@mj-biz-apps/common-entities` and exports the generated typed query wrappers (`packages/Entities/src/generated/queries/`) for Common's three approved reusable queries (`Common: Activity With Contact History`, `Common: Party Lookup Organizations`, `Common: Party Lookup People`).
 - a392074: Add PostgreSQL counterparts (`.pg.sql` and `MJ: Query SQLs` entries) for all five stored queries under `metadata/queries/`, remove SQL Server schema brackets from the Job Function & Seniority `ScopeFilter` and `packages/IntegrationTests/src/sandbox-sync.ts` subquery filters, and add a self-tested CI parity guard (`.github/scripts/check-pg-query-parity.mjs`) wired into `.github/workflows/repo-checks.yml`.
@@ -206,7 +206,7 @@
 
 - c588769: New SQL function `[__mj_BizAppsCommon].[fnBusinessDayOf](@At DATETIMEOFFSET) RETURNS DATE`, with a
   PostgreSQL twin `__mj_bizappscommon."fnBusinessDayOf"(at timestamptz) RETURNS date`
-  (migration `V202610062305__v5.51.x__Business_Day_Of`; MemberJunction/bc-aidp-next-golive#168). It
+  (migration `V202610062305__v5.51.x__Business_Day_Of`). It
   returns the calendar day an instant falls on in the business time zone, reading the zone from
   `fnBusinessToday()` so the two always agree, and NULL for NULL. Queries use it instead of
   `AT TIME ZONE bt.SqlZone`, which MJ's SQL parser cannot parse. A `DATETIME`/`DATETIME2` argument is
@@ -223,8 +223,8 @@
 
 ### Patch Changes
 
-- d325500: Build, test and generate against MemberJunction's 6.1 LTS line, the version AIDP Next runs
-  (MemberJunction/bc-aidp-next-golive#298). Every `@memberjunction/*` range moves from
+- d325500: Build, test and generate against MemberJunction's 6.1 LTS line.
+  Every `@memberjunction/*` range moves from
   `^6.1.0-edge.6` to `~6.1.5`, `mj-app.json` declares `>=6.1.5 <7.0.0`, and the generated code is
   regenerated on 6.1.5 from a database built from migrations. Nullable `__mj_` columns such as Address
   `__mj_Latitude` / `__mj_Longitude` are now declared nullable in the GraphQL types
@@ -261,14 +261,14 @@
 ### Minor Changes
 
 - 4222b02: The 5.48 Metadata_Sync takes People `PrimaryEmail` and Organization `Website` out of user search (#199), so the new lookup indexes can answer Bill To Person and Bill To Organization lookups in milliseconds. Two matches go away: a person's primary contact-method email that differs from `Person.Email`, and Organization website search. Field-level security for People (#186) is declared in metadata but not shipped yet. It needs an MJ 6.1.4 floor and host-side permission rows, so People access on hosts is unchanged.
-- e67224c: People and Organization pickers can now answer in milliseconds on large databases instead of timing out. Every column the curated user search uses now has an index, and the People and Organizations views join addresses in a way SQL Server can index. On a restored 1.2M-person AIDP database, a lookup for a rare name went from 15-19 seconds to 2-5 ms (People) and 2-4 ms (Organizations). On PostgreSQL, the prefix-searched columns are indexed with pattern operator classes, so `LIKE 'x%'` can use them under the default collation.
+- e67224c: People and Organization pickers can now answer in milliseconds on large databases instead of timing out. Every column the curated user search uses now has an index, and the People and Organizations views join addresses in a way SQL Server can index. On a restored 1.2M-person production-scale database, a lookup for a rare name went from 15-19 seconds to 2-5 ms (People) and 2-4 ms (Organizations). On PostgreSQL, the prefix-searched columns are indexed with pattern operator classes, so `LIKE 'x%'` can use them under the default collation.
 
   Two matches go away. People search no longer looks at the computed PrimaryEmail, so a person is no longer found by a primary contact-method email that differs from `Person.Email`. `Email` itself still matches exactly. Organization search no longer includes Website: most stored values carry a scheme (`https://...`), which `BeginsWith` never matched, and an unindexed field in the search would force a scan. Both search settings are metadata, and they ship in this release's Metadata_Sync (`V202609301930__v5.48.x__Metadata_Sync.sql`), so installing 5.48.0 applies the indexes and the search settings together.
 
 ### Patch Changes
 
 - 680a2de: Addresses open again. Every Address single-record load failed with `Cannot query field
-"_mj__Latitude" on type "mjBizAppsCommonAddress_"` (MemberJunction/bc-aidp-next-golive#295).
+"_mj__Latitude" on type "mjBizAppsCommonAddress_"`.
   `vwAddresses` exposes the native coordinates as MJ's geo virtual fields `__mj_Latitude` and
   `__mj_Longitude`, and migration V202609101800 registers both as EntityFields. The client asks for
   every EntityField, but the Address GraphQL type was not regenerated after that migration, so it
@@ -467,7 +467,7 @@ string` in the GraphQL type. Where this migration removes the field those read `
   The cost is drift: the next `mj codegen` on a healed database emits a three-file deletion, and
   whoever sees it should know it belongs here.
 
-- ec6fab7: The business time zone, and calendar-day helpers every BizApp shares (bc-aidp-next-golive#168).
+- ec6fab7: The business time zone, and calendar-day helpers every BizApp shares.
 
   `Order Date` defaulted to the UTC calendar day, so an order entered after 7 PM Central was dated
   tomorrow; the accounting journal-entry draft used the browser's local day; every view compared
@@ -779,6 +779,6 @@ Sat, 13 Apr 2024 02:32:44 GMT
 
 ### Patches
 
-- Update build and publish automation (craig.adam@bluecypress.io)
+- Update build and publish automation (maintainer)
 - Bump @memberjunction/core to v1.0.8
 - Bump @memberjunction/global to v1.0.8

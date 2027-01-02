@@ -53,7 +53,7 @@
       "AppSlug": "mj-bizapps-common",
       "KeyFields": {
         "Key": "BCP-HQ",
-        "Line1": "44 Cypress Lane",
+        "Line1": "44 Cedar Lane",
         "City": "Santa Clara",
         "StateProvince": "CA",
         "PostalCode": "95050"
@@ -589,7 +589,7 @@
       "AppSlug": "mj-bizapps-common",
       "KeyFields": {
         "Code": "BCP",
-        "Name": "Blue Cypress Press",
+        "Name": "Beacon Cedar Press",
         "Email": "hello@bcp.com-world.test",
         "OrganizationType": "Corporation",
         "ParentCode": null
@@ -617,7 +617,7 @@
       "AppSlug": "mj-bizapps-common",
       "KeyFields": {
         "Code": "IMP",
-        "Name": "Blue Cypress Imprint",
+        "Name": "Beacon Cedar Imprint",
         "Email": "imprint@bcp.com-world.test",
         "OrganizationType": "Corporation",
         "ParentCode": "BCP"

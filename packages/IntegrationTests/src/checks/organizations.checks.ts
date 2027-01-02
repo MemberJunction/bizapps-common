@@ -29,7 +29,7 @@ const checks: NamedCheck[] = [
                 `ParentID = '${world.Organizations.BCP.ID}'`,
                 ['ID', 'Name'],
             );
-            Assert(children.some((c) => c.Name === 'Blue Cypress Imprint'), 'child query finds imprint');
+            Assert(children.some((c) => c.Name === 'Beacon Cedar Imprint'), 'child query finds imprint');
         },
     },
     {

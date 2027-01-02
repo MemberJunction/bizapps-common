@@ -5,7 +5,7 @@
  * The GraphQL client builds a single-record query from the host's EntityField metadata, not from
  * this package. A geo EntityField the output type lacks fails the whole load:
  * `Cannot query field "_mj__Latitude" on type "mjBizAppsCommonAddress_"`. That shipped in
- * common-server 5.47.0 (MemberJunction/bc-aidp-next-golive#295): V202609101800 registered the two
+ * common-server 5.47.0: V202609101800 registered the two
  * Address fields after the generated code was last regenerated for Address, and nothing compared
  * the two.
  *
@@ -194,7 +194,7 @@ describe('MJ geo virtual fields on the GraphQL output types', () => {
         expect(activity?.Fields.map((f) => f.Name)).not.toContain('_mj__Latitude');
     });
 
-    it('mjBizAppsCommonAddress_ declares nullable _mj__Latitude and _mj__Longitude (bc-aidp-next-golive#295)', () => {
+    it('mjBizAppsCommonAddress_ declares nullable _mj__Latitude and _mj__Longitude', () => {
         const address = outputTypes.find((t) => t.ClassName === 'mjBizAppsCommonAddress_');
         expect(address).toBeDefined();
         for (const name of ['_mj__Latitude', '_mj__Longitude']) {

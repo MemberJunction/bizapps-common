@@ -64,7 +64,7 @@ describe('CalendarBackfillFromSettings: strict reading (PR #519 review #7)', () 
         expect(CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2027-01-01"}}', NOW_AT, 'Tagged').Error).toMatch(/future/);
     });
 
-    // PR #519 review (rkihm-BC): KnownContact never reads the Private mark, so a backfill there would bring in
+    // PR #519 review: KnownContact never reads the Private mark, so a backfill there would bring in
     // years of Private meetings in one run. Tagged only, like StandingIgnoresSensitivity.
     it('refuses a backfill on a connection that is not Tagged', () => {
         const read = CalendarBackfillFromSettings('{"CalendarBackfill":{"From":"2022-01-01"}}', NOW_AT, 'KnownContact');
@@ -177,7 +177,7 @@ function meeting(id: string): NormalizedItem {
         Location: null,
         Direction: 'Outbound',
         Cancelled: false,
-        Raw: { iCalUId: id, categories: ['AIDP'], sensitivity: 'normal' },
+        Raw: { iCalUId: id, categories: ['CRM'], sensitivity: 'normal' },
     };
 }
 
@@ -200,7 +200,7 @@ async function run(settings: Record<string, unknown>, plugin: FixtureActivitySyn
     connectionRow = {
         ID: CONN, Status: 'Active', Provider: 'Microsoft365', Mailbox: 'rep@tenant.test', OwnerUserID: null,
         StartAt: null, EndAt: null, LastSyncAt: null, ActivitySyncProviderTypeID: TYPE,
-        SkippedContentPolicy: null, EncryptionKeyID: null, Settings: JSON.stringify({ Consent: { Mode: 'Tagged', Tag: 'AIDP' }, ...settings }),
+        SkippedContentPolicy: null, EncryptionKeyID: null, Settings: JSON.stringify({ Consent: { Mode: 'Tagged', Tag: 'CRM' }, ...settings }),
     };
     typeRow = {
         ID: TYPE, Code: 'Microsoft365', DriverClass: 'Microsoft365', DefaultQualificationPolicy: 'Exclude',
@@ -240,7 +240,7 @@ describe('ActivitySyncEngine: calendar backfill', () => {
     // PR #519 review #3: Settings re-read for the stamp were parsed leniently, so a typo saved during the
     // run became `{}` and the save replaced the whole column, consent block included.
     it('leaves Settings an operator broke during the run exactly as they are', async () => {
-        const BROKEN = '{"Consent":{"Mode":"Tagged","Tag":"AIDP"},"CalendarBackfill":{"From":"2022-01-01"';
+        const BROKEN = '{"Consent":{"Mode":"Tagged","Tag":"CRM"},"CalendarBackfill":{"From":"2022-01-01"';
         class BrokenMidRun extends BackfillingFixture {
             protected override async FetchRaw(query: ActivitySourceQuery): Promise<RawBatch> {
                 const raw = await super.FetchRaw(query);

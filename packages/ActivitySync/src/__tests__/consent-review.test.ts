@@ -70,25 +70,25 @@ function ctx(grants: ReadonlyMap<string, ConsentGrant>): ConsentQualificationCon
         KnownAddresses: new Map(),
         Consent: grants,
         Kind: 'Message',
-        Tag: 'AIDP',
+        Tag: 'CRM',
     };
 }
 
 describe('code-review reproductions', () => {
     it('F3a: a reply to a tagged DRAFT (blocked by ConsentBlock) is not captured', async () => {
-        const draft = mail({ id: 'm1', from: BOX, to: [CUSTOMER], tags: ['AIDP'], extra: { isDraft: true } });
+        const draft = mail({ id: 'm1', from: BOX, to: [CUSTOMER], tags: ['CRM'], extra: { isDraft: true } });
         const reply = mail({ id: 'm2', from: CUSTOMER, to: [BOX], replyTo: '<m1@x>', at: '2026-11-10T10:00:00Z' });
         const eligible = await ConsentEligible([draft, reply], ctx(new Map()));
-        const grants = ResolveConsent([draft, reply], new Map(), 'AIDP', 'Message', eligible);
+        const grants = ResolveConsent([draft, reply], new Map(), 'CRM', 'Message', eligible);
         const verdict = await RunQualificationCascade(ConsentStages(), reply, ctx(grants), 'Exclude');
         expect(verdict.Decision).toBe('Exclude');
     });
 
     it('F3b: a reply only to a Private proven reply (excluded by ConsentStage) is not captured', async () => {
-        const m1 = mail({ id: 'm1', from: BOX, to: [CUSTOMER], tags: ['AIDP'] });
+        const m1 = mail({ id: 'm1', from: BOX, to: [CUSTOMER], tags: ['CRM'] });
         const m2 = mail({ id: 'm2', from: CUSTOMER, to: [BOX], replyTo: '<m1@x>', at: '2026-11-10T10:00:00Z', props: [{ id: PROP_SENSITIVITY, value: '2' }] });
         const m3 = mail({ id: 'm3', from: CUSTOMER, to: [BOX], replyTo: '<m2@x>', at: '2026-11-10T11:00:00Z' });
-        const grants = ResolveConsent([m1, m2, m3], new Map(), 'AIDP', 'Message');
+        const grants = ResolveConsent([m1, m2, m3], new Map(), 'CRM', 'Message');
         expect((await RunQualificationCascade(ConsentStages(), m2, ctx(grants), 'Exclude')).Decision).toBe('Exclude');
         const verdict = await RunQualificationCascade(ConsentStages(), m3, ctx(grants), 'Exclude');
         expect(verdict.Decision).toBe('Exclude');
@@ -97,25 +97,25 @@ describe('code-review reproductions', () => {
     it('F6: the direct parent (In-Reply-To) is followed even behind a 25-message References chain', () => {
         const parent = mail({ id: 'p', from: BOX, to: [CUSTOMER] });
         const chain = Array.from({ length: 24 }, (_, i) => `<r${i}@x>`);
-        const tagged = mail({ id: 't', from: CUSTOMER, to: [BOX], tags: ['AIDP'], replyTo: '<p@x>', references: [...chain, '<p@x>'], at: '2026-11-10T10:00:00Z' });
-        const grants = ResolveConsent([parent, tagged], new Map(), 'AIDP', 'Message');
+        const tagged = mail({ id: 't', from: CUSTOMER, to: [BOX], tags: ['CRM'], replyTo: '<p@x>', references: [...chain, '<p@x>'], at: '2026-11-10T10:00:00Z' });
+        const grants = ResolveConsent([parent, tagged], new Map(), 'CRM', 'Message');
         expect(grants.get('<p@x>')).toEqual({ Kind: 'Ancestor', Via: '<t@x>' });
     });
 
     it('F9: a later consented reference that ContinuesThread satisfies is used when the first does not', () => {
-        const m1 = mail({ id: 'm1', from: BOX, to: [CUSTOMER], tags: ['AIDP'] });
-        const m2 = mail({ id: 'm2', from: CUSTOMER, to: [BOX, ADA], tags: ['AIDP'], at: '2026-11-10T10:00:00Z' });
+        const m1 = mail({ id: 'm1', from: BOX, to: [CUSTOMER], tags: ['CRM'] });
+        const m2 = mail({ id: 'm2', from: CUSTOMER, to: [BOX, ADA], tags: ['CRM'], at: '2026-11-10T10:00:00Z' });
         const m3 = mail({ id: 'm3', from: BOX, to: [CUSTOMER, ADA], references: ['<m1@x>', '<m2@x>'], at: '2026-11-10T11:00:00Z' });
-        const grants = ResolveConsent([m1, m2, m3], new Map(), 'AIDP', 'Message');
+        const grants = ResolveConsent([m1, m2, m3], new Map(), 'CRM', 'Message');
         expect(grants.get('<m3@x>')?.Kind).toBe('Reply');
     });
 
     it('F10a: same-batch half - a reply in a DIFFERENT conversation is granted off its In-Reply-To', () => {
         // Documents current behaviour (green). The cross-run half (loadPrior filters by ExternalThreadID,
         // consent-intake.ts) would not find the same parent, so the same reply is excluded in a later run.
-        const m1 = mail({ id: 'm1', from: BOX, to: [CUSTOMER], tags: ['AIDP'] });
+        const m1 = mail({ id: 'm1', from: BOX, to: [CUSTOMER], tags: ['CRM'] });
         const m2 = mail({ id: 'm2', from: CUSTOMER, to: [BOX], replyTo: '<m1@x>', thread: 'conv-2', at: '2026-11-10T10:00:00Z' });
-        const grants = ResolveConsent([m1, m2], new Map(), 'AIDP', 'Message');
+        const grants = ResolveConsent([m1, m2], new Map(), 'CRM', 'Message');
         expect(grants.get('<m2@x>')).toEqual({ Kind: 'Reply', Via: '<m1@x>' });
     });
 });

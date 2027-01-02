@@ -75,7 +75,7 @@ const checks: NamedCheck[] = [
         RequiresMutation: true,
         Fn: async (ctx) => {
             const stamp = Date.now();
-            const zed = await newPerson(ctx, 'Zed', `Quill${stamp}`, `zq${stamp}@aqha${stamp}.com`);
+            const zed = await newPerson(ctx, 'Zed', `Quill${stamp}`, `zq${stamp}@northstar${stamp}.example`);
             const ann = await newPerson(ctx, 'Ann', `Zedson${stamp}`, `ann${stamp}@other${stamp}.org`);
             try {
                 const byLast = await lookup(ctx, PEOPLE, `quill${stamp}`);
@@ -84,7 +84,7 @@ const checks: NamedCheck[] = [
                 const byEmail = await lookup(ctx, PEOPLE, `zq${stamp}@`);
                 Assert(has(byEmail, zed.ID), 'email prefix finds Zed');
 
-                const byDomain = await lookup(ctx, PEOPLE, `aqha${stamp}.com`, `aqha${stamp}.com`);
+                const byDomain = await lookup(ctx, PEOPLE, `northstar${stamp}.example`, `northstar${stamp}.example`);
                 Assert(has(byDomain, zed.ID) && !has(byDomain, ann.ID), 'email domain finds Zed only');
                 Assert(byDomain.find((row) => SameID(row.ID, zed.ID))?.Detail === zed.Email, 'Detail is the email');
             } finally {

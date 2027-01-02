@@ -123,7 +123,7 @@ async function run(consent: Record<string, unknown>, reader: GraphMessageReader,
 
 
 const NOW = new Date('2026-11-30T12:00:00Z');
-const SOURCES = { Mode: 'Tagged', Tag: 'AIDP', SkipTag: 'No AIDP', Sources: ['Test.Owned'] };
+const SOURCES = { Mode: 'Tagged', Tag: 'CRM', SkipTag: 'No CRM', Sources: ['Test.Owned'] };
 
 /** Graph's message JSON as MJ 6.2 returns it: no singleValueExtendedProperties. */
 function graphMail(id: string, from: string, opts: { sensitivity?: number; categories?: string[]; messageClass?: string; conversation?: string } = {}) {
@@ -181,7 +181,7 @@ describe('ActivitySyncEngine on MJ 6.2: automatic email capture through the Priv
             graphMail('<plain@x>', 'buyer@acme.test'),
             graphMail('<private@x>', 'buyer@acme.test', { sensitivity: 2 }),
             graphMail('<confidential@x>', 'cfo@acme.test', { sensitivity: 3 }),
-            graphMail('<tagged-private@x>', 'buyer@acme.test', { sensitivity: 2, categories: ['AIDP'] }),
+            graphMail('<tagged-private@x>', 'buyer@acme.test', { sensitivity: 2, categories: ['CRM'] }),
             graphMail('<stranger@x>', 'pat@other.test'),
         ]);
         const { result, written, details } = await run(SOURCES, reader);
@@ -213,7 +213,7 @@ describe('ActivitySyncEngine on MJ 6.2: automatic email capture through the Priv
             graphMail('<private@x>', 'rep@tenant.test', { sensitivity: 2, conversation: 'conv-1' }),
             graphMail('<bounce@x>', 'postmaster@acme.test', { messageClass: 'REPORT.IPM.Note.NDR', conversation: 'conv-1' }),
             graphMail('<ooo@x>', 'buyer@acme.test', { messageClass: 'IPM.Note.Rules.OofTemplate.Microsoft' }),
-            graphMail('<tagged-receipt@x>', 'buyer@acme.test', { messageClass: 'REPORT.IPM.Note.IPNRN', categories: ['AIDP'] }),
+            graphMail('<tagged-receipt@x>', 'buyer@acme.test', { messageClass: 'REPORT.IPM.Note.IPNRN', categories: ['CRM'] }),
             graphMail('<plain@x>', 'buyer@acme.test'),
         ]);
         const { result, written, details } = await run(SOURCES, reader);
@@ -236,7 +236,7 @@ describe('ActivitySyncEngine on MJ 6.2: automatic email capture through the Priv
     it('when Graph refuses the probe, no untagged email is captured, the tag still works, and the watermark holds so the next run retries', async () => {
         const { reader } = mj62([
             graphMail('<plain@x>', 'buyer@acme.test'),
-            graphMail('<tagged@x>', 'buyer@acme.test', { categories: ['AIDP'] }),
+            graphMail('<tagged@x>', 'buyer@acme.test', { categories: ['CRM'] }),
             graphMail('<stranger@x>', 'pat@other.test'),
         ], 'fails');
         const { result, written, details } = await run(SOURCES, reader);

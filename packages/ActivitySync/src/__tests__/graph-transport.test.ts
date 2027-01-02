@@ -1266,9 +1266,9 @@ describe('the Private mark on MJ 6.2, where GetMessages drops $expand', () => {
     // A tagged item is captured for its tag, whatever its mark: probing the late-tag sweep (pages of up
     // to 1000) cost three requests per page for answers nothing reads. Found in review of #506.
     it('the late-tag sweep (a Tagged lookup) is not probed: a tag does not depend on the mark', async () => {
-        const tagged = { ...msg('tagged-private', 4, 2), categories: ['AIDP'], lastModifiedDateTime: at(4) };
+        const tagged = { ...msg('tagged-private', 4, 2), categories: ['CRM'], lastModifiedDateTime: at(4) };
         const { reader, calls } = mj62Mailbox([tagged]);
-        await transport(reader).Fetch({ ...MARKS, Limit: 50, Lookup: { Kind: 'Tagged', Tag: 'AIDP', ModifiedSince: SINCE } });
+        await transport(reader).Fetch({ ...MARKS, Limit: 50, Lookup: { Kind: 'Tagged', Tag: 'CRM', ModifiedSince: SINCE } });
         expect(calls).toHaveLength(1);
     });
 

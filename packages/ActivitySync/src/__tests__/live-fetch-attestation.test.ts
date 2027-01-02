@@ -57,8 +57,8 @@ const recordedTransport = () =>
 const ATTESTATION: LiveMailboxPolicyAttestation = {
     Confirmed: true,
     Scope: 'RestrictedToGroup',
-    ScopedToGroup: 'activity-sync-mailboxes@bluecypress.io',
-    ConfirmedBy: 'Josue Garcia',
+    ScopedToGroup: 'activity-sync-mailboxes@northstar.example',
+    ConfirmedBy: 'Jordan Rivera',
     ConfirmedAt: new Date('2026-09-04T00:00:00Z'),
 };
 

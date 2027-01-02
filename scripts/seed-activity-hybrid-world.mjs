@@ -46,7 +46,7 @@ export function BuildActivityHybridSeedDataset(runTag = SEED_TAG) {
         {
             Key: 'ORG_BCP',
             Code: 'BCP',
-            Name: `Blue Cypress Press (${tag})`,
+            Name: `Beacon Cedar Press (${tag})`,
             OrganizationType: 'Corporation',
             Email: `hello+bcp.${tag}@${SEED_EMAIL_DOMAIN}`,
             Website: `https://bcp.${SEED_EMAIL_DOMAIN}`,
@@ -55,7 +55,7 @@ export function BuildActivityHybridSeedDataset(runTag = SEED_TAG) {
         {
             Key: 'ORG_IMP',
             Code: 'IMP',
-            Name: `Blue Cypress Imprint (${tag})`,
+            Name: `Beacon Cedar Imprint (${tag})`,
             OrganizationType: 'Corporation',
             Email: `imprint+imp.${tag}@${SEED_EMAIL_DOMAIN}`,
             Website: `https://imp.${SEED_EMAIL_DOMAIN}`,
@@ -203,8 +203,8 @@ export function BuildActivityHybridSeedDataset(runTag = SEED_TAG) {
         },
         {
             Key: 'ART_RENEWAL_PROP',
-            Name: `Blue Cypress Annual Renewal Proposal (${tag})`,
-            Description: 'Confidential pricing, expansion tiers, and renewal schedule for Blue Cypress Press.',
+            Name: `Beacon Cedar Annual Renewal Proposal (${tag})`,
+            Description: 'Confidential pricing, expansion tiers, and renewal schedule for Beacon Cedar Press.',
             Visibility: 'System Only',
             RestrictedToAuthorOnly: true,
         },
@@ -232,7 +232,7 @@ export function BuildActivityHybridSeedDataset(runTag = SEED_TAG) {
         {
             Key: 'ACT_FAST_NOTE_2',
             ActivityTypeCode: 'Note',
-            Title: `[${tag}] Quick note on Blue Cypress Imprint print schedule`,
+            Title: `[${tag}] Quick note on Beacon Cedar Imprint print schedule`,
             Description: 'Imprint spring catalog deadline moved to Jan 15. Keep follow-up lightweight.',
             Details: JSON.stringify({ Channel: 'QuickNote', Priority: 'Normal', FastPath: true }),
             Direction: 'Internal',
@@ -316,7 +316,7 @@ export function BuildActivityHybridSeedDataset(runTag = SEED_TAG) {
         {
             Key: 'ACT_FAST_EMAIL_2',
             ActivityTypeCode: 'Email',
-            Title: `[${tag}] Inbound billing question from Blue Cypress Press`,
+            Title: `[${tag}] Inbound billing question from Beacon Cedar Press`,
             Description: 'Received PO number #BCP-4419 for Q4 renewal billing.',
             Details: JSON.stringify({ MessageCount: 1, PONumber: 'BCP-4419', FastPath: true }),
             Direction: 'Inbound',
@@ -374,7 +374,7 @@ export function BuildActivityHybridSeedDataset(runTag = SEED_TAG) {
         {
             Key: 'ACT_LINKED_EMAIL_1',
             ActivityTypeCode: 'Email',
-            Title: `[${tag}] Annual renewal package sent to Blue Cypress Press`,
+            Title: `[${tag}] Annual renewal package sent to Beacon Cedar Press`,
             Description: 'Dispatched multi-year renewal summary; restricted pricing doc linked via ArtifactID.',
             Details: JSON.stringify({ RenewalYear: 2027, RestrictedDoc: true, LinkedDocMode: 'OptIn' }),
             Direction: 'Outbound',

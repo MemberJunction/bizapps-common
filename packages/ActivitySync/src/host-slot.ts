@@ -6,7 +6,7 @@
  * not per process. A host that resolves two copies (two consumers disagreeing on a version, npm
  * nesting one under the other) would register into one copy and read from the other, and the engine
  * would see nothing registered. None has fragmented yet only because every consumer takes a caret
- * range, which dedupes; one exact pin anywhere would recreate it (bc-aidp-next-golive#258).
+ * range, which dedupes; one exact pin anywhere would recreate it.
  *
  * The slot lives in MJ's global object store, so every copy reads and writes the same one. Same
  * shape as MJ's own field-transform registry, which is kept there for the same reason.

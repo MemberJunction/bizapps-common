@@ -101,7 +101,7 @@ export function MatchesParticipantScope(scope: ParticipantScope, c: ParticipantC
  * What `ActivitySyncRuleSet.InternalDomains` holds, parsed.
  *
  * The column documents itself as "Required for any rule using ParticipantScope" and stores a JSON
- * array, e.g. `["bluecypress.io"]`. Nothing read it until now — the engine passed a hard-coded empty
+ * array, e.g. `["northstar.example"]`. Nothing read it until now — the engine passed a hard-coded empty
  * list — so every participant classified as External and every participant rule silently inverted.
  *
  * A parse failure is NOT degraded to an empty list. Empty is the dangerous value here: it makes
@@ -121,19 +121,19 @@ export function ParseInternalDomains(raw: string | null | undefined, ruleSetName
     } catch {
         return {
             Ok: false,
-            Issue: `Rule set "${ruleSetName}" has InternalDomains that is not valid JSON. Expected an array like ["bluecypress.io"].`,
+            Issue: `Rule set "${ruleSetName}" has InternalDomains that is not valid JSON. Expected an array like ["northstar.example"].`,
         };
     }
     if (!Array.isArray(parsed)) {
         return {
             Ok: false,
-            Issue: `Rule set "${ruleSetName}" has InternalDomains that is not a JSON array. Expected e.g. ["bluecypress.io"].`,
+            Issue: `Rule set "${ruleSetName}" has InternalDomains that is not a JSON array. Expected e.g. ["northstar.example"].`,
         };
     }
     const domains: string[] = [];
     for (const entry of parsed) {
         // Normalised exactly as ClassifyParticipants normalises what it compares against, so a list
-        // written "@Bluecypress.IO" still matches an address at bluecypress.io.
+        // written "@Northstar.Example" still matches an address at northstar.example.
         const d = String(entry ?? '').trim().toLowerCase().replace(/^@/, '');
         if (d && !domains.includes(d)) domains.push(d);
     }

@@ -209,7 +209,7 @@ describe('Activity Sync Connection: only an administrator changes routing (#392)
     });
 
     it('refuses a non-administrator changing a nested setting', async () => {
-        const nested = { ...stored, Settings: '{"Consent":{"Mode":"Tagged","Tag":"AIDP"}}' };
+        const nested = { ...stored, Settings: '{"Consent":{"Mode":"Tagged","Tag":"CRM"}}' };
         storedRow(nested);
         const { entity, results } = connection({ Settings: '{"Consent":{"Mode":"KnownContact"}}' });
         expect(await entity.Save()).toBe(false);
@@ -260,18 +260,18 @@ describe('Activity Sync Connection: only an administrator changes routing (#392)
     // read. Refused as routing changes, a sync running as an ordinary user could never record either,
     // and re-read the same slice every run. They are positions like the watermark, and only they pass.
     it('allows the backfill and sweep positions the sync engine writes, pinned to the engine itself', () => {
-        const stored = JSON.stringify({ Consent: { Mode: 'Tagged', Tag: 'AIDP' }, CalendarBackfill: { From: '2022-01-01' } });
+        const stored = JSON.stringify({ Consent: { Mode: 'Tagged', Tag: 'CRM' }, CalendarBackfill: { From: '2022-01-01' } });
         const swept = MergeConsentSweptThrough(stored, new Date('2026-12-01T00:00:00Z'))!;
         const progressed = MergeCalendarBackfillProgress(swept, new Date('2022-01-01T00:00:00Z'), new Date('2023-06-01T00:00:00Z'))!;
         expect(ChangedRoutingFields({ Settings: progressed }, { Settings: stored })).toEqual([]);
     });
 
     it('still refuses the rest of those blocks: the backfill start, the consent tag', () => {
-        const stored = '{"Consent":{"Mode":"Tagged","Tag":"AIDP"},"CalendarBackfill":{"From":"2022-01-01"}}';
-        expect(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged","Tag":"AIDP"},"CalendarBackfill":{"From":"2015-01-01"}}')).not.toBe(SettingsWithoutWatermark(stored));
+        const stored = '{"Consent":{"Mode":"Tagged","Tag":"CRM"},"CalendarBackfill":{"From":"2022-01-01"}}';
+        expect(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged","Tag":"CRM"},"CalendarBackfill":{"From":"2015-01-01"}}')).not.toBe(SettingsWithoutWatermark(stored));
         expect(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged","Tag":"ANY"},"CalendarBackfill":{"From":"2022-01-01"}}')).not.toBe(SettingsWithoutWatermark(stored));
         expect(SettingsWithoutWatermark('{"Consent":{"Mode":"KnownContact","SweptThrough":"x"}}')).not.toBe(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged","SweptThrough":"x"}}'));
-        // The two privacy keys of #518 stay an administrator's (rkihm-BC's PR #519 review).
+        // The two privacy keys of #518 stay an administrator's (PR #519 review).
         expect(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged","StandingIgnoresSensitivity":true}}')).not.toBe(SettingsWithoutWatermark('{"Consent":{"Mode":"Tagged"}}'));
         expect(SettingsWithoutWatermark('{"Visibility":"Internal"}')).not.toBe(SettingsWithoutWatermark('{"Visibility":"Private"}'));
         expect(SettingsWithoutWatermark('{"Visibility":"Internal"}')).not.toBeNull();
