@@ -1337,7 +1337,7 @@ export class ActivitySyncEngine {
      * Only when this run also WROTE another item. A database that refuses writes fails every new item in
      * every run, and setting those aside would move the position past all of them. A duplicate is no
      * proof: it needs only a read, and mail and the calendar window re-read an item they already hold on
-     * almost every run (rkihm-BC, #554). One item written is the proof that the failure belongs to the
+     * almost every run (#554). One item written is the proof that the failure belongs to the
      * item. If the earlier failures cannot be read, nothing is set aside. Returns how many items were set
      * aside; their reasons are rewritten in `details`.
      */

@@ -1,6 +1,6 @@
 /**
  * activity-sync (standing consent) — the real `Common.SyncActivities` action on a Tagged connection that
- * also names a consent source: `Settings = {"Consent":{"Mode":"Tagged","Tag":"AIDP","SkipTag":"No AIDP",
+ * also names a consent source: `Settings = {"Consent":{"Mode":"Tagged","Tag":"CRM","SkipTag":"No CRM",
  * "Sources":["Sandbox.OwnedAccounts"]}}`, over the `standing`, `standing-late` and `standing-noexpand`
  * fixtures. Needs the same sandbox host as the rest of the bundle.
  *
@@ -15,10 +15,10 @@
  * - SC1: a dry run captures mail and meetings with an owned account with no tag and says which account;
  *   it does not capture another owner's account, a school, a Private item, personal Gmail (a free-mail
  *   domain on an account is dropped and reported), an automatic reply, a never-log address, or an item
- *   tagged "No AIDP"; and the tag still captures mail from someone with no account.
+ *   tagged "No CRM"; and the tag still captures mail from someone with no account.
  * - SC2: a live run writes exactly those, and a reply from a personal address to an automatically captured
  *   item is proven by it.
- * - SC3: the owner then tags an automatically captured email and meeting "No AIDP": both are withdrawn
+ * - SC3: the owner then tags an automatically captured email and meeting "No CRM": both are withdrawn
  *   (content purged, row kept), with the reply the email proved; a third run changes nothing.
  * - SC4: MJ 6.2.1 returns mail with no extended properties. Then no mail is captured automatically (its
  *   Private mark cannot be read) and no reply is proven; the tag and meetings still work; the run says so.
@@ -48,7 +48,7 @@ import {
 } from '../sandbox-sync.js';
 
 const consent = (sources: string[]): Record<string, unknown> => ({
-    Consent: { Mode: 'Tagged', Tag: 'AIDP', SkipTag: 'No AIDP', WithdrawWindowDays: 3650, Sources: sources },
+    Consent: { Mode: 'Tagged', Tag: 'CRM', SkipTag: 'No CRM', WithdrawWindowDays: 3650, Sources: sources },
 });
 const OWNED = consent(['Sandbox.OwnedAccounts']);
 const WITHDRAWN_PREFIX = 'withdrawn:';
@@ -114,7 +114,7 @@ const checks: NamedCheck[] = [
                     AssertEqual(run.Decisions.get(x)?.DecidedByStage, stage, `${x} decided by`);
                 }
                 for (const x of ['sbx-s1-owned', 'sbx-s8-auto-then-skip', 'sbx-se1-owned']) AssertEqual(run.Decisions.get(x)?.Reason, STANDING_REASON, `${x} reason`);
-                Assert((run.Decisions.get('sbx-s6-tag-fallback')?.Reason ?? '').startsWith('Tagged "AIDP"'), 'the tag is still the reason for a tagged item');
+                Assert((run.Decisions.get('sbx-s6-tag-fallback')?.Reason ?? '').startsWith('Tagged "CRM"'), 'the tag is still the reason for a tagged item');
                 Assert((run.Decisions.get('sbx-s10-reply-to-s1')?.Reason ?? '').startsWith('Proven reply to'), 'a reply to a standing capture is proven by it');
                 Assert((run.Decisions.get('sbx-s4-owned-private')?.Reason ?? '').includes('Personal/Private/Confidential'), 'the Private exclusion says why');
                 const message = run.Result.Message ?? '';
@@ -138,7 +138,7 @@ const checks: NamedCheck[] = [
     },
     {
         Id: 'activity-sync.AS-SC3',
-        Name: 'AS-SC3 — "No AIDP" on an automatically captured email and meeting withdraws them and the reply the email proved; a re-run changes nothing',
+        Name: 'AS-SC3 — "No CRM" on an automatically captured email and meeting withdraws them and the reply the email proved; a re-run changes nothing',
         RequiresMutation: true,
         Fn: (ctx) =>
             withStanding(ctx, 'as-s3', OWNED, async (id) => {
@@ -155,7 +155,7 @@ const checks: NamedCheck[] = [
                 Assert(withdrawn.every((a) => a.Visibility === 'Private'), 'withdrawn rows are Private');
                 const withdrawnIds = new UUIDSet(withdrawn.map((a) => a.ID));
                 Assert(!second.Snapshot.Links.some((l) => withdrawnIds.Has(l.ActivityID)), 'withdrawn rows keep no participant link');
-                Assert((second.Decisions.get('sbx-s8-auto-then-skip')?.Reason ?? '').includes('"No AIDP"'), 'the withdrawal says the skip tag caused it');
+                Assert((second.Decisions.get('sbx-s8-auto-then-skip')?.Reason ?? '').includes('"No CRM"'), 'the withdrawal says the skip tag caused it');
 
                 const third = await SyncLive(ctx, id);
                 Assert(third.Result.Success, `third run failed: ${third.Result.Message}`);
@@ -241,12 +241,12 @@ const checks: NamedCheck[] = [
         Name: 'AS-SC8 — the same mailbox with no Sources and no SkipTag is a plain Tagged connection: only the tagged item is captured',
         RequiresMutation: true,
         Fn: (ctx) =>
-            withStanding(ctx, 'as-s8', { Consent: { Mode: 'Tagged', Tag: 'AIDP', WithdrawWindowDays: 3650 } }, async (id) => {
+            withStanding(ctx, 'as-s8', { Consent: { Mode: 'Tagged', Tag: 'CRM', WithdrawWindowDays: 3650 } }, async (id) => {
                 const run = await SyncLive(ctx, id);
                 Assert(run.Result.Success, `live run failed: ${run.Result.Message}`);
                 sameSet(live(run.Snapshot), ['sbx-s6-tag-fallback'], 'written items');
                 AssertEqual(run.Decisions.get('sbx-s1-owned')?.Reason, 'Not tagged', 'owned-account mail is plainly untagged here');
-                AssertEqual(run.Decisions.get('sbx-s7-skip')?.DecidedByStage, 'Consent', 'with no SkipTag configured, "No AIDP" is just another category');
+                AssertEqual(run.Decisions.get('sbx-s7-skip')?.DecidedByStage, 'Consent', 'with no SkipTag configured, "No CRM" is just another category');
                 Assert(!(run.Result.Message ?? '').includes('Standing consent'), `nothing about standing consent is reported: ${run.Result.Message}`);
             }),
     },

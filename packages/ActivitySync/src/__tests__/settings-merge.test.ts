@@ -33,13 +33,13 @@ describe.each(merges)('%s', (_name, merge) => {
 });
 
 describe('the merges keep every other key', () => {
-    const settings = JSON.stringify({ Visibility: 'Internal', Consent: { Mode: 'Tagged', Tag: 'AIDP' }, CalendarBackfill: { From: '2022-01-01' } });
+    const settings = JSON.stringify({ Visibility: 'Internal', Consent: { Mode: 'Tagged', Tag: 'CRM' }, CalendarBackfill: { From: '2022-01-01' } });
 
     it('MergeCalendarWatermark', () => {
-        expect(JSON.parse(MergeCalendarWatermark(settings, AT)!)).toMatchObject({ Visibility: 'Internal', Consent: { Mode: 'Tagged', Tag: 'AIDP' } });
+        expect(JSON.parse(MergeCalendarWatermark(settings, AT)!)).toMatchObject({ Visibility: 'Internal', Consent: { Mode: 'Tagged', Tag: 'CRM' } });
     });
 
     it('MergeConsentSweptThrough', () => {
-        expect(JSON.parse(MergeConsentSweptThrough(settings, AT)!)).toMatchObject({ Visibility: 'Internal', Consent: { Mode: 'Tagged', Tag: 'AIDP' } });
+        expect(JSON.parse(MergeConsentSweptThrough(settings, AT)!)).toMatchObject({ Visibility: 'Internal', Consent: { Mode: 'Tagged', Tag: 'CRM' } });
     });
 });

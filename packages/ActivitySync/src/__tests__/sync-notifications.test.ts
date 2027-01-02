@@ -195,10 +195,10 @@ const CONTEXT_USER = { ID: '99999999-9999-4999-8999-999999999999' } as UserInfo;
 beforeEach(() => {
     state.connectionRow = {
         ID: CONN_ID,
-        Name: 'Amith / Microsoft 365',
+        Name: 'Alex Morgan / Microsoft 365',
         Status: 'Active',
         Provider: 'Microsoft365',
-        Mailbox: 'amith@tenant.test',
+        Mailbox: 'alex.morgan@tenant.test',
         OwnerUserID: OWNER_USER_ID,
         StartAt: null,
         EndAt: null,
@@ -303,8 +303,8 @@ describe('BuildActivitySyncFailureNotificationParams', () => {
             userId: OWNER_USER_ID,
             connection: {
                 ConnectionID: CONN_ID,
-                ConnectionName: 'Amith / Microsoft 365',
-                Mailbox: 'amith@tenant.test',
+                ConnectionName: 'Alex Morgan / Microsoft 365',
+                Mailbox: 'alex.morgan@tenant.test',
                 OwnerUserID: OWNER_USER_ID,
             },
             reason: 'auth_expiration',
@@ -429,8 +429,8 @@ describe('ActivitySyncEngine failure notification emission', () => {
         const outcome = await NotifyActivitySyncFailureIfNeeded(
             {
                 ConnectionID: CONN_ID,
-                ConnectionName: 'Amith / Microsoft 365',
-                Mailbox: 'amith@tenant.test',
+                ConnectionName: 'Alex Morgan / Microsoft 365',
+                Mailbox: 'alex.morgan@tenant.test',
                 OwnerUserID: OWNER_USER_ID,
                 CurrentStatus: 'Error',
             },
@@ -479,8 +479,8 @@ describe('ActivitySyncEngine failure notification emission', () => {
             userId: OWNER_USER_ID,
             connection: {
                 ConnectionID: CONN_ID,
-                ConnectionName: 'Amith / Microsoft 365',
-                Mailbox: 'amith@tenant.test',
+                ConnectionName: 'Alex Morgan / Microsoft 365',
+                Mailbox: 'alex.morgan@tenant.test',
                 OwnerUserID: OWNER_USER_ID,
             },
             reason: 'auth_expiration',

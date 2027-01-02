@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- **No agent commits.** CLAUDE.md: never run `git commit`; Soham commits and writes the `minor` changeset. Every task ends with files saved and tests green, nothing staged.
+- **No agent commits.** CLAUDE.md: never run `git commit`; the maintainer commits and writes the `minor` changeset. Every task ends with files saved and tests green, nothing staged.
 - No `any`, no `unknown`, no `.Get()`/`.Set()`; field types derive from the generated entity. No re-exports between packages. New Angular code uses `@if`/`@for` and `inject()`.
 - Migration: plain T-SQL, no existence guards, `MS_Description` on the table and every column, no `__mj_*` columns, no FK index by hand, stamp `V202611021520` (Central Time, sorts after `V202610282028`), 50 blank lines then the appended CodeGen output with no literal `Sequence` on `EntityField` inserts.
 - Entity name `MJ_BizApps_Common: Company Sender Identities`; generated class `mjBizAppsCommonCompanySenderIdentityEntity`; display name `Company Sender Identities`.
@@ -308,4 +308,4 @@ it('removeRow deletes and emits DataChanged', …);
 - [ ] **Step 1:** From the workspace parent: `pnpm --filter "@mj-biz-apps/common-*" run build` → clean.
 - [ ] **Step 2:** `pnpm test` in this repo → all packages green; `pnpm run lint:entityfield-drift` → clean.
 - [ ] **Step 3:** `pnpm run test:integration` → counts reported.
-- [ ] **Step 4:** `git status --short` lists only: the migration, the generated files, `.display-names.json` (and `.validators.json` if pinned), the five source files from Tasks 1, 4, 5, the three tests, `custom-forms.module.ts`, `public-api.ts`, `entity-names.ts`, `index.ts` files. Nothing under `apps/`. Stop and hand to Soham: no commit, no changeset.
+- [ ] **Step 4:** `git status --short` lists only: the migration, the generated files, `.display-names.json` (and `.validators.json` if pinned), the five source files from Tasks 1, 4, 5, the three tests, `custom-forms.module.ts`, `public-api.ts`, `entity-names.ts`, `index.ts` files. Nothing under `apps/`. Stop and hand to the maintainer: no commit, no changeset.

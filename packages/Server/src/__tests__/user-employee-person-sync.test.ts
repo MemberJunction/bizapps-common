@@ -309,7 +309,7 @@ describe('PlanUserEmployeePersonSync — precedence, dedup, sync, and conflict h
             People: [
                 makePerson({
                     ID: PERSON_1_ID,
-                    Email: 'jane@gmail.com',
+                    Email: 'jane@example.com',
                     PrimaryEmail: 'jane@co.com',
                     LinkedUserID: null,
                 }),
@@ -450,7 +450,7 @@ describe('PlanUserEmployeePersonSync — precedence, dedup, sync, and conflict h
             Users: [makeUser({ ID: USER_1_ID, Email: 'work@acme.com', IsActive: true })],
             Employees: [],
             People: [
-                makePerson({ ID: PERSON_1_ID, Email: 'personal@gmail.com', LinkedUserID: USER_1_ID, Status: 'Active' }),
+                makePerson({ ID: PERSON_1_ID, Email: 'personal@example.com', LinkedUserID: USER_1_ID, Status: 'Active' }),
                 makePerson({ ID: PERSON_2_ID, Email: 'work@acme.com', LinkedUserID: null, Status: 'Active' }),
             ],
             Provider: provider,

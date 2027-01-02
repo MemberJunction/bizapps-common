@@ -3,7 +3,7 @@
  *
  * A host that resolves two copies of `common-activity-sync` runs each module twice. With module-scoped
  * registries, a host would register into one copy and the engine would read the other and find
- * nothing (bc-aidp-next-golive#258). `vi.resetModules()` between imports gives each its own module
+ * nothing. `vi.resetModules()` between imports gives each its own module
  * instance and top-level scope — what a nested second copy has.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';

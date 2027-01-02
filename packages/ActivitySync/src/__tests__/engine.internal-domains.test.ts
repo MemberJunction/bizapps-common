@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { IMetadataProvider, UserInfo } from '@memberjunction/core';
 
 /**
- * bc-aidp: `ActivitySyncEngine` passed a hard-coded `[]` for `InternalDomains`, so every participant
+ * Regression: `ActivitySyncEngine` passed a hard-coded `[]` for `InternalDomains`, so every participant
  * counted as External — `HasExternal` matched everything, including the internal chatter it exists to
  * exclude, and `AllInternal` matched nothing.
  *
@@ -32,7 +32,7 @@ const CONN = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const SET = '8c1b9a44-0f2e-4d55-9b31-7a6c5e2d1f00';
 
 /** What the rule set carries, and what the engine must therefore hand the cascade. */
-const DOMAINS_JSON = '["bluecypress.io", "example.test"]';
+const DOMAINS_JSON = '["northstar.example", "example.test"]';
 
 let ruleSetInternalDomains: string | null = DOMAINS_JSON;
 
@@ -161,7 +161,7 @@ describe('the engine hands the cascade the domains it loaded', () => {
 
         // THE ASSERTION THE OLD SUITE COULD NOT MAKE. Reverting the engine to `InternalDomains: []`
         // fails here and nowhere else.
-        expect([...stage.Seen[0].InternalDomains].sort()).toEqual(['bluecypress.io', 'example.test']);
+        expect([...stage.Seen[0].InternalDomains].sort()).toEqual(['example.test', 'northstar.example']);
     });
 
     it('fails the run when the column cannot be parsed, rather than degrading to empty', async () => {

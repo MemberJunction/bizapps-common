@@ -64,7 +64,7 @@ const SHORT = iCal('3hl9q@google.com');
 
 function graphEvent(id: string, iCalUId: string) {
     return {
-        id, iCalUId, subject: 'QBR', categories: ['AIDP'], sensitivity: 'normal',
+        id, iCalUId, subject: 'QBR', categories: ['CRM'], sensitivity: 'normal',
         start: { dateTime: '2024-07-08T18:00:00.0000000', timeZone: 'UTC' },
         end: { dateTime: '2024-07-08T19:00:00.0000000', timeZone: 'UTC' },
         organizer: { emailAddress: { address: 'rep@tenant.test' } },
@@ -120,7 +120,7 @@ function entity(entityName: string, settingsSink: string[]) {
     });
 }
 
-async function hourlyRun(settings: Record<string, unknown>, plugin: BackfillingFixture, consent: Record<string, unknown> = { Mode: 'Tagged', Tag: 'AIDP' }) {
+async function hourlyRun(settings: Record<string, unknown>, plugin: BackfillingFixture, consent: Record<string, unknown> = { Mode: 'Tagged', Tag: 'CRM' }) {
     connectionRow = {
         ID: CONN, Status: 'Active', Provider: 'Microsoft365', Mailbox: 'rep@tenant.test', OwnerUserID: null,
         StartAt: null, EndAt: null, LastSyncAt: null, ActivitySyncProviderTypeID: TYPE,

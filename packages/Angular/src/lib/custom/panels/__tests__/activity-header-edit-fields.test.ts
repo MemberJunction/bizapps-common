@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
  * ActivityHeaderPanel replaces the generated `activityDetails` section, so a field that section
  * carries is editable only if the hero (or another contributed panel) edits it. This test re-checks
  * that claim against the generated form every run: when CodeGen adds a field to Activity Details,
- * it fails until the hero carries that field too (bc-aidp-next-golive#430).
+ * it fails until the hero carries that field too.
  */
 const here = dirname(fileURLToPath(import.meta.url));
 const lib = resolve(here, '../../..');

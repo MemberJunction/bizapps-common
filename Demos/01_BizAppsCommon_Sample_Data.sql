@@ -361,7 +361,7 @@ VALUES
 INSERT INTO [__mj_BizAppsCommon].[Person]
     ([ID], [FirstName], [LastName], [Title], [Email], [Phone], [DateOfBirth], [Gender], [Bio], [Status])
 VALUES
-    (@Person12, 'Christopher', 'Lee', 'Professor of Computer Science', 'chris.lee@pnwu.edu', '(555) 500-0001', '1974-02-28', 'Male',
+    (@Person12, 'Christopher', 'Lee', 'Professor of Computer Science', 'chris.lee@pnwu.example', '(555) 500-0001', '1974-02-28', 'Male',
      'Tenured professor researching distributed systems and cloud-native architectures. Published over 60 peer-reviewed papers.', 'Active');
 
 -- 13. Amanda Foster - Consultant at TechBridge
@@ -424,7 +424,7 @@ VALUES
 INSERT INTO [__mj_BizAppsCommon].[Person]
     ([ID], [FirstName], [LastName], [Prefix], [Title], [Email], [Phone], [DateOfBirth], [Gender], [Bio], [Status])
 VALUES
-    (@Person21, 'Elena', 'Volkov', 'Dr.', 'Research Director', 'elena.v@pnwu.edu', '(555) 500-0002', '1969-12-01', 'Female',
+    (@Person21, 'Elena', 'Volkov', 'Dr.', 'Research Director', 'elena.v@pnwu.example', '(555) 500-0002', '1969-12-01', 'Female',
      'Distinguished research director leading the Advanced Computing Lab. Specializes in AI safety and ethical computing.', 'Active');
 
 -- 22. Benjamin Clark - Sales Director at Nexus Software (PreferredName: Ben)
@@ -557,7 +557,7 @@ VALUES
 INSERT INTO [__mj_BizAppsCommon].[Person]
     ([ID], [Prefix], [FirstName], [LastName], [Title], [Email], [Phone], [DateOfBirth], [Gender], [Bio], [Status])
 VALUES
-    (@Person40, 'Prof.', 'Leila', 'Hassan', 'Associate Professor', 'leila.hassan@pnwu.edu', '(555) 678-2314', '1978-12-19', 'Female',
+    (@Person40, 'Prof.', 'Leila', 'Hassan', 'Associate Professor', 'leila.hassan@pnwu.example', '(555) 678-2314', '1978-12-19', 'Female',
      'Teaches environmental science and conducts research on climate change mitigation.', 'Active');
 
 -- 41. Marcus "Marc" Thompson - DevOps Engineer at Horizon Media Group
@@ -683,7 +683,7 @@ VALUES
 INSERT INTO [__mj_BizAppsCommon].[Person]
     ([ID], [FirstName], [LastName], [Title], [Email], [Phone], [DateOfBirth], [Gender], [Bio], [Status])
 VALUES
-    (@Person58, 'Yasmin', 'Khan', 'Research Assistant', 'yasmin.khan@pnwu.edu', '(555) 567-8234', '1996-02-19', 'Female',
+    (@Person58, 'Yasmin', 'Khan', 'Research Assistant', 'yasmin.khan@pnwu.example', '(555) 567-8234', '1996-02-19', 'Female',
      'Supports academic research projects in environmental studies.', 'Active');
 
 -- 59. Takeshi Suzuki - Frontend Developer at Horizon Media Group
@@ -795,7 +795,7 @@ VALUES
 INSERT INTO [__mj_BizAppsCommon].[Person]
     ([ID], [Prefix], [FirstName], [LastName], [Title], [Email], [Phone], [DateOfBirth], [Gender], [Bio], [Status])
 VALUES
-    (@Person74, 'Prof.', 'Sumitra', 'Patel', 'Adjunct Professor', 'sumitra.patel@pnwu.edu', '(555) 567-3489', '1958-10-07', 'Female',
+    (@Person74, 'Prof.', 'Sumitra', 'Patel', 'Adjunct Professor', 'sumitra.patel@pnwu.example', '(555) 567-3489', '1958-10-07', 'Female',
      'Teaches computer science courses with a focus on artificial intelligence.', 'Active');
 
 -- 75. Jin-Soo Lee - Platform Engineer at Blue Ridge Analytics
@@ -908,8 +908,8 @@ INSERT INTO [__mj_BizAppsCommon].[Organization]
     ([ID], [Name], [LegalName], [OrganizationTypeID], [Website], [Description], [Email], [Phone], [FoundedDate], [Status])
 VALUES
     (@Org5, 'Pacific Northwest University', 'Pacific Northwest University', @OrgType_Educational,
-     'https://www.pnwu.edu', 'Research university offering undergraduate and graduate programs in science, engineering, liberal arts, and business.',
-     'admissions@pnwu.edu', '(555) 500-0000', '1952-08-01', 'Active');
+     'https://www.pnwu.example', 'Research university offering undergraduate and graduate programs in science, engineering, liberal arts, and business.',
+     'admissions@pnwu.example', '(555) 500-0000', '1952-08-01', 'Active');
 
 -- 6. Metro City Government
 INSERT INTO [__mj_BizAppsCommon].[Organization]
@@ -1060,8 +1060,8 @@ INSERT INTO [__mj_BizAppsCommon].[Organization]
     ([ID], [Name], [LegalName], [OrganizationTypeID], [Website], [Description], [Email], [Phone], [FoundedDate], [TaxID], [Status])
 VALUES
     (@Org24, 'Mountain View Community College', 'Mountain View Community College District', @OrgType_Educational,
-     'https://www.mvcc.edu', 'Public two-year college offering associate degrees, certificates, and workforce training programs.',
-     'admissions@mvcc.edu', '(555) 567-0123', '1972-09-01', '78-9123456', 'Active');
+     'https://www.mvcc.example', 'Public two-year college offering associate degrees, certificates, and workforce training programs.',
+     'admissions@mvcc.example', '(555) 567-0123', '1972-09-01', '78-9123456', 'Active');
 
 -- 25. Unity Faith Center
 INSERT INTO [__mj_BizAppsCommon].[Organization]

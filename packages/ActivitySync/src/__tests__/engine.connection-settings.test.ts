@@ -121,7 +121,7 @@ async function run(settings: Record<string, unknown>, items: NormalizedItem[]) {
     return { result, writes, plugin, withdrawPolicies };
 }
 
-const STANDING = { Mode: 'Tagged', Tag: 'AIDP', SkipTag: 'No AIDP', Sources: ['Test.Settings518'] };
+const STANDING = { Mode: 'Tagged', Tag: 'CRM', SkipTag: 'No CRM', Sources: ['Test.Settings518'] };
 
 describe('ActivitySyncEngine: Settings.Visibility', () => {
     it('writes Private when the setting is absent', async () => {

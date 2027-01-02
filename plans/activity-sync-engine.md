@@ -195,7 +195,7 @@ can say it directly, the workaround is strictly worse than the thing it stood in
 
 **2. Default-deny at the entity level, authored as metadata.** CodeGen emits `UI` read /
 `Developer` CRUD / `Integration` CRUD for every new entity. Nobody chose that for this table, and
-it is wrong here. Amith's ruling is **read**: no role other than Developer may read RunDetail.
+it is wrong here. The security ruling is **read**: no role other than Developer may read RunDetail.
 `metadata/entities/` carries explicit `EntityPermission` rows keyed by nested `@lookup` exactly as
 MJ pins JSONType metadata to an `EntityField` — no hardcoded UUIDs, resolved at push time. UI is
 all zeros. Integration keeps `CanCreate = 1` (scheduled ingest writes these rows) and loses
@@ -494,7 +494,7 @@ allowed, and the fixture provider is how the engine is exercised until the polic
 
 ## 12. Open questions
 
-**Answered in this design** (Amith, 2026-08-29) and recorded here so they are not re-opened:
+**Answered in this design** (2026-08-29) and recorded here so they are not re-opened:
 
 - *Global rules* — `ActivitySyncRuleSet`, bound many-to-many. Was: retyped per mailbox.
 - *Person-level exclusion* — `ActivitySyncExclusion`, queryable rows, optional `PersonID`.
@@ -513,7 +513,7 @@ allowed, and the fixture provider is how the engine is exercised until the polic
    (`'Private' | 'Internal'`, default `'Private'`; any other value stops the run before the mailbox is
    read; added for #518). Withdrawn rows are always `Private`. Column default `Internal` stays for
    manually logged rows.
-3. **Composes with #46 / #47 — CLOSED for this design (Amith, 2026-08-30). Not a gate.**
+3. **Composes with #46 / #47 — CLOSED for this design (2026-08-30). Not a gate.**
    #47 records that `MJ_BizApps_Common: People` grants the `UI` role `CanRead = 1` — CodeGen's
    default, not a choice made for People — so on a host whose middleware grants `UI` to every
    authenticated user, every authenticated user reads every Person row.
@@ -532,12 +532,11 @@ allowed, and the fixture provider is how the engine is exercised until the polic
      consent boundary, not a role question, and it does not move with this ruling.
 
    Worth keeping the framing straight for whoever reads #47 next: it is a property of a host's
-   role-assignment policy, not a dependency of any app here. Its evidence comes from BCSaaS's
-   `ensureUIRole()` middleware, and #47's own closing note says a host that never calls it has a
-   much smaller `UI` population. **Nothing in bizapps-common or bizapps-sales references BCSaaS** —
-   sales has zero hits across `.ts`, `.md`, `.json` and `.sql`; common's only mentions are a
-   deprecation note in `PersonEntityServer` and a branching-model aside in `CLAUDE.md`. The general
-   statement is: *whatever population holds `UI` on a given host reads whatever `UI` reads.*
+   role-assignment policy, not a dependency of any app here. Its evidence comes from a downstream
+   host's `ensureUIRole()` middleware, and #47's own closing note says a host that never calls it has
+   a much smaller `UI` population. **Nothing in bizapps-common or bizapps-sales depends on that
+   downstream middleware.** The general statement is: *whatever population holds `UI` on a given
+   host reads whatever `UI` reads.*
 4. **Dedupe key across mailboxes — two rows is correct.** A Graph message id is not stable across
    mailboxes, so the same thread ingested from two connections yields two rows: two observations,
    each with its own owner's visibility, grouped later via `Details.MessageID` (the RFC-822 header),

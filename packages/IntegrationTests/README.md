@@ -77,7 +77,7 @@ Microsoft Graph. Like a payment sandbox test mode: same front door, test data.
   collide between runs.
 - **Rows written are `Source = 'System'`**, never `'Integration'`. Connections end Disabled.
 - **Tagged (consent) connections** (`AS-C1–C5`, `consent` and `consent-late` scenarios): a connection
-  whose `Settings` holds `{"Consent":{"Mode":"Tagged","Tag":"AIDP"}}` captures only what the mailbox
+  whose `Settings` holds `{"Consent":{"Mode":"Tagged","Tag":"CRM"}}` captures only what the mailbox
   owner tagged, proven replies to it and the earlier messages it names. `consent-late` is the same
   mailbox after the owner tagged one old email and untagged one email and one meeting, so the checks
   cover the late-tag sweep and the withdrawal. The fixtures carry the reply headers and sensitivity as

@@ -56,16 +56,16 @@ const logged = () => logStatus.mock.calls.map((c) => String(c[0])).find((m) => /
 describe('enabling live fetch is announced at bootstrap', () => {
     it('names the group, the person and the date when the app is restricted', () => {
         LoadLiveMailboxPolicyFromEnv({
-            [ENV_GROUP]: 'activity-sync-mailboxes@bluecypress.io',
-            [ENV_CONFIRMED_BY]: 'Josue Garcia',
+            [ENV_GROUP]: 'activity-sync-mailboxes@northstar.example',
+            [ENV_CONFIRMED_BY]: 'Jordan Rivera',
             [ENV_CONFIRMED_AT]: '2026-09-04T00:00:00Z',
         } as NodeJS.ProcessEnv);
 
         const line = logged();
         expect(line, 'enabling live mailbox fetch must be announced').toBeDefined();
         expect(line).toMatch(/ENABLED/);
-        expect(line).toMatch(/activity-sync-mailboxes@bluecypress\.io/);
-        expect(line).toMatch(/Josue Garcia/);
+        expect(line).toMatch(/activity-sync-mailboxes@northstar\.example/);
+        expect(line).toMatch(/Jordan Rivera/);
         // The whole reason ConfirmedAt is recorded: staleness has to be readable at a glance.
         expect(line).toMatch(/2026-09-04/);
     });
@@ -73,7 +73,7 @@ describe('enabling live fetch is announced at bootstrap', () => {
     it('says which decision was made — tenant-wide is not the same as restricted', () => {
         LoadLiveMailboxPolicyFromEnv({
             [ENV_ACCEPTED_RISK]: 'No Exchange assignment; accepted for the pilot tenant.',
-            [ENV_CONFIRMED_BY]: 'Josue Garcia',
+            [ENV_CONFIRMED_BY]: 'Jordan Rivera',
             [ENV_CONFIRMED_AT]: '2026-09-04T00:00:00Z',
         } as NodeJS.ProcessEnv);
 
@@ -94,8 +94,8 @@ describe('enabling live fetch is announced at bootstrap', () => {
     it('says nothing when the configuration is rejected', () => {
         expect(() =>
             LoadLiveMailboxPolicyFromEnv({
-                [ENV_GROUP]: 'activity-sync-mailboxes@bluecypress.io',
-                [ENV_CONFIRMED_BY]: 'Josue Garcia',
+                [ENV_GROUP]: 'activity-sync-mailboxes@northstar.example',
+                [ENV_CONFIRMED_BY]: 'Jordan Rivera',
                 // no ConfirmedAt — a partial opt-in must throw, and must not announce success first
             } as NodeJS.ProcessEnv),
         ).toThrow(/partially configured/);

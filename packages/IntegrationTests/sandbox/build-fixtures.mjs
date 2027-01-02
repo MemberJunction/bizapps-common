@@ -110,10 +110,10 @@ export const CALENDAR_CASES = [
 
 // ── Consent (Tagged connections) ─────────────────────────────────────────────────────────────
 //
-// The same mailbox read by a connection whose Settings say {"Consent":{"Mode":"Tagged","Tag":"AIDP"}}.
+// The same mailbox read by a connection whose Settings say {"Consent":{"Mode":"Tagged","Tag":"CRM"}}.
 // Expected decisions are under the baseline rule set (AllInternal exclude, hr@ exclusion) PLUS consent.
 
-const TAG = 'AIDP';
+const TAG = 'CRM';
 const PHONE = { name: 'Nora (phone)', address: 'nora.phone@stranger.test' };
 const RECRUITER = { name: 'A Recruiter', address: 'recruiter@stranger.test' };
 const msgId = (id) => `<${id}@sandbox.test>`;
@@ -185,12 +185,12 @@ export const CONSENT_LATE_CALENDAR_CASES = consentCalendar(true);
 // ── Standing consent (Tagged connections that also name a consent source) ───────────────────────
 //
 // The same mailbox read by a connection whose Settings say
-//   {"Consent":{"Mode":"Tagged","Tag":"AIDP","SkipTag":"No AIDP","Sources":["Sandbox.OwnedAccounts"]}}
+//   {"Consent":{"Mode":"Tagged","Tag":"CRM","SkipTag":"No CRM","Sources":["Sandbox.OwnedAccounts"]}}
 // The source's answer is `owned-accounts.source.json` (written below): one real account domain, plus a
 // free-mail domain and the deployment's own domain, which Common must drop.
 // Expected decisions are under the baseline rule set PLUS consent PLUS that source.
 
-const SKIP = 'No AIDP';
+const SKIP = 'No CRM';
 const BUYER = { name: 'Bea Buyer', address: 'bea.buyer@acme-owned.test' };
 const BUYER_PHONE = { name: 'Bea (phone)', address: 'bea.phone@stranger.test' };
 const OTHER_OWNER = { name: 'Otto Other', address: 'otto@other-owner.test' };
@@ -229,8 +229,8 @@ const standingMail = ({ late = false, noExpand = false } = {}) => {
         { Expected: 'Excluded', Why: 'owned-account domain, but the owner marked it Private', item: consentMessage({ id: 'sbx-s4-owned-private', from: BUYER, to: [REP], subject: 'Between us', at: '2026-11-02T12:00:00Z', sensitivity: '2' }) },
         { Expected: 'Excluded', Why: 'personal Gmail: a free-mail domain on an account never grants', item: consentMessage({ id: 'sbx-s5-gmail', from: GMAIL_FRIEND, to: [REP], subject: 'Weekend plans', at: '2026-11-02T13:00:00Z' }) },
         { Expected: 'Included', Why: 'no account, but the owner tagged it (the fallback)', item: consentMessage({ id: 'sbx-s6-tag-fallback', from: STRANGER, to: [REP], subject: 'Intro call follow-up', at: '2026-11-02T14:00:00Z', tags: [TAG] }) },
-        { Expected: 'Excluded', Why: 'owned-account domain, but the owner tagged it "No AIDP"', item: consentMessage({ id: 'sbx-s7-skip', from: BUYER, to: [REP], subject: 'Golf on Friday', at: '2026-11-02T15:00:00Z', tags: [SKIP] }) },
-        { Expected: noExpand ? 'Excluded' : late ? 'Withdrawn' : 'Included', Why: 'captured automatically; the owner tags it "No AIDP" afterwards (standing-late)', item: consentMessage({ id: 'sbx-s8-auto-then-skip', from: REP, to: [BUYER], subject: 'Catching up', at: '2026-11-02T16:00:00Z', thread: 's8', tags: late ? [SKIP] : [], modified: late ? '2026-11-10T09:00:00Z' : undefined }) },
+        { Expected: 'Excluded', Why: 'owned-account domain, but the owner tagged it "No CRM"', item: consentMessage({ id: 'sbx-s7-skip', from: BUYER, to: [REP], subject: 'Golf on Friday', at: '2026-11-02T15:00:00Z', tags: [SKIP] }) },
+        { Expected: noExpand ? 'Excluded' : late ? 'Withdrawn' : 'Included', Why: 'captured automatically; the owner tags it "No CRM" afterwards (standing-late)', item: consentMessage({ id: 'sbx-s8-auto-then-skip', from: REP, to: [BUYER], subject: 'Catching up', at: '2026-11-02T16:00:00Z', thread: 's8', tags: late ? [SKIP] : [], modified: late ? '2026-11-10T09:00:00Z' : undefined }) },
         { Expected: noExpand ? 'Excluded' : late ? 'Withdrawn' : 'Included', Why: 'a reply, from a personal address, to the item above: proven by it and withdrawn with it', item: consentMessage({ id: 'sbx-s9-reply-to-s8', from: BUYER_PHONE, to: [REP], subject: 'Re: Catching up', at: '2026-11-02T17:00:00Z', inReplyTo: 'sbx-s8-auto-then-skip', references: ['sbx-s8-auto-then-skip'], thread: 's8' }) },
         { Expected: noExpand ? 'Excluded' : 'Included', Why: 'a reply, from a personal address, to an automatically captured item', item: consentMessage({ id: 'sbx-s10-reply-to-s1', from: BUYER_PHONE, to: [REP], subject: 'Re: Order form questions', at: '2026-11-03T09:00:00Z', inReplyTo: 'sbx-s1-owned', references: ['sbx-s1-owned'], thread: 's1' }) },
         { Expected: 'Excluded', Why: 'colleagues only: our own domain on an account never grants, and the AllInternal rule wins', item: consentMessage({ id: 'sbx-s11-internal', from: REP, to: [COLLEAGUE], subject: 'Acme pricing', at: '2026-11-03T10:00:00Z' }) },
@@ -249,7 +249,7 @@ const standingCalendar = (late) => [
     { Expected: 'Included', Why: 'an untagged meeting with an account the owner owns', item: consentEvent('evt-ext-1', { id: 'sbx-se1-owned', organizer: REP, attendees: [BUYER], subject: 'Quarterly review', start: utc('2026-11-04T15:00:00'), end: utc('2026-11-04T16:00:00') }) },
     { Expected: 'Excluded', Why: 'owned account, but the meeting is Private', item: consentEvent('evt-ext-1', { id: 'sbx-se2-owned-private', organizer: REP, attendees: [BUYER], subject: 'Farewell drinks', start: utc('2026-11-05T17:00:00'), end: utc('2026-11-05T18:00:00') }, { sensitivity: 'private' }) },
     { Expected: 'Excluded', Why: 'a school meeting: no account', item: consentEvent('evt-ext-1', { id: 'sbx-se3-school', organizer: REP, attendees: [SCHOOL], subject: 'Parent evening', start: utc('2026-11-06T18:00:00'), end: utc('2026-11-06T19:00:00') }) },
-    { Expected: late ? 'Withdrawn' : 'Included', Why: 'captured automatically; the owner tags it "No AIDP" afterwards (standing-late)', item: consentEvent('evt-ext-1', { id: 'sbx-se4-auto-then-skip', organizer: REP, attendees: [BUYER], subject: 'Lunch', start: utc('2026-11-07T12:00:00'), end: utc('2026-11-07T13:00:00') }, { tags: late ? [SKIP] : [] }) },
+    { Expected: late ? 'Withdrawn' : 'Included', Why: 'captured automatically; the owner tags it "No CRM" afterwards (standing-late)', item: consentEvent('evt-ext-1', { id: 'sbx-se4-auto-then-skip', organizer: REP, attendees: [BUYER], subject: 'Lunch', start: utc('2026-11-07T12:00:00'), end: utc('2026-11-07T13:00:00') }, { tags: late ? [SKIP] : [] }) },
 ];
 
 export const STANDING_CALENDAR_CASES = standingCalendar(false);
@@ -267,7 +267,7 @@ const CALENDAR_NOTE = [
 ];
 
 function heading(name) {
-    if (name.startsWith('standing')) return 'EXPECTED ON A TAGGED CONNECTION WITH Sources ["Sandbox.OwnedAccounts"] AND SkipTag "No AIDP":';
+    if (name.startsWith('standing')) return 'EXPECTED ON A TAGGED CONNECTION WITH Sources ["Sandbox.OwnedAccounts"] AND SkipTag "No CRM":';
     return name.startsWith('consent') ? 'EXPECTED ON A TAGGED CONNECTION (baseline rules + consent):' : 'EXPECTED UNDER THE BASELINE RULE SET:';
 }
 
