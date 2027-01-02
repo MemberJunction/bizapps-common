@@ -20,6 +20,7 @@ import {
     mjBizAppsCommonContactMethodConsentEntity,
     mjBizAppsCommonContactMethodConsentHistoryEntity,
 } from './generated/entity_subclasses';
+import { IsDatabaseProvider } from './provider-utils.js';
 
 /**
  * The consent states a contact method can be in. Derived from the generated entity, so it follows
@@ -134,9 +135,29 @@ export class ContactMethodConsentEntity extends mjBizAppsCommonContactMethodCons
         return row;
     }
 
+    /**
+     * Timestamp assigned when `Save()` automatically appends a history row for a direct status
+     * change. Subclasses (such as the server entity) may override this to ensure strictly
+     * monotonic server timestamps across sequential saves within one request.
+     */
+    protected resolveAutoHistoryTimestamp(): Date {
+        return new Date();
+    }
+
     public override async Save(options?: EntitySaveOptions): Promise<boolean> {
-        if (this.ConsentStatusChanged && !this.HasPendingConsentChange) {
-            await this.RecordConsentChange(this.PendingConsentSource, new Date(), this.PendingConsentDetails);
+        // Only auto-queue history on a server/database provider so browser forms (GraphQLDataProvider)
+        // never stamp history rows with the browser's clock; the server entity assigns authoritative
+        // timestamps when the mutation arrives.
+        if (
+            IsDatabaseProvider(this.ProviderToUse) &&
+            this.ConsentStatusChanged &&
+            !this.HasPendingConsentChange
+        ) {
+            await this.RecordConsentChange(
+                this.PendingConsentSource,
+                this.resolveAutoHistoryTimestamp(),
+                this.PendingConsentDetails,
+            );
         }
         return super.Save(options);
     }

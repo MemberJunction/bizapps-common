@@ -14,7 +14,16 @@
  * read. Call `await ContactPreferenceEngine.Instance.Config(false, user, provider)` where the other
  * engines are configured; the read methods configure lazily if nobody did.
  */
-import { BaseEngine, BaseEnginePropertyConfig, IMetadataProvider, RunView, UserInfo } from '@memberjunction/core';
+import {
+    BaseEngine,
+    BaseEnginePropertyConfig,
+    IEntityDataProvider,
+    IMetadataProvider,
+    IRunViewProvider,
+    RunInEntityTransaction,
+    RunView,
+    UserInfo,
+} from '@memberjunction/core';
 import { EscapeSQLString, UUIDsEqual } from '@memberjunction/global';
 import {
     mjBizAppsCommonConsentPurposeEntity,
@@ -23,6 +32,38 @@ import {
     mjBizAppsCommonContactTypeEntity,
 } from './generated/entity_subclasses';
 import { ContactConsentSource, ContactConsentStatus, ContactMethodConsentEntity } from './contact-method-consent-entity.js';
+import {
+    AcquireContactMethodRowLock,
+    ClearSkipConsentReconcile,
+    FindWiderOptOutAtOrAfter,
+    MarkSkipConsentReconcile,
+    ReconcileWideOptOutCascade,
+} from './consent-reconciliation.js';
+import { WithIsolatedConsentWriteProvider } from './provider-utils.js';
+import { IsUniqueConstraintError } from './sql-error-utils.js';
+
+const MAX_CONSENT_UNIQUE_RETRIES = 3;
+const CONSENT_UNIQUE_CONSTRAINTS = ['uq_contactmethodconsent_method_purpose_organization'] as const;
+
+/**
+ * Returns `provider` as a transaction-capable provider when it implements `BeginEntityTransaction`
+ * (every server database provider does). On non-transactional or in-memory providers, returns
+ * `undefined` so `RunInEntityTransaction` executes the work sequentially without a transaction
+ * (matching MJ Core's `asTransactionalProvider` in `CommsWebhookHandler.ts:1134-1145`).
+ */
+function asTransactionalProvider(
+    provider: IMetadataProvider | null | undefined,
+): Pick<IEntityDataProvider, 'SupportsEntityTransactions' | 'BeginEntityTransaction'> | undefined {
+    if (
+        provider &&
+        typeof provider === 'object' &&
+        'BeginEntityTransaction' in provider &&
+        typeof provider.BeginEntityTransaction === 'function'
+    ) {
+        return provider as Pick<IEntityDataProvider, 'SupportsEntityTransactions' | 'BeginEntityTransaction'>;
+    }
+    return undefined;
+}
 
 /** A channel Comms can ask about. Each is the `Type` key of a row MJ core seeds in `MJ: Communication Base Message Types`. */
 export type ContactChannel = (typeof ContactPreferenceEngine.Channels)[number];
@@ -76,6 +117,20 @@ export interface SetConsentArgs extends ConsentScope {
     Details?: string | null;
     /** When it took effect in the real world. Defaults to now. */
     At?: Date;
+    /**
+     * Optional override for `ContactMethodConsentHistory.RecordedByUserID`, used when a server
+     * bridge persists under a system write user while attributing the history row to the acting
+     * caller. Omitted keeps `RecordConsentChange`'s default (`ActiveUser.ID`).
+     */
+    RecordedByUserID?: string | null;
+    /**
+     * Optional provider override for this write. When omitted, uses the engine's configured
+     * provider. If the resolved provider is the process-global `Metadata.Provider` and supports
+     * database transactions, `SetConsent` automatically acquires an isolated independent instance
+     * via `CreateIndependentInstance()` / `ReleaseIndependentInstance()` rather than opening a
+     * transaction on `Metadata.Provider`.
+     */
+    Provider?: IMetadataProvider;
 }
 
 /** Why a channel decision came out the way it did. */
@@ -114,6 +169,8 @@ export interface ConsentChangeResult {
 export interface OptOutByValueResult {
     /** Contact methods whose value matched. */
     Matched: number;
+    /** IDs of the contact methods whose value matched. */
+    MatchedIDs: string[];
     /** Of those, how many had their current status moved to Opted Out. */
     Changed: number;
     Errors: string[];
@@ -142,30 +199,59 @@ export class ContactPreferenceEngine extends BaseEngine<ContactPreferenceEngine>
     }
 
     /**
-     * Of one contact method's consent rows, the row that answers a question, most specific first:
+     * Of one contact method's consent rows, the row that answers a question, most specific first.
      *
-     * 1. this purpose, this organization;
-     * 2. this purpose, any organization;
-     * 3. any purpose, this organization;
-     * 4. any purpose, any organization (the general row);
-     * 5. nothing, when none of those exist.
+     * `'Not Specified'` never hides a wider decided status (`'Opted Out'` or `'Opted In'`): when a
+     * narrower row is `'Not Specified'`, resolution looks past it to the next wider rung, falling
+     * back to the narrowest `'Not Specified'` row only when no wider row has a decided status.
      *
-     * A question with no purpose starts at rung 3; one with no organization skips rungs 1 and 3.
-     * General never means default: a general opt-in loses to a Marketing opt-out for a Marketing send.
+     * 1. this purpose, this organization (if decided);
+     * 2. peer intermediate scopes `(this purpose, any org)` and `(any purpose, this org)`:
+     *    `'Opted Out'` wins over `'Opted In'` (so an org-wide unsubscribe is never shadowed by a
+     *    general-org purpose opt-in), and ties return `(this purpose, any org)`;
+     * 3. any purpose, any organization (the general row, if decided);
+     * 4. narrowest matching `'Not Specified'` row if all matching rows are `'Not Specified'`;
+     * 5. `null`, when no matching row exists.
+     *
+     * A question with no purpose checks `(null, org)` then `(null, null)`; one with no organization
+     * checks `(purpose, null)` then `(null, null)`. General never means default: a general opt-in
+     * loses to a Marketing opt-out for a Marketing send.
      */
     public static ResolveConsentForScope<T extends ConsentRow>(rows: ReadonlyArray<T>, scope: ConsentScopeKey): T | null {
         const purposeID = scope.PurposeID ?? null;
         const organizationID = scope.RequestingOrganizationID ?? null;
         const find = (p: string | null, o: string | null): T | null =>
             rows.find((r) => UUIDsEqual(r.ConsentPurposeID, p) && UUIDsEqual(r.RequestingOrganizationID, o)) ?? null;
-        if (purposeID) {
-            const exact = organizationID ? find(purposeID, organizationID) : null;
-            if (exact) return exact;
-            const anyOrg = find(purposeID, null);
-            if (anyOrg) return anyOrg;
+        const isDecided = (r: T | null): r is T => r !== null && r.ConsentStatus !== 'Not Specified';
+
+        if (purposeID && organizationID) {
+            const exact = find(purposeID, organizationID);
+            if (isDecided(exact)) return exact;
+            const rung2 = find(purposeID, null);
+            const rung3 = find(null, organizationID);
+            if (rung2?.ConsentStatus === 'Opted Out') return rung2;
+            if (rung3?.ConsentStatus === 'Opted Out') return rung3;
+            if (rung2?.ConsentStatus === 'Opted In') return rung2;
+            if (rung3?.ConsentStatus === 'Opted In') return rung3;
+            const general = find(null, null);
+            if (isDecided(general)) return general;
+            return exact ?? rung2 ?? rung3 ?? general;
         }
-        const generalForOrg = organizationID ? find(null, organizationID) : null;
-        return generalForOrg ?? find(null, null);
+        if (purposeID) {
+            const specific = find(purposeID, null);
+            if (isDecided(specific)) return specific;
+            const general = find(null, null);
+            if (isDecided(general)) return general;
+            return specific ?? general;
+        }
+        if (organizationID) {
+            const specific = find(null, organizationID);
+            if (isDecided(specific)) return specific;
+            const general = find(null, null);
+            if (isDecided(general)) return general;
+            return specific ?? general;
+        }
+        return find(null, null);
     }
 
     /**
@@ -277,27 +363,80 @@ export class ContactPreferenceEngine extends BaseEngine<ContactPreferenceEngine>
     /**
      * Records a consent change for one contact method, purpose and (optional) organization: the
      * consent row is created if the method has none for that scope, a history row is always added,
-     * and the current status moves when the change is the latest one. Saved together.
+     * and the current status moves when the change is the latest one. Saved together inside an
+     * isolated entity transaction with a parent `ContactMethod` row lock.
+     *
+     * - **Wide opt-out rule:** When recording `'Opted Out'` at a wide scope (`Purpose == null`
+     *   and/or `RequestingOrganizationID == null`), strictly narrower `'Opted In'` consent rows on
+     *   the same contact method whose latest change is not newer than `At` are cascaded to
+     *   `'Opted Out'` inside the same transaction using one batched history query.
+     * - **Older narrow opt-in rule:** When recording `'Opted In'` at a narrow scope
+     *   (`Purpose != null` or `RequestingOrganizationID != null`) and a strictly wider `'Opted Out'`
+     *   exists with a strictly newer timestamp `t2 > At`, the narrow row keeps `'Opted Out'`
+     *   effective status while preserving full history (`At` opt-in + `t2` cascaded opt-out when
+     *   absent, or `At` history-only when already `'Opted Out'`).
+     * - **Provider isolation:** If the target provider is the process-global `Metadata.Provider`
+     *   and supports database transactions, acquires an independent instance via
+     *   `CreateIndependentInstance()` / `ReleaseIndependentInstance()` rather than opening a
+     *   transaction on `Metadata.Provider`.
      */
     public async SetConsent(args: SetConsentArgs, contextUser?: UserInfo): Promise<ConsentChangeResult> {
         await this.EnsureLoaded(contextUser);
         if (this.isUnknownPurpose(args)) {
             return { Success: false, StatusChanged: false, ErrorMessage: `No consent purpose named '${args.Purpose}'` };
         }
-        const consent = await this.findOrCreateConsent(args.ContactMethodID, this.resolvePurposeID(args), args.RequestingOrganizationID ?? null, contextUser);
+        const purposeID = this.resolvePurposeID(args);
+        const requestingOrgID = args.RequestingOrganizationID ?? null;
         const at = args.At ?? new Date();
-        const isLatest = consent.IsLatestChange(at);
-        if (isLatest) {
-            consent.ConsentStatus = args.Status;
+        const isWideOptOut = args.Status === 'Opted Out' && (purposeID === null || requestingOrgID === null);
+        const requestedProvider = args.Provider ?? this.ProviderToUse;
+
+        try {
+            return await WithIsolatedConsentWriteProvider(requestedProvider, async (writeProvider) => {
+                const execute = async (): Promise<ConsentChangeResult> => {
+                    await AcquireContactMethodRowLock(writeProvider, args.ContactMethodID, contextUser);
+
+                    const primary = await this.upsertSingleConsent(
+                        writeProvider,
+                        args.ContactMethodID,
+                        purposeID,
+                        requestingOrgID,
+                        args.Status,
+                        args.Source ?? null,
+                        at,
+                        args.Details ?? null,
+                        args.RecordedByUserID,
+                        contextUser,
+                    );
+                    if (!primary.Success || !isWideOptOut) {
+                        return primary;
+                    }
+
+                    const cascade = await ReconcileWideOptOutCascade(writeProvider, {
+                        ContactMethodID: args.ContactMethodID,
+                        PurposeID: purposeID,
+                        RequestingOrganizationID: requestingOrgID,
+                        At: at,
+                        Source: args.Source ?? null,
+                        Details: args.Details ?? null,
+                        RecordedByUserID: args.RecordedByUserID,
+                        ContextUser: contextUser,
+                    });
+                    return {
+                        Success: true,
+                        StatusChanged: primary.StatusChanged || cascade.CascadedCount > 0,
+                    };
+                };
+
+                return await RunInEntityTransaction(asTransactionalProvider(writeProvider), execute);
+            });
+        } catch (err) {
+            return {
+                Success: false,
+                StatusChanged: false,
+                ErrorMessage: err instanceof Error ? err.message : String(err),
+            };
         }
-        const row = await consent.RecordConsentChange(args.Source ?? null, at, args.Details ?? null);
-        row.NewConsentStatus = args.Status;
-        const saved = await consent.Save();
-        return {
-            Success: saved,
-            StatusChanged: saved && isLatest,
-            ErrorMessage: saved ? undefined : consent.LatestResult?.CompleteMessage,
-        };
     }
 
     /**
@@ -313,12 +452,24 @@ export class ContactPreferenceEngine extends BaseEngine<ContactPreferenceEngine>
         at: Date = new Date(),
         details: string | null = null,
         contextUser?: UserInfo,
+        recordedByUserID?: string | null,
+        provider?: IMetadataProvider,
     ): Promise<OptOutByValueResult> {
-        const ids = await this.findContactMethodIDsByValue(value, contextUser);
-        const result: OptOutByValueResult = { Matched: ids.length, Changed: 0, Errors: [] };
+        const lookupProvider = provider ?? this.ProviderToUse;
+        const ids = await this.findContactMethodIDsByValue(value, contextUser, lookupProvider);
+        const result: OptOutByValueResult = { Matched: ids.length, MatchedIDs: [...ids], Changed: 0, Errors: [] };
         for (const id of ids) {
             const change = await this.SetConsent(
-                { ...scope, ContactMethodID: id, Status: 'Opted Out', Source: source, Details: details, At: at },
+                {
+                    ...scope,
+                    ContactMethodID: id,
+                    Status: 'Opted Out',
+                    Source: source,
+                    Details: details,
+                    At: at,
+                    ...(recordedByUserID !== undefined ? { RecordedByUserID: recordedByUserID } : {}),
+                    ...(provider ? { Provider: provider } : {}),
+                },
                 contextUser,
             );
             if (!change.Success) {
@@ -394,13 +545,154 @@ export class ContactPreferenceEngine extends BaseEngine<ContactPreferenceEngine>
         return purposeID ? `(ConsentPurposeID='${EscapeSQLString(purposeID)}' OR ConsentPurposeID IS NULL)` : 'ConsentPurposeID IS NULL';
     }
 
+    private async upsertSingleConsent(
+        writeProvider: IMetadataProvider,
+        contactMethodID: string,
+        purposeID: string | null,
+        requestingOrganizationID: string | null,
+        status: ContactConsentStatus,
+        source: ContactConsentSource | null,
+        at: Date,
+        details: string | null,
+        recordedByUserID: string | null | undefined,
+        contextUser?: UserInfo,
+    ): Promise<ConsentChangeResult> {
+        const isNarrowNonOptOut = status !== 'Opted Out' && (purposeID !== null || requestingOrganizationID !== null);
+
+        for (let attempt = 1; attempt <= MAX_CONSENT_UNIQUE_RETRIES; attempt++) {
+            const consent = await this.findOrCreateConsent(
+                writeProvider,
+                contactMethodID,
+                purposeID,
+                requestingOrganizationID,
+                contextUser,
+            );
+
+            let statusChanged = false;
+            const widerOptOut = isNarrowNonOptOut
+                ? await FindWiderOptOutAtOrAfter(
+                      writeProvider,
+                      contactMethodID,
+                      purposeID,
+                      requestingOrganizationID,
+                      at,
+                      contextUser,
+                  )
+                : null;
+
+            if (widerOptOut) {
+                // A narrow non-Opted Out write (Opted In or Not Specified) is at or before a
+                // strictly wider Opted Out (t2 >= t1): preserve both the incoming history row and
+                // the effective Opted Out state so arrival order never changes the outcome.
+                const wasAlreadyOptedOut = consent.IsSaved && consent.ConsentStatus === 'Opted Out';
+                if (!consent.IsSaved) {
+                    consent.ConsentStatus = 'Opted Out';
+                    const incomingHist = await consent.RecordConsentChange(source, at, details);
+                    incomingHist.NewConsentStatus = status;
+                    if (recordedByUserID !== undefined) {
+                        incomingHist.RecordedByUserID = recordedByUserID;
+                    }
+                    const cascadeHist = await consent.RecordConsentChange(
+                        widerOptOut.Source,
+                        widerOptOut.At,
+                        widerOptOut.Details,
+                    );
+                    cascadeHist.NewConsentStatus = 'Opted Out';
+                    cascadeHist.RecordedByUserID = widerOptOut.RecordedByUserID;
+                    statusChanged = false;
+                } else if (wasAlreadyOptedOut) {
+                    const incomingHist = await consent.RecordConsentChange(source, at, details);
+                    incomingHist.NewConsentStatus = status;
+                    if (recordedByUserID !== undefined) {
+                        incomingHist.RecordedByUserID = recordedByUserID;
+                    }
+                    if (consent.IsLatestChange(at)) {
+                        const cascadeHist = await consent.RecordConsentChange(
+                            widerOptOut.Source,
+                            widerOptOut.At,
+                            widerOptOut.Details,
+                        );
+                        cascadeHist.NewConsentStatus = 'Opted Out';
+                        cascadeHist.RecordedByUserID = widerOptOut.RecordedByUserID;
+                    }
+                    statusChanged = false;
+                } else {
+                    const incomingHist = await consent.RecordConsentChange(source, at, details);
+                    incomingHist.NewConsentStatus = status;
+                    if (recordedByUserID !== undefined) {
+                        incomingHist.RecordedByUserID = recordedByUserID;
+                    }
+                    if (consent.IsLatestChange(widerOptOut.At)) {
+                        consent.ConsentStatus = 'Opted Out';
+                        const cascadeHist = await consent.RecordConsentChange(
+                            widerOptOut.Source,
+                            widerOptOut.At,
+                            widerOptOut.Details,
+                        );
+                        cascadeHist.NewConsentStatus = 'Opted Out';
+                        cascadeHist.RecordedByUserID = widerOptOut.RecordedByUserID;
+                        statusChanged = true;
+                    }
+                }
+            } else {
+                const isLatest = consent.IsLatestChange(at);
+                if (isLatest) {
+                    consent.ConsentStatus = status;
+                }
+                const row = await consent.RecordConsentChange(source, at, details);
+                row.NewConsentStatus = status;
+                if (recordedByUserID !== undefined) {
+                    row.RecordedByUserID = recordedByUserID;
+                }
+                statusChanged = isLatest;
+            }
+
+            MarkSkipConsentReconcile(consent);
+
+            let saved = false;
+            let errorMessage: string | undefined;
+            try {
+                saved = await consent.Save();
+                if (!saved) {
+                    errorMessage = consent.LatestResult?.CompleteMessage;
+                }
+            } catch (err) {
+                saved = false;
+                errorMessage = err instanceof Error ? err.message : String(err);
+            } finally {
+                ClearSkipConsentReconcile(consent);
+            }
+            if (saved) {
+                return { Success: true, StatusChanged: statusChanged };
+            }
+            if (
+                attempt < MAX_CONSENT_UNIQUE_RETRIES &&
+                errorMessage &&
+                IsUniqueConstraintError(errorMessage, CONSENT_UNIQUE_CONSTRAINTS)
+            ) {
+                continue;
+            }
+            return {
+                Success: false,
+                StatusChanged: false,
+                ErrorMessage: errorMessage,
+            };
+        }
+        return {
+            Success: false,
+            StatusChanged: false,
+            ErrorMessage: 'ContactPreferenceEngine.SetConsent: exhausted unique-constraint retries',
+        };
+    }
+
     private async findOrCreateConsent(
+        writeProvider: IMetadataProvider,
         contactMethodID: string,
         purposeID: string | null,
         requestingOrganizationID: string | null,
         contextUser?: UserInfo,
     ): Promise<ContactMethodConsentEntity> {
-        const rv = new RunView(this.RunViewProviderToUse);
+        const rv = new RunView(writeProvider as unknown as IRunViewProvider);
         const purposeFilter = purposeID ? `ConsentPurposeID='${EscapeSQLString(purposeID)}'` : 'ConsentPurposeID IS NULL';
         const orgFilter = requestingOrganizationID
             ? `RequestingOrganizationID='${EscapeSQLString(requestingOrganizationID)}'`
@@ -410,6 +702,7 @@ export class ContactPreferenceEngine extends BaseEngine<ContactPreferenceEngine>
                 EntityName: ContactPreferenceEngine.CONSENTS_ENTITY,
                 ExtraFilter: `ContactMethodID='${EscapeSQLString(contactMethodID)}' AND ${purposeFilter} AND ${orgFilter}`,
                 ResultType: 'entity_object',
+                CacheLocal: false,
             },
             contextUser,
         );
@@ -421,7 +714,7 @@ export class ContactPreferenceEngine extends BaseEngine<ContactPreferenceEngine>
             await consent.History.Load();
             return consent;
         }
-        const consent = await this.ProviderToUse.GetEntityObject<ContactMethodConsentEntity>(ContactPreferenceEngine.CONSENTS_ENTITY, contextUser);
+        const consent = await writeProvider.GetEntityObject<ContactMethodConsentEntity>(ContactPreferenceEngine.CONSENTS_ENTITY, contextUser);
         consent.NewRecord();
         consent.ContactMethodID = contactMethodID;
         consent.ConsentPurposeID = purposeID;
@@ -429,18 +722,24 @@ export class ContactPreferenceEngine extends BaseEngine<ContactPreferenceEngine>
         return consent;
     }
 
-    private async findContactMethodIDsByValue(value: string, contextUser?: UserInfo): Promise<string[]> {
+    private async findContactMethodIDsByValue(
+        value: string,
+        contextUser?: UserInfo,
+        provider?: IMetadataProvider,
+    ): Promise<string[]> {
         const trimmed = value.trim();
         if (trimmed.length === 0) {
             return [];
         }
-        const rv = new RunView(this.RunViewProviderToUse);
+        const rvProvider = (provider ?? this.RunViewProviderToUse) as unknown as IRunViewProvider;
+        const rv = new RunView(rvProvider);
         const result = await rv.RunView<Pick<mjBizAppsCommonContactMethodEntity, 'ID'>>(
             {
                 EntityName: ContactPreferenceEngine.CONTACT_METHODS_ENTITY,
                 ExtraFilter: `Value = '${EscapeSQLString(trimmed)}'`,
                 Fields: ['ID'],
                 ResultType: 'simple',
+                CacheLocal: false,
             },
             contextUser,
         );

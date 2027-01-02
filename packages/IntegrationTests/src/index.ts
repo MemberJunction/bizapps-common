@@ -17,6 +17,7 @@
  *   party-lookup         PL1–PL3   party lookup queries: prefix, email/website domain, literal wildcards
  *   sender-identities    SI1–SI3   company sender identities: normalisation, duplicates, single default
  *   company-org-mirror   CM1–CM4   MJ: Companies -> Organization mirroring, LinkedCompanyID uniqueness, Sync RPC
+ *   consent-bridge       CB1–CB2   ContactPreferenceEngine wide opt-out cascade, MatchedIDs, null public attribution
  *   user-employee-person-sync UES1–UES4 opt-in Users/Employees -> People sync (DryRun, link/create/dedup, conflicts, status)
  */
 import { LoadGeneratedEntities } from '@mj-biz-apps/common-entities';
@@ -42,6 +43,7 @@ export * from './checks/activity-sync-standing.checks.js';
 export * from './checks/party-lookup.checks.js';
 export * from './checks/sender-identities.checks.js';
 export * from './checks/company-org-mirror.checks.js';
+export * from './checks/consent-bridge.checks.js';
 export * from './checks/user-employee-person-sync.checks.js';
 export * from './checks/hiring-signals-and-position-changes.checks.js';
 

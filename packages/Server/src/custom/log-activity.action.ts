@@ -18,9 +18,9 @@ import { BaseAction } from '@memberjunction/actions';
 import type { ActionParam, ActionResultSimple, RunActionParams } from '@memberjunction/actions-base';
 import { LogError, Metadata, type UserInfo } from '@memberjunction/core';
 import { RegisterClass } from '@memberjunction/global';
+import { IsDatabaseProvider } from '@mj-biz-apps/common-entities/provider-utils';
 import {
     ActivityWriter,
-    IsDatabaseProvider,
     ParseLogActivityParams,
     type WriteActivityResult,
     type WriteManualActivityInput,

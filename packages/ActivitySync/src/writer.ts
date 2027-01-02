@@ -26,7 +26,8 @@ import type {
     mjBizAppsCommonActivityEntity,
     mjBizAppsCommonActivityLinkEntity,
 } from '@mj-biz-apps/common-entities';
-
+import { IsDatabaseProvider } from '@mj-biz-apps/common-entities/provider-utils';
+import { IsUniqueConstraintError } from '@mj-biz-apps/common-entities/sql-error-utils';
 import { AcquireActivityRowLock, AcquireICalUIDTransactionLock, WithActivityKeyLock } from './activity-lock.js';
 import type { ResolvedParty, UnresolvedParty, ActivityWriteContext } from './BaseActivitySyncExtension.js';
 import { ACTIVITY_LOCATION_MAX_LENGTH, FitToWidth, IDENTITY_VALUE_MAX_LENGTH } from './column-width.js';
@@ -36,7 +37,6 @@ import { ExternalKey, ICalUIDKey } from './external-key.js';
 import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from './limits.config.js';
 import { EscapeText, RequireUUID } from './sql.js';
 import type { ActivityDirection, ActivityIdentityKind, ActivityLinkRole, NormalizedItem } from './types.js';
-
 /**
  * Maximum start-time difference (in milliseconds) considered the same occurrence when matching
  * recurring calendar items by `ICalUID` across mailboxes.
@@ -190,17 +190,13 @@ export function FindDuplicateActivityCandidate(
     return null;
 }
 
+const ACTIVITY_UNIQUE_CONSTRAINTS = [
+    'uq_activity_icaluid_startedat',
+    'uq_activity_external',
+] as const;
+
 function isUniqueConstraintError(message: string): boolean {
-    const lower = message.toLowerCase();
-    return (
-        lower.includes('uq_activity_icaluid_startedat') ||
-        lower.includes('uq_activity_external') ||
-        lower.includes('duplicate key') ||
-        lower.includes('unique constraint') ||
-        lower.includes('23505') ||
-        lower.includes('2601') ||
-        lower.includes('2627')
-    );
+    return IsUniqueConstraintError(message, ACTIVITY_UNIQUE_CONSTRAINTS);
 }
 
 function buildWriteLockKey(dedupeKey: ActivityDedupeKey | null): string | null {
@@ -220,18 +216,6 @@ function readRawICalUID(raw: Record<string, unknown> | null | undefined): string
     if (!raw) return null;
     const value = raw['iCalUId'] ?? raw['ICalUID'];
     return typeof value === 'string' && value.trim() ? value.trim() : null;
-}
-
-/**
- * True when the provider can open a transaction — i.e. it is a server-side database provider.
- * Duck-typed rather than `instanceof`: two installed copies of `@memberjunction/core` would make a
- * real provider fail an `instanceof DatabaseProviderBase` check.
- */
-export function IsDatabaseProvider(provider: IMetadataProvider): provider is DatabaseProviderBase {
-    return (
-        'BeginEntityTransaction' in provider &&
-        typeof (provider as DatabaseProviderBase).BeginEntityTransaction === 'function'
-    );
 }
 
 const NOT_A_DATABASE_PROVIDER = 'This provider cannot open a transaction; ActivityWriter is server-only.';

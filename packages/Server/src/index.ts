@@ -21,6 +21,7 @@ import { LoadGraphTransportFactory } from './custom/graph-transport-factory.js';
 import { LoadLiveMailboxPolicyFromEnv } from './custom/live-mailbox-policy.js';
 import { LoadActivitySyncSandboxFromEnv } from './custom/activity-sync-sandbox.js';
 import { LoadActivityContentCipher } from './custom/activity-content-cipher.js';
+import { LoadBizAppsCommonConsentBridge } from './custom/consent-bridge.js';
 import { LoadBizAppsCommonInboxMessageActions } from './custom/inbox-message-actions.js';
 import { LoadJobFunctionSeniorityInferProcessor } from './custom/job-function-seniority.processor.js';
 import { LoadActivityMeaningfulnessInferProcessor } from './custom/activity-meaningfulness.processor.js';
@@ -75,6 +76,9 @@ export function LoadBizAppsCommonServer(): void {
     // make the engine's refusal, when a policy DOES ask, be about the policy rather than about this
     // host being half-wired.
     LoadActivityContentCipher();
+    // Registers the communication consent bridge connecting Common's ContactPreferenceEngine
+    // to MemberJunction Core's BaseCommunicationConsentBridge seam.
+    LoadBizAppsCommonConsentBridge();
     // Registers BizApps Common's Axis 5 Inbox contextual message actions (link Person, link Organization,
     // log manual communication with explicit consent) with MJGlobal ClassFactory.
     LoadBizAppsCommonInboxMessageActions();
@@ -119,6 +123,13 @@ export {
     SandboxUnreadableSource,
 } from './custom/activity-sync-sandbox.js';
 export { MJActivityContentCipher, LoadActivityContentCipher } from './custom/activity-content-cipher.js';
+export {
+    BIZAPPS_COMMON_BRIDGE_KEY,
+    BizAppsCommonConsentBridge,
+    IsPublicConsentSource,
+    LoadBizAppsCommonConsentBridge,
+    MapCoreConsentSource,
+} from './custom/consent-bridge.js';
 export {
     LoadLiveMailboxPolicyFromEnv,
     ENV_GROUP,

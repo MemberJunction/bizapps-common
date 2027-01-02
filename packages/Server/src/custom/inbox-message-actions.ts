@@ -37,10 +37,10 @@ import {
     StampClassName,
     UUIDsEqual,
 } from '@memberjunction/global';
+import { IsDatabaseProvider } from '@mj-biz-apps/common-entities/provider-utils';
 import {
     ACTIVITY_SYNC_ENTITIES,
     ActivityWriter,
-    IsDatabaseProvider,
     type WriteActivityResult,
     type WriteManualActivityInput,
 } from '@mj-biz-apps/common-activity-sync';

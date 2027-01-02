@@ -25,7 +25,8 @@ import { ACTIVITY_SYNC_ENTITIES } from './entity-names.js';
 import { ExternalKey, ICalUIDKey, IsHashedExternalKey } from './external-key.js';
 import { EscapeText, RequireUUID, UuidInList } from './sql.js';
 import type { ActivityLinkRole } from './types.js';
-import { ICAL_OCCURRENCE_TOLERANCE_MS, IsDatabaseProvider } from './writer.js';
+import { IsDatabaseProvider } from '@mj-biz-apps/common-entities/provider-utils';
+import { ICAL_OCCURRENCE_TOLERANCE_MS } from './writer.js';
 
 /** One activity this connection consented to, with the reason of its LATEST consent decision. */
 export interface ConsentRecord {

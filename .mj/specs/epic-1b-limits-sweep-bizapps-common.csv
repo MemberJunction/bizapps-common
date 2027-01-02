@@ -1,7 +1,7 @@
 File,Line,Literal,SymbolOrContext,Category,ActionRequired,Notes
 packages/Angular/src/lib/components/address-editor/address-editor.component.ts,279,3,onPostalCodeBlur minimum postalCode length,UX,AnnotatedLocal,Minimum postal code character count before firing Google Geocoding lookup action (// UX:)
-packages/Angular/src/lib/components/contact-method-list/contact-method-list.component.ts,386,999,getTypeRank fallback DisplayRank,UX,AnnotatedLocal,Default sort rank sentinel when ContactType has no DisplayRank (// UX:)
-packages/Angular/src/lib/components/contact-method-list/contact-method-list.component.ts,501,999,getPurposeRank fallback Sequence,UX,AnnotatedLocal,Default sort sequence sentinel when ConsentPurpose has no Sequence (// UX:)
+packages/Angular/src/lib/components/contact-method-list/contact-method-list.component.ts,389,999,getTypeRank fallback DisplayRank,UX,AnnotatedLocal,Default sort rank sentinel when ContactType has no DisplayRank (// UX:)
+packages/Angular/src/lib/components/contact-method-list/contact-method-list.component.ts,504,999,getPurposeRank fallback Sequence,UX,AnnotatedLocal,Default sort sequence sentinel when ConsentPurpose has no Sequence (// UX:)
 packages/Angular/src/lib/components/identity-header/activity-identity.component.ts,193,0.25,SentimentTone positive threshold,UX,AnnotatedLocal,UI sentiment badge threshold for positive score (// UX:)
 packages/Angular/src/lib/components/identity-header/activity-identity.component.ts,194,-0.25,SentimentTone negative threshold,UX,AnnotatedLocal,UI sentiment badge threshold for negative score (// UX:)
 packages/Angular/src/lib/components/identity-header/activity-identity.component.ts,212,0.25,SentimentIcon positive threshold,UX,AnnotatedLocal,UI sentiment icon threshold for positive score (// UX:)
@@ -63,12 +63,12 @@ packages/ActivitySync/src/limits.config.ts,116,60_000,DEFAULT_ACTIVITY_SYNC_LIMI
 packages/ActivitySync/src/external-key.ts,29,255,ICAL_UID_MAX_LENGTH,ProtocolLimit,AnnotatedProtocolLimit,Activity.ICalUID NVARCHAR(255)/VARCHAR(255) column width cap (// ProtocolLimit:)
 packages/ActivitySync/src/writer.ts,45,60_000,ICAL_OCCURRENCE_TOLERANCE_MS,Tuning,NoChange,60s start-time window for recurring calendar occurrence matching across mailboxes
 packages/ActivitySync/src/writer.ts,52,50,MAX_DEDUPE_CANDIDATE_ROWS,ResourceGuard,NoChange,Bounds ICalUID candidate lookup after recurring start-time window filtering
-packages/ActivitySync/src/writer.ts,722,200,fillSyncFields Activity.Title slice(0 200),ProtocolLimit,AnnotatedProtocolLimit,Truncates synced email subject to fit Activity.Title field constraint (// ProtocolLimit:)
-packages/ActivitySync/src/writer.ts,748,500,fillManualFields Activity.Title slice(0 500),ProtocolLimit,AnnotatedProtocolLimit,Truncates manual activity title to fit Activity.Title nvarchar(500) schema width (// ProtocolLimit:)
+packages/ActivitySync/src/writer.ts,706,200,fillSyncFields Activity.Title slice(0 200),ProtocolLimit,AnnotatedProtocolLimit,Truncates synced email subject to fit Activity.Title field constraint (// ProtocolLimit:)
+packages/ActivitySync/src/writer.ts,732,500,fillManualFields Activity.Title slice(0 500),ProtocolLimit,AnnotatedProtocolLimit,Truncates manual activity title to fit Activity.Title nvarchar(500) schema width (// ProtocolLimit:)
 packages/ActivitySync/src/column-width.ts,12,500,ACTIVITY_LOCATION_MAX_LENGTH,ProtocolLimit,AnnotatedProtocolLimit,Activity.Location nvarchar(500) schema width; a longer meeting location is cut to fit (// ProtocolLimit:)
 packages/ActivitySync/src/column-width.ts,14,320,IDENTITY_VALUE_MAX_LENGTH,ProtocolLimit,AnnotatedProtocolLimit,ActivityLink.IdentityValue nvarchar(320) schema width; a longer address gets no link (// ProtocolLimit:)
-packages/ActivitySync/src/writer.ts,886,1,buildDedupeQueries exact ExternalID RunView MaxRows,Tuning,NoChange,Single-record exact (SourceSystem ExternalID) dedupe lookup cap
-packages/ActivitySync/src/writer.ts,1028,1,runPreWriteReads ActivityType RunView MaxRows,Tuning,NoChange,Single-record ActivityType lookup cap
+packages/ActivitySync/src/writer.ts,870,1,buildDedupeQueries exact ExternalID RunView MaxRows,Tuning,NoChange,Single-record exact (SourceSystem ExternalID) dedupe lookup cap
+packages/ActivitySync/src/writer.ts,1012,1,runPreWriteReads ActivityType RunView MaxRows,Tuning,NoChange,Single-record ActivityType lookup cap
 packages/CoreEntitiesServer/src/CompanyOrganizationMirrorServer.ts,62,25,MAX_LOOKUP_CANDIDATES RunView MaxRows,Tuning,NoChange,Bounded candidate lookup cap for Company-Organization mirror deduplication
 packages/CoreEntitiesServer/src/entity-guards.ts,87,1,findSingleRecord RunView MaxRows,Tuning,NoChange,Single-record existence lookup cap
 packages/Entities/src/limits.config.ts,51,100,DEFAULT_COMMON_ENTITIES_LIMITS.ResourceGuards.MaxReportingChainDepth,ResourceGuard,ResolvedInResolver,Traversal depth cap preventing infinite recursion/cycles in supervisor reporting chain (wired to PersonEntity.ts)
