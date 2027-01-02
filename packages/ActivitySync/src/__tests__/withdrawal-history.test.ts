@@ -17,10 +17,16 @@ describe.each([
             expect(block).toContain(`'${WITHDRAWN_PREFIX}'`);
             expect(block).toContain(`Title = '${WITHDRAWN_TITLE}'`);
             expect(block).toMatch(/Description IS NULL AND (?:NEW\.|a\.)?Details IS NULL/);
+            expect(block).toContain("Visibility = 'Private'");
+            for (const field of ['Location', 'ExternalThreadID', 'ICalUID']) {
+                expect(block).toContain(`${field} IS NULL`);
+            }
         }
         for (const field of ['SentimentScore', 'MeaningfulnessScore', 'MeaningfulnessScoredAt', 'MeaningfulnessReason']) {
+            expect(trigger).toContain(`${field} IS NULL`);
             expect(cleanup).toContain(`${field} = NULL`);
         }
+        expect(cleanup).toContain("FullRecordJSON = '{}', ChangesJSON = '{}'");
     });
 
     it('clears payloads on matching Activity events and preserves audit references', () => {

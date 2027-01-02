@@ -485,6 +485,37 @@ function sqlLiteral(value) {
     return `'${String(value).replace(/'/g, "''")}'`;
 }
 
+/** Exercise the registered server subclass and the real trigger on the same scored Activity. */
+async function verifyWithdrawalHistory(conn, activity) {
+    const { DatabaseConsentStore, WITHDRAWN_TITLE, WITHDRAWN_PREFIX } = await import(
+        pathToFileURL(join(REPO_ROOT, 'packages/ActivitySync/dist/index.js')).href
+    );
+    const id = activity.ID.toLowerCase();
+    const entityID = conn.provider.EntityByName('MJ_BizApps_Common: Activities').ID;
+    const history = () => conn.query(`
+        SELECT "ID", "FullRecordJSON", "ChangesJSON", "ChangesDescription"
+        FROM "${conn.coreSchema}"."RecordChange"
+        WHERE "EntityID" = ${sqlLiteral(entityID)}
+          AND LOWER("RecordID") IN (${sqlLiteral(id)}, ${sqlLiteral('id|' + id)})
+        ORDER BY "ID"`);
+    const before = await history();
+    assert.ok(before.some(row => row.FullRecordJSON?.includes(activity.Title)), 'Expected a content-bearing audit snapshot');
+    Object.assign(activity, {
+        SourceSystem: 'ActivitySync', ExternalID: WITHDRAWN_PREFIX + activity.ID, Title: WITHDRAWN_TITLE,
+        Description: null, Details: null, Location: null, ExternalThreadID: null, ICalUID: null, Visibility: 'Private',
+        SentimentScore: null, MeaningfulnessScore: null, MeaningfulnessReason: null, MeaningfulnessScoredAt: null,
+    });
+    assert.equal(await activity.Save({ SkipRecordChanges: true }), false);
+    assert.match(activity.LatestResult.CompleteMessage, /withdrawn:.*reserved/);
+    assert.deepEqual(await history(), before, 'Refused save must preserve every audit snapshot');
+
+    const store = new DatabaseConsentStore(conn.provider, conn.contextUser);
+    assert.equal(await store.Withdraw(id), null);
+    const after = await history();
+    assert.deepEqual(after.map(row => row.ID), before.map(row => row.ID), 'Keep event IDs without adding a withdrawal diff');
+    assert.ok(after.every(row => row.FullRecordJSON === '{}' && row.ChangesJSON === '{}' && row.ChangesDescription === WITHDRAWN_TITLE));
+}
+
 async function runLiveDualDbSuite(platform) {
     const tag = `it-esms-${Date.now()}-${Math.floor(Math.random() * 1e5)}`;
     const tagLabel = platform === 'postgresql' ? 'PG' : 'MSSQL';
@@ -792,6 +823,9 @@ async function runLiveDualDbSuite(platform) {
         );
         assert.equal(Number(afterBadCheck.Results[0].MeaningfulnessScore), 4.88, 'Prior valid score must remain intact after rejected payload');
         pass('F2_PROCESSOR_WRITEBACK', `${ACTIVITY_MEANINGFULNESS_PROCESSOR_KEY} validation, PII redaction, writeback, and prior-score preservation verified`);
+
+        await verifyWithdrawalHistory(conn, internalAct);
+        pass('F2_WITHDRAWAL_HISTORY', 'Direct save refused and consent withdrawal scrubbed the scored Activity history');
 
         // Verify synced metadata rows if present in this DB
         const metaChecks = await rv().RunViews(

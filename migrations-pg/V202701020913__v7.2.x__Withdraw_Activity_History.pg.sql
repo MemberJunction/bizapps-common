@@ -18,18 +18,36 @@ REVOKE ALL ON FUNCTION __mj_bizappscommon."trgActivity_WithdrawHistory_func"() F
 CREATE TRIGGER "trgActivity_WithdrawHistory"
 AFTER UPDATE OF "ExternalID" ON __mj_bizappscommon."Activity"
 FOR EACH ROW
-WHEN (lower(NEW."ExternalID") = 'withdrawn:' || NEW."ID"::text
+WHEN (lower(OLD."ExternalID") IS DISTINCT FROM lower(NEW."ExternalID")
+      AND lower(NEW."ExternalID") = 'withdrawn:' || NEW."ID"::text
       AND NEW."Title" = '(withdrawn by the mailbox owner)'
-      AND NEW."Description" IS NULL AND NEW."Details" IS NULL)
+      AND NEW."Description" IS NULL AND NEW."Details" IS NULL
+      AND NEW."Location" IS NULL AND NEW."Visibility" = 'Private'
+      AND NEW."ExternalThreadID" IS NULL AND NEW."ICalUID" IS NULL
+      AND NEW."SentimentScore" IS NULL AND NEW."MeaningfulnessScore" IS NULL
+      AND NEW."MeaningfulnessScoredAt" IS NULL AND NEW."MeaningfulnessReason" IS NULL)
 EXECUTE FUNCTION __mj_bizappscommon."trgActivity_WithdrawHistory_func"();
 
--- Include withdrawals that predate per-save suppression of the Update diff.
-UPDATE __mj_bizappscommon."Activity"
-   SET "ExternalID" = "ExternalID", "SentimentScore" = NULL, "MeaningfulnessScore" = NULL,
-       "MeaningfulnessScoredAt" = NULL, "MeaningfulnessReason" = NULL
- WHERE lower("ExternalID") = 'withdrawn:' || "ID"::text
-   AND "Title" = '(withdrawn by the mailbox owner)'
-   AND "Description" IS NULL AND "Details" IS NULL;
+-- Existing withdrawals have no marker transition. Scrub only the rows selected
+-- by this one-time backfill, without relaxing the runtime trigger.
+WITH withdrawn AS (
+    UPDATE __mj_bizappscommon."Activity"
+       SET "SentimentScore" = NULL, "MeaningfulnessScore" = NULL,
+           "MeaningfulnessScoredAt" = NULL, "MeaningfulnessReason" = NULL
+     WHERE lower("ExternalID") = 'withdrawn:' || "ID"::text
+       AND "Title" = '(withdrawn by the mailbox owner)'
+       AND "Description" IS NULL AND "Details" IS NULL
+       AND "Location" IS NULL AND "Visibility" = 'Private'
+       AND "ExternalThreadID" IS NULL AND "ICalUID" IS NULL
+    RETURNING "ID"
+)
+UPDATE ${mjSchema}."RecordChange" rc
+   SET "FullRecordJSON" = '{}', "ChangesJSON" = '{}',
+       "ChangesDescription" = '(withdrawn by the mailbox owner)',
+       "ChangeContext" = NULL, "ErrorLog" = NULL, "Comments" = NULL, "RestoreReason" = NULL
+  FROM withdrawn a
+ WHERE rc."EntityID" = '72e55425-8822-4e70-a075-116219ca5a5d'::uuid
+   AND lower(rc."RecordID") IN (a."ID"::text, 'id|' || a."ID"::text);
 
 -- PostgreSQL missed seven virtual fields from V202608251531__v5.36.x__Activity_CodeGen_Objects.sql.
 -- A full entity Load during withdrawal rejects view columns absent from EntityField.

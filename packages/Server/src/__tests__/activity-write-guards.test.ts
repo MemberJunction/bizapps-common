@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BaseEntity, BaseEntityResult, CompositeKey, RunView, type UserInfo } from '@memberjunction/core';
-import { CALENDAR_WATERMARK_SETTING, MergeCalendarBackfillProgress, MergeConsentSweptThrough } from '@mj-biz-apps/common-activity-sync';
+import { BaseEntity, BaseEntityResult, CompositeKey, RunView, type IMetadataProvider, type UserInfo } from '@memberjunction/core';
+import {
+    CALENDAR_WATERMARK_SETTING,
+    DatabaseConsentStore,
+    MergeCalendarBackfillProgress,
+    MergeConsentSweptThrough,
+    WITHDRAWN_TITLE,
+} from '@mj-biz-apps/common-activity-sync';
 import {
     ActivityEntityServer,
     ActivityLinkEntityServer,
@@ -39,6 +45,7 @@ function make<T extends BaseEntity>(cls: { prototype: T }, state: Pinned): { ent
         RunViewProviderToUse: {},
         RegisterResultHistoryEntry: (r: BaseEntityResult) => results.push(r),
         GetFieldByName: () => ({ NotLoaded: false }),
+        ExternalID: null,
         ...state,
     };
     for (const [name, value] of Object.entries(pinned)) {
@@ -61,6 +68,47 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+describe('Activity withdrawal authorization', () => {
+    function activity(externalID: string, isSaved = true) {
+        storedRow({ LoggedByUserID: INTEGRATION.ID });
+        return make(ActivityEntityServer, {
+            ID: RECORD_ID, IsSaved: isSaved, ActiveUser: INTEGRATION, LoggedByUserID: INTEGRATION.ID,
+            Load: async () => true, SourceSystem: 'Test', ExternalID: externalID, ExternalThreadID: null,
+            ICalUID: null, Title: WITHDRAWN_TITLE, Description: null, Details: null, Location: null,
+            Visibility: 'Private', SentimentScore: null, MeaningfulnessScore: null,
+            MeaningfulnessScoredAt: null, MeaningfulnessReason: null,
+        });
+    }
+
+    it.each([
+        [true, `withdrawn:${RECORD_ID}`],
+        [true, `WITHDRAWN:${RECORD_ID}`],
+        [false, 'withdrawn:other'],
+    ] as const)('refuses a direct save (saved=%s, marker=%s) even with the complete withdrawn shape', async (saved, marker) => {
+        const { entity, results } = activity(marker, saved);
+        expect(await entity.Save({ SkipRecordChanges: true, SkipAsyncValidation: true })).toBe(false);
+        expect(results[0].Message).toMatch(/withdrawn:.*reserved/);
+        expect(baseSave).not.toHaveBeenCalled();
+    });
+
+    it('allows the locked consent store save once and refuses reuse of its options', async () => {
+        const { entity } = activity('message-id');
+        const commit = vi.fn();
+        const provider = Object.assign({} as IMetadataProvider, {
+            BeginEntityTransaction: async () => ({ Commit: commit, Rollback: vi.fn() }),
+            GetEntityObject: async () => entity,
+        });
+        vi.spyOn(RunView, 'FromMetadataProvider').mockReturnValue(new RunView());
+        runView.mockResolvedValueOnce({ Success: true, Results: [] });
+        expect(await new DatabaseConsentStore(provider, INTEGRATION).Withdraw(RECORD_ID)).toBeNull();
+        expect(entity.ExternalID).toBe(`withdrawn:${RECORD_ID}`);
+        expect(commit).toHaveBeenCalledOnce();
+        expect(baseSave).toHaveBeenCalledWith({ SkipRecordChanges: true });
+        expect(await entity.Save(baseSave.mock.calls[0][0])).toBe(false);
+        expect(baseSave).toHaveBeenCalledOnce();
+    });
+});
 
 describe('Activity: LoggedByUserID is the saving user (#395)', () => {
     it('stamps the saving user on a create, over whatever the caller sent', async () => {

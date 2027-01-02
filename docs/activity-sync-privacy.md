@@ -18,6 +18,8 @@ Phrases match literal substrings after Unicode NFKC normalization, lowercasing a
 
 ## Deploy withdrawal cleanup
 
-Pause sync workers, apply the Common migrations, deploy the updated workers, then resume sync. The migration clears scores and scrubs Record Changes for activities already marked as withdrawn. It preserves audit event identities, users and timestamps. The original content in those snapshots can no longer be restored from Record Changes.
+Pause sync workers and Activity writes. Deploy the updated Common server and workers together with the migrations before resuming writes. The migration clears scores and scrubs Record Changes for previously withdrawn activities. It preserves audit event identities, users and timestamps. The original content in those snapshots can no longer be restored from Record Changes.
 
 For new withdrawals the worker clears the activity content and derived scores, makes the row private and suppresses the withdrawal diff. A database trigger scrubs earlier snapshots in the same transaction. If the scrub fails the withdrawal rolls back. Ordinary activity edits retain normal change tracking.
+
+`ActivityEntityServer` reserves the `withdrawn:` ExternalID prefix for a single save inside `DatabaseConsentStore.Withdraw`. Custom API hosts must load `@mj-biz-apps/common-core-entities-server` to register this guard. The trigger checks the transition and cleared fields. Restrict direct SQL writes to trusted principals because they bypass the server guard.

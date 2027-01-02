@@ -16,18 +16,38 @@ BEGIN
     FROM [${mjSchema}].[RecordChange] rc
     INNER JOIN inserted a
         ON rc.RecordID IN (CONVERT(nvarchar(36), a.ID), N'ID|' + CONVERT(nvarchar(36), a.ID))
+    INNER JOIN deleted prior ON prior.ID = a.ID
     WHERE rc.EntityID = '72E55425-8822-4E70-A075-116219CA5A5D'
-      AND a.ExternalID = N'withdrawn:' + CONVERT(nvarchar(36), a.ID)
+      AND (prior.ExternalID IS NULL OR LOWER(prior.ExternalID) <> LOWER(a.ExternalID))
+      AND LOWER(a.ExternalID) COLLATE Latin1_General_100_BIN2 = N'withdrawn:' + LOWER(CONVERT(nvarchar(36), a.ID))
       AND a.Title = N'(withdrawn by the mailbox owner)'
-      AND a.Description IS NULL AND a.Details IS NULL;
+      AND a.Description IS NULL AND a.Details IS NULL
+      AND a.Location IS NULL AND a.Visibility = N'Private'
+      AND a.ExternalThreadID IS NULL AND a.ICalUID IS NULL
+      AND a.SentimentScore IS NULL AND a.MeaningfulnessScore IS NULL
+      AND a.MeaningfulnessScoredAt IS NULL AND a.MeaningfulnessReason IS NULL;
 END;
 GO
 
--- Run the same cleanup for prior withdrawals, including their original Update diff.
+-- Existing withdrawals have no marker transition. Scrub only the rows selected
+-- by this one-time backfill, without relaxing the runtime trigger.
+DECLARE @withdrawn TABLE (ID uniqueidentifier PRIMARY KEY);
 UPDATE [${flyway:defaultSchema}].[Activity]
-SET ExternalID = ExternalID, SentimentScore = NULL, MeaningfulnessScore = NULL,
+SET SentimentScore = NULL, MeaningfulnessScore = NULL,
     MeaningfulnessScoredAt = NULL, MeaningfulnessReason = NULL
-WHERE ExternalID = N'withdrawn:' + CONVERT(nvarchar(36), ID)
+OUTPUT inserted.ID INTO @withdrawn
+WHERE LOWER(ExternalID) COLLATE Latin1_General_100_BIN2 = N'withdrawn:' + LOWER(CONVERT(nvarchar(36), ID))
   AND Title = N'(withdrawn by the mailbox owner)'
-  AND Description IS NULL AND Details IS NULL;
+  AND Description IS NULL AND Details IS NULL
+  AND Location IS NULL AND Visibility = N'Private'
+  AND ExternalThreadID IS NULL AND ICalUID IS NULL;
+
+UPDATE rc
+   SET FullRecordJSON = N'{}', ChangesJSON = N'{}',
+       ChangesDescription = N'(withdrawn by the mailbox owner)',
+       ChangeContext = NULL, ErrorLog = NULL, Comments = NULL, RestoreReason = NULL
+FROM [${mjSchema}].[RecordChange] rc
+INNER JOIN @withdrawn a
+    ON rc.RecordID IN (CONVERT(nvarchar(36), a.ID), N'ID|' + CONVERT(nvarchar(36), a.ID))
+WHERE rc.EntityID = '72E55425-8822-4E70-A075-116219CA5A5D';
 GO

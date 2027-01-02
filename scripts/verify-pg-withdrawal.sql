@@ -26,9 +26,28 @@ BEGIN
         (entity, 'Other|' || activity::text, 'Update')
     ) AS fixture(e, k, t);
 
+    -- The original four fields alone must not scrub history. Completing the
+    -- shape on a later save with the same marker must not scrub it either.
     UPDATE __mj_bizappscommon."Activity"
        SET "Title" = '(withdrawn by the mailbox owner)', "Description" = NULL,
-           "ExternalID" = 'withdrawn:' || activity::text, "SentimentScore" = NULL
+           "ExternalID" = 'withdrawn:' || activity::text, "Visibility" = 'Private'
+     WHERE "ID" = activity;
+    UPDATE __mj_bizappscommon."Activity"
+       SET "ExternalID" = "ExternalID", "SentimentScore" = NULL
+     WHERE "ID" = activity;
+    IF (SELECT count(*) FROM __mj."RecordChange"
+        WHERE "EntityID" = entity AND lower("RecordID") IN ('id|' || activity::text, activity::text)
+          AND "FullRecordJSON" = '{"Title":"Lunch"}' AND "ChangesJSON" = '{"Title":"Lunch"}') <> 2 THEN
+        RAISE EXCEPTION 'Partial or repeated withdrawal changed history';
+    END IF;
+
+    -- A real transition from a nullable key with the worker's complete shape.
+    UPDATE __mj_bizappscommon."Activity" SET "SourceSystem" = NULL, "ExternalID" = NULL WHERE "ID" = activity;
+    UPDATE __mj_bizappscommon."Activity"
+       SET "SourceSystem" = 'Test', "ExternalID" = 'withdrawn:' || activity::text, "Visibility" = 'Private',
+           "Title" = '(withdrawn by the mailbox owner)', "Description" = NULL, "Details" = NULL,
+           "Location" = NULL, "ExternalThreadID" = NULL, "ICalUID" = NULL, "SentimentScore" = NULL,
+           "MeaningfulnessScore" = NULL, "MeaningfulnessScoredAt" = NULL, "MeaningfulnessReason" = NULL
      WHERE "ID" = activity;
 
     IF (SELECT count(*) FROM __mj."RecordChange"
