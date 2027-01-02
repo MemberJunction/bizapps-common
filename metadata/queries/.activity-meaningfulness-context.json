@@ -1,0 +1,34 @@
+[
+  {
+    "fields": {
+      "Name": "Common: Activity Meaningfulness Context",
+      "CategoryID": "@lookup:MJ: Query Categories.Name=Common",
+      "UserQuestion": "What structural metadata and bounded snippet characterize the meaningfulness of an activity?",
+      "Description": "Retrieves strictly snippet-only, non-PII structural context (activity type, direction, status, duration, participant/organization/regarding counts, auto-reply flag, and bounded title/description snippets) for the Activity Meaningfulness Scoring feature pipeline. Never reads full email bodies or raw contact details.",
+      "TechnicalDescription": "Projects vwActivities with a single lateral/outer-apply aggregate over vwActivityLinks for participant, organization, and regarding counts. Truncates Title to 160 chars and Description to 300 chars. Parameters: ActivityID.",
+      "SQL": "@file:SQL/activity-meaningfulness-context.sql",
+      "Status": "Approved",
+      "QualityRank": 9,
+      "ExecutionCostRank": 1,
+      "Reusable": false,
+      "UsesTemplate": true
+    },
+    "relatedEntities": {
+      "MJ: Query SQLs": [
+        {
+          "fields": {
+            "QueryID": "@parent:ID",
+            "SQLDialectID": "@lookup:MJ: SQL Dialects.PlatformKey=postgresql",
+            "SQL": "@file:SQL/activity-meaningfulness-context.pg.sql"
+          },
+          "primaryKey": {
+            "ID": "65350C20-4C62-4D8C-8703-9A4E5E5B5422"
+          }
+        }
+      ]
+    },
+    "primaryKey": {
+      "ID": "D899F9A7-15F2-41DB-86B4-DCDDA5A0C347"
+    }
+  }
+]

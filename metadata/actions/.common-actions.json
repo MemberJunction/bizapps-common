@@ -727,5 +727,281 @@
       "lastModified": "2026-09-28T20:39:10.931Z",
       "checksum": "75955b1a2915ba9f51a01aea65015ca6eaf7a795c37f1d3604e28c5bd3bc5b27"
     }
+  },
+  {
+    "_comments": [
+      "OPT-IN USER & EMPLOYEE -> PERSON SYNC ACTION.",
+      "",
+      "DriverClass resolves to @RegisterClass(BaseAction, 'Common.SyncUsersAndEmployeesToPeople')",
+      "in packages/Server/src/custom/sync-users-employees-to-people.action.ts, retained by",
+      "LoadSyncUsersAndEmployeesToPeopleAction() in LoadBizAppsCommonServer().",
+      "",
+      "Strictly one-way (Users / Employees -> People): never creates, modifies, or deactivates",
+      "MJ: Users or MJ: Employees. Supports DryRun = true for zero-write previews and skips",
+      "ambiguous matches (e.g., duplicate People emails) cleanly with a structured conflict report.",
+      "",
+      "Its companion Scheduled Job ships Status = Disabled so deployments opt in explicitly."
+    ],
+    "fields": {
+      "Name": "Sync Users And Employees To People",
+      "CategoryID": "@lookup:MJ: Action Categories.Name=Common",
+      "Description": "Opt-in one-way sync that links and provisions MJ_BizApps_Common: People records for active MJ: Users (and active MJ: Employees when present and readable). Matches existing People by LinkedUserID, User.LinkedEntityRecordID, or normalized email without duplicating records; creates missing People for unlinked active staff; keeps LinkedUserID, email, and Active/Inactive status aligned on subsequent runs (never overwriting Deceased); and skips ambiguous conflicts cleanly. Run with DryRun = true to preview every planned change and conflict without writing.",
+      "Type": "Custom",
+      "DriverClass": "Common.SyncUsersAndEmployeesToPeople",
+      "IconClass": "fa-solid fa-user-check",
+      "UserPrompt": "Sync active MJ Users and Employees to BizApps Common People records.",
+      "CodeApprovalStatus": "Approved",
+      "Status": "Active"
+    },
+    "primaryKey": {
+      "ID": "44299B4B-962A-4F40-AEA0-2BB5DE03E7F1"
+    },
+    "relatedEntities": {
+      "MJ: Action Params": [
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "DryRun",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "DefaultValue": "false",
+            "Description": "When true, previews all planned creates, links, updates, and conflicts without writing any People records."
+          },
+          "primaryKey": {
+            "ID": "04E80355-9695-4DBB-8DF7-FBD91AAFF5AB"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "IncludeEmployees",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "DefaultValue": "true",
+            "Description": "When true, also reads active MJ: Employees (when present and readable by the calling user) to enrich user profiles and ensure active employees have a People record."
+          },
+          "primaryKey": {
+            "ID": "3B6867F6-6354-47C8-A25B-944D7D6E92C2"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "SyncInactiveStatus",
+            "Type": "Input",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "DefaultValue": "true",
+            "Description": "When true, keeps Active/Inactive status aligned on User-linked People records (never overwriting Deceased); unlinked employee email matches are only reactivated when active and are never auto-deactivated."
+          },
+          "primaryKey": {
+            "ID": "0D26DBBD-94F2-4E37-B534-D36FB3DB073C"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "UsersScanned",
+            "Type": "Output",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Number of eligible active MJ: Users scanned."
+          },
+          "primaryKey": {
+            "ID": "7236EA67-6825-4C5D-8A46-E5632BC16F86"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "EmployeesScanned",
+            "Type": "Output",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Number of active MJ: Employees scanned (0 when IncludeEmployees is false or MJ: Employees is unavailable)."
+          },
+          "primaryKey": {
+            "ID": "E8AD6148-FCBE-440B-84C5-F7B58A51CC46"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Created",
+            "Type": "Output",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Number of new People records created (or planned in DryRun)."
+          },
+          "primaryKey": {
+            "ID": "B9C73DA9-C553-42C2-80EB-349ED6C6898E"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Linked",
+            "Type": "Output",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Number of existing People records newly linked to an MJ: Users record via LinkedUserID (or planned in DryRun)."
+          },
+          "primaryKey": {
+            "ID": "B9A4532C-CF96-47C8-A4A7-FD6BD3DC663F"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Updated",
+            "Type": "Output",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Number of already-linked People records updated for email, status, or missing profile fields (or planned in DryRun)."
+          },
+          "primaryKey": {
+            "ID": "51D94C6D-FE52-461D-8B93-B866202B964B"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Unchanged",
+            "Type": "Output",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Number of matched records already in sync requiring zero writes."
+          },
+          "primaryKey": {
+            "ID": "6E2B9477-53E8-4FCB-93FC-23C90F16CEC5"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Skipped",
+            "Type": "Output",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Number of users or employees skipped due to conflicts or missing identity data."
+          },
+          "primaryKey": {
+            "ID": "AE80D0D3-01CD-4B4D-8B69-AD2A1D2F170D"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Conflicts",
+            "Type": "Output",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Number of conflict records logged in Report.Conflicts."
+          },
+          "primaryKey": {
+            "ID": "6D8C9D4D-F5E5-4B00-90E9-73CBA5671378"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Failed",
+            "Type": "Output",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "Description": "Number of People writes that failed during execution (always 0 in DryRun)."
+          },
+          "primaryKey": {
+            "ID": "774B08D7-1693-46E9-88E7-EE2F844D74B7"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "Name": "Report",
+            "Type": "Output",
+            "ValueType": "Scalar",
+            "IsArray": false,
+            "IsRequired": false,
+            "LogValue": false,
+            "Description": "JSON report detailing Conflicts, Errors, PlannedActions, and Notes."
+          },
+          "primaryKey": {
+            "ID": "1AC82704-5DDE-4FB3-9497-C413EAF177B7"
+          }
+        }
+      ],
+      "MJ: Action Result Codes": [
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "ResultCode": "SUCCESS",
+            "IsSuccess": true,
+            "Description": "Sync completed cleanly with zero failures and zero conflicts."
+          },
+          "primaryKey": {
+            "ID": "1990D684-4BD4-4B30-85A7-BF60063724B1"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "ResultCode": "COMPLETED_WITH_CONFLICTS",
+            "IsSuccess": true,
+            "Description": "Sync completed with zero write failures; one or more ambiguous or conflicting records were safely skipped and reported in Report.Conflicts."
+          },
+          "primaryKey": {
+            "ID": "9DF6102B-F21D-494E-99BE-CFF2E12D10CF"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "ResultCode": "PARTIAL",
+            "IsSuccess": false,
+            "Description": "One or more People writes failed; see Report.Errors. Safe to re-run idempotently."
+          },
+          "primaryKey": {
+            "ID": "B88B3D7C-5378-4712-8BDF-3A8298CF8074"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "ResultCode": "VALIDATION_ERROR",
+            "IsSuccess": false,
+            "Description": "No ContextUser was supplied."
+          },
+          "primaryKey": {
+            "ID": "56F036C6-0671-4859-91A2-9637BB916683"
+          }
+        },
+        {
+          "fields": {
+            "ActionID": "@parent:ID",
+            "ResultCode": "ERROR",
+            "IsSuccess": false,
+            "Description": "The sync failed before completing (e.g., failed snapshot load) or threw an unexpected error."
+          },
+          "primaryKey": {
+            "ID": "34F85E09-17E3-496A-B68C-31F5A81FDE81"
+          }
+        }
+      ]
+    }
   }
 ]

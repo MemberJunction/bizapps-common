@@ -56,5 +56,48 @@
       "lastModified": "2026-09-02T04:04:09.696Z",
       "checksum": "8dff74a95c7149a5fc2e6d1c2afc9a02589b13121af051d30688106c11a72ddf"
     }
+  },
+  {
+    "_comments": [
+      "OPT-IN USER & EMPLOYEE -> PERSON AUTO-SYNC (SHIPS DISABLED BY DEFAULT).",
+      "",
+      "  · ONE ADMIN SWITCH: Flip Status from 'Disabled' to 'Active' in Scheduled Jobs to enable",
+      "    hourly automatic linking/provisioning of MJ_BizApps_Common: People records for active",
+      "    MJ: Users (and MJ: Employees when present).",
+      "",
+      "  · ON-DEMAND / PREVIEW: Admins can also run the 'Sync Users And Employees To People'",
+      "    Action directly at any time with DryRun = true to preview every planned change and",
+      "    conflict before turning on the schedule.",
+      "",
+      "  · CronExpression `0 15 * * * *` — SIX fields (seconds first), 15 minutes past every hour",
+      "    so it staggers cleanly from the top-of-hour Activity Sync job.",
+      "",
+      "  · ConcurrencyMode Skip + MissedRunPolicy RunOnce prevent overlapping or redundant runs.",
+      "",
+      "  · OwnerUserID and NotifyUserID are left NULL so deployment-specific users are never seeded."
+    ],
+    "fields": {
+      "Name": "Common — User & Employee to Person Sync (hourly)",
+      "Description": "Opt-in recurring sync that links existing MJ_BizApps_Common: People records and creates missing ones for active MJ: Users (and MJ: Employees when present). Ships Disabled by default — set Status to Active to opt in, or run the 'Sync Users And Employees To People' Action with DryRun = true to preview first.",
+      "JobTypeID": "@lookup:MJ: Scheduled Job Types.DriverClass=ActionScheduledJobDriver",
+      "CronExpression": "0 15 * * * *",
+      "Timezone": "UTC",
+      "Status": "Disabled",
+      "ConcurrencyMode": "Skip",
+      "MissedRunPolicy": "RunOnce",
+      "RunImmediatelyIfNeverRun": false,
+      "MaxRuntimeMinutes": 15,
+      "NotifyOnSuccess": false,
+      "NotifyOnFailure": false,
+      "NotifyViaEmail": false,
+      "NotifyViaInApp": false,
+      "Configuration": {
+        "ActionID": "@lookup:MJ: Actions.DriverClass=Common.SyncUsersAndEmployeesToPeople",
+        "Params": []
+      }
+    },
+    "primaryKey": {
+      "ID": "4140E3D8-5691-4C20-86A0-8EDF29685F40"
+    }
   }
 ]

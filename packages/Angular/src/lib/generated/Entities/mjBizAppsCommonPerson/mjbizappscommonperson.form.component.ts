@@ -25,6 +25,8 @@ export class mjBizAppsCommonPersonFormComponent extends BaseFormComponent {
             { sectionKey: 'mJBizAppsCommonContactMethods', sectionName: 'MJ_BizApps_Common: Contact Methods', isExpanded: false },
             { sectionKey: 'mJBizAppsCommonRelationshipsToPersonID', sectionName: 'MJ_BizApps_Common: Relationships', isExpanded: false },
             { sectionKey: 'mJBizAppsCommonRelationshipsFromPersonID', sectionName: 'MJ_BizApps_Common: Relationships', isExpanded: false },
+            { sectionKey: 'mJBizAppsCommonExternalIdentities', sectionName: 'External Identities', isExpanded: false },
+            { sectionKey: 'mJBizAppsCommonPersonPositionChangeEvents', sectionName: 'Person Position Change Events', isExpanded: false },
             { sectionKey: 'mJBizAppsCommonActivitySyncExclusions', sectionName: 'Activity Sync Exclusions', isExpanded: false },
             { sectionKey: 'mJBizAppsCommonPersonJobFunctions', sectionName: 'Person Job Functions', isExpanded: false },
             { sectionKey: 'mJBizAppsCommonPeople', sectionName: 'People', isExpanded: false }

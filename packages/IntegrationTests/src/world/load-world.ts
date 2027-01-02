@@ -50,6 +50,36 @@ function assertCanonicalId(entityLabel: string, naturalKey: string, existingId: 
     );
 }
 
+/**
+ * GraphQLDataProvider.Save() omits ReadOnly primary keys on Create mutations, even though
+ * MJ's generated Create*Input types and ResolverBase.CreateRecord accept an explicit UUID `ID`.
+ * When saving a newly created COM-WORLD record with a canonical ID, temporarily expose `ID`
+ * as writable on the client EntityField instance so the canonical UUID travels over GraphQL.
+ */
+async function saveCanonicalRecord(
+    entity: {
+        Save: () => Promise<boolean>;
+        LatestResult?: { CompleteMessage?: string };
+        IsSaved?: boolean;
+        Fields?: ReadonlyArray<{ Name: string; IsPrimaryKey: boolean; Value: unknown }>;
+    },
+    what: string,
+): Promise<void> {
+    const idField = !entity.IsSaved
+        ? entity.Fields?.find((f) => f.IsPrimaryKey && f.Name === 'ID' && f.Value != null)
+        : undefined;
+    if (idField) {
+        Object.defineProperty(idField, 'ReadOnly', { value: false, configurable: true });
+    }
+    try {
+        await RequireSave(entity, what);
+    } finally {
+        if (idField) {
+            delete (idField as unknown as Record<string, unknown>)['ReadOnly'];
+        }
+    }
+}
+
 function readConfigString(config: IntegrationCheckContext['Config'], key: string): string | null {
     if (!config) return null;
     const value = config[key];
@@ -236,7 +266,7 @@ async function loadOrganizations(ctx: IntegrationCheckContext, world: WorldState
         if (def.Parent && world.Organizations[def.Parent]) {
             org.ParentID = world.Organizations[def.Parent].ID;
         }
-        await RequireSave(org, `Organization ${def.Code}`);
+        await saveCanonicalRecord(org, `Organization ${def.Code}`);
         world.Organizations[def.Code] = { ID: org.ID, Code: def.Code, Name: def.Name };
     }
 }
@@ -260,7 +290,7 @@ async function loadPeople(ctx: IntegrationCheckContext, world: WorldState): Prom
         person.Title = def.Title;
         person.Status = 'Active';
         person.PhotoURL = WorldAvatarURL(def.Email);
-        await RequireSave(person, `Person ${def.Email}`);
+        await saveCanonicalRecord(person, `Person ${def.Email}`);
         const row: WorldPerson = { ID: person.ID, Email: def.Email, FirstName: def.First, LastName: def.Last };
         world.People[def.Email] = row;
     }
@@ -290,7 +320,7 @@ async function loadAddresses(ctx: IntegrationCheckContext, world: WorldState): P
         address.StateProvince = def.State;
         address.PostalCode = def.Postal;
         address.Country = 'US';
-        await RequireSave(address, `Address ${def.Key}`);
+        await saveCanonicalRecord(address, `Address ${def.Key}`);
         world.Addresses[def.Key] = address.ID;
 
         const linkFilter = `AddressID = '${address.ID}' AND RecordID = '${org.ID}'`;
@@ -307,7 +337,7 @@ async function loadAddresses(ctx: IntegrationCheckContext, world: WorldState): P
         link.RecordID = org.ID;
         link.AddressTypeID = typeID;
         link.IsPrimary = true;
-        await RequireSave(link, `AddressLink ${def.Key}`);
+        await saveCanonicalRecord(link, `AddressLink ${def.Key}`);
     }
 }
 
@@ -331,7 +361,7 @@ async function loadContacts(ctx: IntegrationCheckContext, world: WorldState): Pr
         method.ContactTypeID = emailType;
         method.Value = person.Email;
         method.IsPrimary = true;
-        await RequireSave(method, `ContactMethod ${person.Email}`);
+        await saveCanonicalRecord(method, `ContactMethod ${person.Email}`);
     }
 }
 
@@ -361,7 +391,7 @@ async function loadRelationships(ctx: IntegrationCheckContext, world: WorldState
         rel.ToOrganizationID = org.ID;
         rel.Title = job.Title;
         rel.Status = 'Active';
-        await RequireSave(rel, `Relationship ${job.Email} → ${job.Org}`);
+        await saveCanonicalRecord(rel, `Relationship ${job.Email} → ${job.Org}`);
     }
 }
 

@@ -1,0 +1,46 @@
+[
+  {
+    "fields": {
+      "Name": "External Identity",
+      "Code": "ExternalIdentity",
+      "Description": "Person was matched through a verified ExternalIdentity record (provider-agnostic external identifier).",
+      "IsActive": true
+    },
+    "primaryKey": {
+      "ID": "19AC8128-97BD-4C9C-997C-3DB657120DF9"
+    }
+  },
+  {
+    "fields": {
+      "Name": "Email",
+      "Code": "Email",
+      "Description": "Person was matched by their current primary or active work email address.",
+      "IsActive": true
+    },
+    "primaryKey": {
+      "ID": "9624E48A-E9C3-434C-BC41-72B490A4890B"
+    }
+  },
+  {
+    "fields": {
+      "Name": "Historical Email",
+      "Code": "HistoricalEmail",
+      "Description": "Person was matched via a preserved former or historical email ContactMethod record.",
+      "IsActive": true
+    },
+    "primaryKey": {
+      "ID": "7632FD3C-0F40-47BA-ADD3-6CF57596CA07"
+    }
+  },
+  {
+    "fields": {
+      "Name": "Manual",
+      "Code": "Manual",
+      "Description": "Position change event was recorded or matched manually by a user or operator.",
+      "IsActive": true
+    },
+    "primaryKey": {
+      "ID": "AEE82824-A9D6-4122-9056-EBCB722682B4"
+    }
+  }
+]

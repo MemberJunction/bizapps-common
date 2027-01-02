@@ -170,6 +170,21 @@ export const mjBizAppsCommonActivitySchema = z.object({
         * * Display Name: iCal UID
         * * SQL Data Type: nvarchar(255)
         * * Description: Lowercase RFC 5545 iCalendar UID (or deterministic hash-keyed form when longer than 255 characters) for cross-mailbox calendar deduplication and meeting-to-activity timeline correlation. Null for non-calendar or withdrawn activities.`),
+    MeaningfulnessScore: z.number().nullable().describe(`
+        * * Field Name: MeaningfulnessScore
+        * * Display Name: Meaningfulness Score
+        * * SQL Data Type: decimal(3, 2)
+        * * Description: Derived meaningfulness score for this activity on a 0.00 to 5.00 scale (0 = automated noise or scheduling ping, 5 = deep project or strategic discussion). Null until scored by the Activity Meaningfulness Scoring feature pipeline.`),
+    MeaningfulnessScoredAt: z.date().nullable().describe(`
+        * * Field Name: MeaningfulnessScoredAt
+        * * Display Name: Meaningfulness Scored At
+        * * SQL Data Type: datetimeoffset
+        * * Description: UTC timestamp when MeaningfulnessScore was last computed by the Activity Meaningfulness Scoring feature pipeline (or explicitly assigned). Null when unscored.`),
+    MeaningfulnessReason: z.string().nullable().describe(`
+        * * Field Name: MeaningfulnessReason
+        * * Display Name: Meaningfulness Reason
+        * * SQL Data Type: nvarchar(250)
+        * * Description: Short, strictly non-PII, non-content structural summary explaining MeaningfulnessScore (e.g. "Project meeting with 4 participants" or "Automated scheduling confirmation"). Must never copy private message bodies, email addresses, or personal data.`),
     ActivityType: z.string().nullable().describe(`
         * * Field Name: ActivityType
         * * Display Name: Activity Type Name
@@ -1126,11 +1141,6 @@ export const mjBizAppsCommonActivitySyncRunDetailSchema = z.object({
         * * Display Name: Encryption Key ID
         * * SQL Data Type: uniqueidentifier
         * * Related Entity/Foreign Key: MJ: Encryption Keys (vwEncryptionKeys.ID)`),
-    ICalUID: z.string().nullable().describe(`
-        * * Field Name: ICalUID
-        * * Display Name: ICal UID
-        * * SQL Data Type: nvarchar(255)
-        * * Description: Canonical lowercase RFC 5545 iCalendar UID (or deterministic hash-keyed form when longer than 255 UTF-16 code units) for cross-mailbox calendar consent correlation. Null for non-calendar items.`),
     __mj_CreatedAt: z.date().describe(`
         * * Field Name: __mj_CreatedAt
         * * Display Name: Created At
@@ -1141,6 +1151,11 @@ export const mjBizAppsCommonActivitySyncRunDetailSchema = z.object({
         * * Display Name: Updated At
         * * SQL Data Type: datetimeoffset
         * * Default Value: getutcdate()`),
+    ICalUID: z.string().nullable().describe(`
+        * * Field Name: ICalUID
+        * * Display Name: iCal UID
+        * * SQL Data Type: nvarchar(255)
+        * * Description: Canonical lowercase RFC 5545 iCalendar UID (or deterministic hash-keyed form when longer than 255 UTF-16 code units) for cross-mailbox calendar consent correlation. Null for non-calendar items.`),
     ActivitySyncRule: z.string().nullable().describe(`
         * * Field Name: ActivitySyncRule
         * * Display Name: Activity Sync Rule
@@ -1926,6 +1941,156 @@ export const mjBizAppsCommonContactTypeSchema = z.object({
 export type mjBizAppsCommonContactTypeEntityType = z.infer<typeof mjBizAppsCommonContactTypeSchema>;
 
 /**
+ * zod schema definition for the entity MJ_BizApps_Common: External Identities
+ */
+export const mjBizAppsCommonExternalIdentitySchema = z.object({
+    ID: z.string().describe(`
+        * * Field Name: ID
+        * * Display Name: ID
+        * * SQL Data Type: uniqueidentifier
+        * * Default Value: newsequentialid()
+        * * Description: Unique identifier for the external identity link.`),
+    ExternalIdentityTypeID: z.string().describe(`
+        * * Field Name: ExternalIdentityTypeID
+        * * Display Name: External Identity Type ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: External Identity Types (vwExternalIdentityTypes.ID)
+        * * Description: Foreign key to ExternalIdentityType identifying the external provider system.`),
+    PersonID: z.string().nullable().describe(`
+        * * Field Name: PersonID
+        * * Display Name: Person ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: People (vwPeople.ID)
+        * * Description: Foreign key to Person when this external identity belongs to an individual (mutually exclusive with OrganizationID).`),
+    OrganizationID: z.string().nullable().describe(`
+        * * Field Name: OrganizationID
+        * * Display Name: Organization ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: Organizations (vwOrganizations.ID)
+        * * Description: Foreign key to Organization when this external identity belongs to an organization (mutually exclusive with PersonID).`),
+    ExternalID: z.string().describe(`
+        * * Field Name: ExternalID
+        * * Display Name: External ID
+        * * SQL Data Type: nvarchar(255)
+        * * Description: Canonical identifier of the person or organization within the external system (e.g., Apollo ID or normalized LinkedIn profile slug).`),
+    ExternalURL: z.string().nullable().describe(`
+        * * Field Name: ExternalURL
+        * * Display Name: External URL
+        * * SQL Data Type: nvarchar(1000)
+        * * Description: Optional direct web URL to the profile or record in the external provider system.`),
+    MatchStatus: z.union([z.literal('Matched'), z.literal('NeedsReview'), z.literal('Rejected')]).describe(`
+        * * Field Name: MatchStatus
+        * * Display Name: Match Status
+        * * SQL Data Type: nvarchar(30)
+        * * Default Value: Matched
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Matched
+    *   * NeedsReview
+    *   * Rejected
+        * * Description: Resolution status of this external identity link: Matched, NeedsReview, or Rejected.`),
+    MatchConfidence: z.number().nullable().describe(`
+        * * Field Name: MatchConfidence
+        * * Display Name: Match Confidence
+        * * SQL Data Type: decimal(5, 4)
+        * * Description: Optional match confidence score on a 0.0000 to 1.0000 scale.`),
+    LastEnrichedAt: z.date().nullable().describe(`
+        * * Field Name: LastEnrichedAt
+        * * Display Name: Last Enriched At
+        * * SQL Data Type: datetimeoffset
+        * * Description: UTC timestamp when this external identity was last refreshed or enriched from the provider.`),
+    RawMetadataJSON: z.string().nullable().describe(`
+        * * Field Name: RawMetadataJSON
+        * * Display Name: Raw Metadata JSON
+        * * SQL Data Type: nvarchar(MAX)
+        * * Description: Optional JSON payload storing provider-specific metadata or enrichment attributes.`),
+    __mj_CreatedAt: z.date().describe(`
+        * * Field Name: __mj_CreatedAt
+        * * Display Name: Created At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+    __mj_UpdatedAt: z.date().describe(`
+        * * Field Name: __mj_UpdatedAt
+        * * Display Name: Updated At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+    ExternalIdentityType: z.string().nullable().describe(`
+        * * Field Name: ExternalIdentityType
+        * * Display Name: External Identity Type
+        * * SQL Data Type: nvarchar(100)`),
+    Person: z.string().nullable().describe(`
+        * * Field Name: Person
+        * * Display Name: Person
+        * * SQL Data Type: nvarchar(250)`),
+    Organization: z.string().nullable().describe(`
+        * * Field Name: Organization
+        * * Display Name: Organization
+        * * SQL Data Type: nvarchar(255)`),
+});
+
+export type mjBizAppsCommonExternalIdentityEntityType = z.infer<typeof mjBizAppsCommonExternalIdentitySchema>;
+
+/**
+ * zod schema definition for the entity MJ_BizApps_Common: External Identity Types
+ */
+export const mjBizAppsCommonExternalIdentityTypeSchema = z.object({
+    ID: z.string().describe(`
+        * * Field Name: ID
+        * * Display Name: ID
+        * * SQL Data Type: uniqueidentifier
+        * * Default Value: newsequentialid()
+        * * Description: Unique identifier for the external identity provider type.`),
+    Name: z.string().describe(`
+        * * Field Name: Name
+        * * Display Name: Name
+        * * SQL Data Type: nvarchar(100)
+        * * Description: Human-readable display name of the external identity provider (e.g., Apollo, LinkedIn).`),
+    Code: z.string().describe(`
+        * * Field Name: Code
+        * * Display Name: Code
+        * * SQL Data Type: nvarchar(50)
+        * * Description: Stable programmatic code for the external identity provider (e.g., Apollo, LinkedIn).`),
+    Description: z.string().nullable().describe(`
+        * * Field Name: Description
+        * * Display Name: Description
+        * * SQL Data Type: nvarchar(500)
+        * * Description: Optional description of the external identity system and how identifiers are resolved.`),
+    DriverClass: z.string().nullable().describe(`
+        * * Field Name: DriverClass
+        * * Display Name: Driver Class
+        * * SQL Data Type: nvarchar(200)
+        * * Description: Registered ClassFactory driver class key extending BaseExternalIdentity (e.g., ApolloExternalIdentityDriver, LinkedInExternalIdentityDriver).`),
+    BaseURL: z.string().nullable().describe(`
+        * * Field Name: BaseURL
+        * * Display Name: Base URL
+        * * SQL Data Type: nvarchar(500)
+        * * Description: Base web URL for constructing external profile links when ExternalURL is not explicitly populated.`),
+    IconClass: z.string().nullable().describe(`
+        * * Field Name: IconClass
+        * * Display Name: Icon Class
+        * * SQL Data Type: nvarchar(100)
+        * * Description: Font Awesome icon class displayed alongside identities of this provider type.`),
+    IsActive: z.boolean().describe(`
+        * * Field Name: IsActive
+        * * Display Name: Is Active
+        * * SQL Data Type: bit
+        * * Default Value: 1
+        * * Description: Indicates whether this external identity provider type is currently active for matching and enrichment.`),
+    __mj_CreatedAt: z.date().describe(`
+        * * Field Name: __mj_CreatedAt
+        * * Display Name: Created At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+    __mj_UpdatedAt: z.date().describe(`
+        * * Field Name: __mj_UpdatedAt
+        * * Display Name: Updated At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+});
+
+export type mjBizAppsCommonExternalIdentityTypeEntityType = z.infer<typeof mjBizAppsCommonExternalIdentityTypeSchema>;
+
+/**
  * zod schema definition for the entity MJ_BizApps_Common: Job Functions
  */
 export const mjBizAppsCommonJobFunctionSchema = z.object({
@@ -1973,6 +2138,529 @@ export const mjBizAppsCommonJobFunctionSchema = z.object({
 });
 
 export type mjBizAppsCommonJobFunctionEntityType = z.infer<typeof mjBizAppsCommonJobFunctionSchema>;
+
+/**
+ * zod schema definition for the entity MJ_BizApps_Common: Organization Job Crawl Runs
+ */
+export const mjBizAppsCommonOrganizationJobCrawlRunSchema = z.object({
+    ID: z.string().describe(`
+        * * Field Name: ID
+        * * Display Name: ID
+        * * SQL Data Type: uniqueidentifier
+        * * Default Value: newsequentialid()
+        * * Description: Unique identifier for the job crawl run.`),
+    BatchID: z.string().describe(`
+        * * Field Name: BatchID
+        * * Display Name: Batch ID
+        * * SQL Data Type: uniqueidentifier
+        * * Description: Batch correlation UUID grouping page crawl runs executed within the same scheduled sweep.`),
+    OrganizationID: z.string().describe(`
+        * * Field Name: OrganizationID
+        * * Display Name: Organization ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: Organizations (vwOrganizations.ID)
+        * * Description: Foreign key to the Organization crawled.`),
+    OrganizationJobsPageID: z.string().describe(`
+        * * Field Name: OrganizationJobsPageID
+        * * Display Name: Organization Jobs Page ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: Organization Jobs Pages (vwOrganizationJobsPages.ID)
+        * * Description: Foreign key to the OrganizationJobsPage crawled.`),
+    StartedAt: z.date().describe(`
+        * * Field Name: StartedAt
+        * * Display Name: Started At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()
+        * * Description: UTC timestamp when the crawl run started.`),
+    CompletedAt: z.date().nullable().describe(`
+        * * Field Name: CompletedAt
+        * * Display Name: Completed At
+        * * SQL Data Type: datetimeoffset
+        * * Description: UTC timestamp when the crawl run finished.`),
+    Status: z.union([z.literal('Completed'), z.literal('Failed'), z.literal('Partial'), z.literal('QuarantinedMemberBoard'), z.literal('RobotsBlocked'), z.literal('Running')]).describe(`
+        * * Field Name: Status
+        * * Display Name: Status
+        * * SQL Data Type: nvarchar(30)
+        * * Default Value: Running
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Completed
+    *   * Failed
+    *   * Partial
+    *   * QuarantinedMemberBoard
+    *   * RobotsBlocked
+    *   * Running
+        * * Description: Terminal or active status of the crawl run: Running, Completed, Partial, RobotsBlocked, QuarantinedMemberBoard, or Failed.`),
+    PagesFetched: z.number().describe(`
+        * * Field Name: PagesFetched
+        * * Display Name: Pages Fetched
+        * * SQL Data Type: int
+        * * Default Value: 0
+        * * Description: Total HTTP pages fetched during this crawl run.`),
+    RobotsBlockedCount: z.number().describe(`
+        * * Field Name: RobotsBlockedCount
+        * * Display Name: Robots Blocked Count
+        * * SQL Data Type: int
+        * * Default Value: 0
+        * * Description: Number of URLs skipped due to RFC 9309 robots.txt disallow rules.`),
+    ExternalHopsUsed: z.number().describe(`
+        * * Field Name: ExternalHopsUsed
+        * * Display Name: External Hops Used
+        * * SQL Data Type: int
+        * * Default Value: 0
+        * * Description: Number of off-site single-organization ATS hops followed during this crawl run.`),
+    PostingsObserved: z.number().describe(`
+        * * Field Name: PostingsObserved
+        * * Display Name: Postings Observed
+        * * SQL Data Type: int
+        * * Default Value: 0
+        * * Description: Total valid postings observed on the page during this run.`),
+    PostingsOpened: z.number().describe(`
+        * * Field Name: PostingsOpened
+        * * Display Name: Postings Opened
+        * * SQL Data Type: int
+        * * Default Value: 0
+        * * Description: Number of newly opened postings created during this run.`),
+    PostingsReposted: z.number().describe(`
+        * * Field Name: PostingsReposted
+        * * Display Name: Postings Reposted
+        * * SQL Data Type: int
+        * * Default Value: 0
+        * * Description: Number of newly observed postings linked as 180-day reposts during this run.`),
+    PostingsClosed: z.number().describe(`
+        * * Field Name: PostingsClosed
+        * * Display Name: Postings Closed
+        * * SQL Data Type: int
+        * * Default Value: 0
+        * * Description: Number of previously open postings closed during this run.`),
+    MemberBoardFilteredCount: z.number().describe(`
+        * * Field Name: MemberBoardFilteredCount
+        * * Display Name: Member Board Filtered Count
+        * * SQL Data Type: int
+        * * Default Value: 0
+        * * Description: Number of candidate postings rejected or filtered by the 3-layer member job board filter.`),
+    EligibleForMissIncrement: z.boolean().describe(`
+        * * Field Name: EligibleForMissIncrement
+        * * Display Name: Eligible For Miss Increment
+        * * SQL Data Type: bit
+        * * Default Value: 0
+        * * Description: True only when the crawl completed cleanly enough to increment ConsecutiveMissCount on unobserved open postings.`),
+    ErrorSummary: z.string().nullable().describe(`
+        * * Field Name: ErrorSummary
+        * * Display Name: Error Summary
+        * * SQL Data Type: nvarchar(2000)
+        * * Description: Optional error summary if the crawl run encountered warnings or failed.`),
+    __mj_CreatedAt: z.date().describe(`
+        * * Field Name: __mj_CreatedAt
+        * * Display Name: Created At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+    __mj_UpdatedAt: z.date().describe(`
+        * * Field Name: __mj_UpdatedAt
+        * * Display Name: Updated At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+    Organization: z.string().nullable().describe(`
+        * * Field Name: Organization
+        * * Display Name: Organization
+        * * SQL Data Type: nvarchar(255)`),
+});
+
+export type mjBizAppsCommonOrganizationJobCrawlRunEntityType = z.infer<typeof mjBizAppsCommonOrganizationJobCrawlRunSchema>;
+
+/**
+ * zod schema definition for the entity MJ_BizApps_Common: Organization Job Postings
+ */
+export const mjBizAppsCommonOrganizationJobPostingSchema = z.object({
+    ID: z.string().describe(`
+        * * Field Name: ID
+        * * Display Name: ID
+        * * SQL Data Type: uniqueidentifier
+        * * Default Value: newsequentialid()
+        * * Description: Unique identifier for the organization job posting.`),
+    OrganizationID: z.string().describe(`
+        * * Field Name: OrganizationID
+        * * Display Name: Organization ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: Organizations (vwOrganizations.ID)
+        * * Description: Foreign key to the hiring Organization.`),
+    OrganizationJobsPageID: z.string().describe(`
+        * * Field Name: OrganizationJobsPageID
+        * * Display Name: Organization Jobs Page ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: Organization Jobs Pages (vwOrganizationJobsPages.ID)
+        * * Description: Foreign key to the OrganizationJobsPage from which this posting was observed.`),
+    ExternalPostingKey: z.string().nullable().describe(`
+        * * Field Name: ExternalPostingKey
+        * * Display Name: External Posting Key
+        * * SQL Data Type: nvarchar(255)
+        * * Description: Optional ATS or site-specific posting identifier used for stable deduplication.`),
+    CanonicalURL: z.string().describe(`
+        * * Field Name: CanonicalURL
+        * * Display Name: Canonical URL
+        * * SQL Data Type: nvarchar(1000)
+        * * Description: Canonical URL of the job posting.`),
+    Title: z.string().describe(`
+        * * Field Name: Title
+        * * Display Name: Title
+        * * SQL Data Type: nvarchar(300)
+        * * Description: Raw job title as extracted from the careers page or ATS.`),
+    NormalizedTitle: z.string().describe(`
+        * * Field Name: NormalizedTitle
+        * * Display Name: Normalized Title
+        * * SQL Data Type: nvarchar(300)
+        * * Description: Normalized lowercase/trimmed job title used for matching and repost fingerprinting.`),
+    Department: z.string().nullable().describe(`
+        * * Field Name: Department
+        * * Display Name: Department
+        * * SQL Data Type: nvarchar(150)
+        * * Description: Optional department or team label extracted from the posting.`),
+    JobFunctionID: z.string().nullable().describe(`
+        * * Field Name: JobFunctionID
+        * * Display Name: Job Function ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: Job Functions (vwJobFunctions.ID)
+        * * Description: Foreign key to JobFunction derived using the BizApps Common job-title classification pipeline.`),
+    SeniorityLevelID: z.string().nullable().describe(`
+        * * Field Name: SeniorityLevelID
+        * * Display Name: Seniority Level ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: Seniority Levels (vwSeniorityLevels.ID)
+        * * Description: Foreign key to SeniorityLevel derived using the BizApps Common job-title classification pipeline.`),
+    IsExecutiveRole: z.boolean().describe(`
+        * * Field Name: IsExecutiveRole
+        * * Display Name: Is Executive Role
+        * * SQL Data Type: bit
+        * * Default Value: 0
+        * * Description: True when the posting represents a senior leadership or executive-level role (VP, SVP, C-Level).`),
+    IsTopExecutiveRole: z.boolean().describe(`
+        * * Field Name: IsTopExecutiveRole
+        * * Display Name: Is Top Executive Role
+        * * SQL Data Type: bit
+        * * Default Value: 0
+        * * Description: True strictly when the posting is for the organization's top staff executive role (e.g., CEO, Executive Director, President & CEO).`),
+    LocationText: z.string().nullable().describe(`
+        * * Field Name: LocationText
+        * * Display Name: Location Text
+        * * SQL Data Type: nvarchar(250)
+        * * Description: Location text extracted from the posting.`),
+    WorkMode: z.union([z.literal('Hybrid'), z.literal('OnSite'), z.literal('Remote'), z.literal('Unknown')]).describe(`
+        * * Field Name: WorkMode
+        * * Display Name: Work Mode
+        * * SQL Data Type: nvarchar(20)
+        * * Default Value: Unknown
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Hybrid
+    *   * OnSite
+    *   * Remote
+    *   * Unknown
+        * * Description: Work location mode: OnSite, Hybrid, Remote, or Unknown.`),
+    EmploymentType: z.string().nullable().describe(`
+        * * Field Name: EmploymentType
+        * * Display Name: Employment Type
+        * * SQL Data Type: nvarchar(30)
+        * * Description: Optional employment type label (e.g., Full-Time, Part-Time, Contract).`),
+    SalaryMin: z.number().nullable().describe(`
+        * * Field Name: SalaryMin
+        * * Display Name: Salary Min
+        * * SQL Data Type: decimal(14, 2)
+        * * Description: Optional minimum stated compensation amount.`),
+    SalaryMax: z.number().nullable().describe(`
+        * * Field Name: SalaryMax
+        * * Display Name: Salary Max
+        * * SQL Data Type: decimal(14, 2)
+        * * Description: Optional maximum stated compensation amount.`),
+    SalaryCurrency: z.string().nullable().describe(`
+        * * Field Name: SalaryCurrency
+        * * Display Name: Salary Currency
+        * * SQL Data Type: nvarchar(10)
+        * * Description: Optional ISO currency code for SalaryMin and SalaryMax (e.g., USD).`),
+    DescriptionExcerpt: z.string().nullable().describe(`
+        * * Field Name: DescriptionExcerpt
+        * * Display Name: Description Excerpt
+        * * SQL Data Type: nvarchar(2000)
+        * * Description: Short sanitized excerpt of the job posting description (up to 2000 characters).`),
+    ContentHash: z.string().describe(`
+        * * Field Name: ContentHash
+        * * Display Name: Content Hash
+        * * SQL Data Type: char(64)
+        * * Description: 64-character SHA-256 hex hash of the normalized posting content for change detection.`),
+    SignalFingerprint: z.string().describe(`
+        * * Field Name: SignalFingerprint
+        * * Display Name: Signal Fingerprint
+        * * SQL Data Type: char(64)
+        * * Description: 64-character SHA-256 hex fingerprint identifying the logical role for 180-day repost linking.`),
+    Status: z.union([z.literal('Archived'), z.literal('Closed'), z.literal('Open'), z.literal('RejectedMemberBoard')]).describe(`
+        * * Field Name: Status
+        * * Display Name: Status
+        * * SQL Data Type: nvarchar(30)
+        * * Default Value: Open
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Archived
+    *   * Closed
+    *   * Open
+    *   * RejectedMemberBoard
+        * * Description: Lifecycle status of the posting: Open, Closed, RejectedMemberBoard, or Archived.`),
+    FirstSeenAt: z.date().describe(`
+        * * Field Name: FirstSeenAt
+        * * Display Name: First Seen At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()
+        * * Description: UTC timestamp when this posting was first observed.`),
+    LastSeenAt: z.date().describe(`
+        * * Field Name: LastSeenAt
+        * * Display Name: Last Seen At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()
+        * * Description: UTC timestamp when this posting was most recently observed.`),
+    ClosedAt: z.date().nullable().describe(`
+        * * Field Name: ClosedAt
+        * * Display Name: Closed At
+        * * SQL Data Type: datetimeoffset
+        * * Description: UTC timestamp when this posting was closed (required when Status = Closed).`),
+    CloseReason: z.union([z.literal('ExplicitFilledNotice'), z.literal('ManualClose'), z.literal('MemberBoardRejected'), z.literal('PageRemoved'), z.literal('TwoConsecutiveMisses')]).nullable().describe(`
+        * * Field Name: CloseReason
+        * * Display Name: Close Reason
+        * * SQL Data Type: nvarchar(40)
+    * * Value List Type: List
+    * * Possible Values 
+    *   * ExplicitFilledNotice
+    *   * ManualClose
+    *   * MemberBoardRejected
+    *   * PageRemoved
+    *   * TwoConsecutiveMisses
+        * * Description: Reason the posting was closed or rejected: TwoConsecutiveMisses, ExplicitFilledNotice, PageRemoved, ManualClose, or MemberBoardRejected.`),
+    ConsecutiveMissCount: z.number().describe(`
+        * * Field Name: ConsecutiveMissCount
+        * * Display Name: Consecutive Miss Count
+        * * SQL Data Type: int
+        * * Default Value: 0
+        * * Description: Number of consecutive eligible crawl runs in which this open posting was absent (closes at 2).`),
+    RepostOfJobPostingID: z.string().nullable().describe(`
+        * * Field Name: RepostOfJobPostingID
+        * * Display Name: Repost Of Job Posting ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: Organization Job Postings (vwOrganizationJobPostings.ID)
+        * * Description: Optional self-referencing FK to an earlier closed posting when linked as a repost within 180 days.`),
+    RepostCount: z.number().describe(`
+        * * Field Name: RepostCount
+        * * Display Name: Repost Count
+        * * SQL Data Type: int
+        * * Default Value: 0
+        * * Description: Cumulative count of repost generations linked to this role.`),
+    IsMemberJobBoardSuspect: z.boolean().describe(`
+        * * Field Name: IsMemberJobBoardSuspect
+        * * Display Name: Is Member Job Board Suspect
+        * * SQL Data Type: bit
+        * * Default Value: 0
+        * * Description: True when the 3-layer member job board filter flagged this posting as potentially belonging to a third-party member employer.`),
+    MemberJobBoardConfidence: z.number().nullable().describe(`
+        * * Field Name: MemberJobBoardConfidence
+        * * Display Name: Member Job Board Confidence
+        * * SQL Data Type: decimal(5, 4)
+        * * Description: Confidence score (0.0000 to 1.0000) that this posting came from a member job board rather than the organization's own careers page.`),
+    EmployerNameExtracted: z.string().nullable().describe(`
+        * * Field Name: EmployerNameExtracted
+        * * Display Name: Employer Name Extracted
+        * * SQL Data Type: nvarchar(250)
+        * * Description: Employer name extracted from the posting content for cross-checking against the target Organization.`),
+    ClassificationNotes: z.string().nullable().describe(`
+        * * Field Name: ClassificationNotes
+        * * Display Name: Classification Notes
+        * * SQL Data Type: nvarchar(500)
+        * * Description: Brief notes describing job-title classification or member job board filtering rationale.`),
+    RawMetadataJSON: z.string().nullable().describe(`
+        * * Field Name: RawMetadataJSON
+        * * Display Name: Raw Metadata JSON
+        * * SQL Data Type: nvarchar(MAX)
+        * * Description: Optional JSON payload containing raw structured fields extracted from the posting.`),
+    __mj_CreatedAt: z.date().describe(`
+        * * Field Name: __mj_CreatedAt
+        * * Display Name: Created At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+    __mj_UpdatedAt: z.date().describe(`
+        * * Field Name: __mj_UpdatedAt
+        * * Display Name: Updated At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+    Organization: z.string().nullable().describe(`
+        * * Field Name: Organization
+        * * Display Name: Organization
+        * * SQL Data Type: nvarchar(255)`),
+    JobFunction: z.string().nullable().describe(`
+        * * Field Name: JobFunction
+        * * Display Name: Job Function
+        * * SQL Data Type: nvarchar(100)`),
+    SeniorityLevel: z.string().nullable().describe(`
+        * * Field Name: SeniorityLevel
+        * * Display Name: Seniority Level
+        * * SQL Data Type: nvarchar(100)`),
+});
+
+export type mjBizAppsCommonOrganizationJobPostingEntityType = z.infer<typeof mjBizAppsCommonOrganizationJobPostingSchema>;
+
+/**
+ * zod schema definition for the entity MJ_BizApps_Common: Organization Jobs Pages
+ */
+export const mjBizAppsCommonOrganizationJobsPageSchema = z.object({
+    ID: z.string().describe(`
+        * * Field Name: ID
+        * * Display Name: ID
+        * * SQL Data Type: uniqueidentifier
+        * * Default Value: newsequentialid()
+        * * Description: Unique identifier for the monitored organization jobs page.`),
+    OrganizationID: z.string().describe(`
+        * * Field Name: OrganizationID
+        * * Display Name: Organization ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: Organizations (vwOrganizations.ID)
+        * * Description: Foreign key to the Organization whose careers page is being monitored.`),
+    Priority: z.number().describe(`
+        * * Field Name: Priority
+        * * Display Name: Priority
+        * * SQL Data Type: int
+        * * Default Value: 100
+        * * Description: Ordering priority for UI presentation and crawl scheduling (lower values represent higher priority; defaults to 100).`),
+    SeedURL: z.string().describe(`
+        * * Field Name: SeedURL
+        * * Display Name: Seed URL
+        * * SQL Data Type: nvarchar(1000)
+        * * Description: Initial seed URL configured or discovered for this organization careers page.`),
+    ResolvedCareersURL: z.string().nullable().describe(`
+        * * Field Name: ResolvedCareersURL
+        * * Display Name: Resolved Careers URL
+        * * SQL Data Type: nvarchar(1000)
+        * * Description: Final resolved careers landing URL after redirects or discovery.`),
+    ExternalATSURL: z.string().nullable().describe(`
+        * * Field Name: ExternalATSURL
+        * * Display Name: External ATSURL
+        * * SQL Data Type: nvarchar(1000)
+        * * Description: Single-organization off-site ATS portal URL when the careers page delegates to an external ATS vendor.`),
+    ATSVendor: z.string().nullable().describe(`
+        * * Field Name: ATSVendor
+        * * Display Name: ATS Vendor
+        * * SQL Data Type: nvarchar(60)
+        * * Description: Detected applicant tracking system vendor name (e.g., Greenhouse, Lever, Workday, iCIMS).`),
+    PageClassification: z.union([z.literal('MemberJobBoard'), z.literal('NoCareersPage'), z.literal('NotCareers'), z.literal('OffSiteATS'), z.literal('OrgCareers'), z.literal('Unclassified')]).describe(`
+        * * Field Name: PageClassification
+        * * Display Name: Page Classification
+        * * SQL Data Type: nvarchar(30)
+        * * Default Value: Unclassified
+    * * Value List Type: List
+    * * Possible Values 
+    *   * MemberJobBoard
+    *   * NoCareersPage
+    *   * NotCareers
+    *   * OffSiteATS
+    *   * OrgCareers
+    *   * Unclassified
+        * * Description: Classification of the page: Unclassified, OrgCareers, OffSiteATS, MemberJobBoard, NotCareers, or NoCareersPage.`),
+    DiscoveryMethod: z.union([z.literal('AutoDiscovered'), z.literal('ExternalDirectory'), z.literal('Manual'), z.literal('Sitemap')]).describe(`
+        * * Field Name: DiscoveryMethod
+        * * Display Name: Discovery Method
+        * * SQL Data Type: nvarchar(30)
+        * * Default Value: AutoDiscovered
+    * * Value List Type: List
+    * * Possible Values 
+    *   * AutoDiscovered
+    *   * ExternalDirectory
+    *   * Manual
+    *   * Sitemap
+        * * Description: How this page was discovered: AutoDiscovered, Manual, Sitemap, or ExternalDirectory.`),
+    RobotsPolicyStatus: z.union([z.literal('Allowed'), z.literal('Disallowed'), z.literal('ServerError'), z.literal('Unknown'), z.literal('Unreachable')]).describe(`
+        * * Field Name: RobotsPolicyStatus
+        * * Display Name: Robots Policy Status
+        * * SQL Data Type: nvarchar(30)
+        * * Default Value: Unknown
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Allowed
+    *   * Disallowed
+    *   * ServerError
+    *   * Unknown
+    *   * Unreachable
+        * * Description: Latest RFC 9309 robots.txt policy evaluation status: Unknown, Allowed, Disallowed, ServerError, or Unreachable.`),
+    RobotsLastCheckedAt: z.date().nullable().describe(`
+        * * Field Name: RobotsLastCheckedAt
+        * * Display Name: Robots Last Checked At
+        * * SQL Data Type: datetimeoffset
+        * * Description: UTC timestamp when robots.txt was last evaluated for this page.`),
+    CrawlDelayMs: z.number().nullable().describe(`
+        * * Field Name: CrawlDelayMs
+        * * Display Name: Crawl Delay Ms
+        * * SQL Data Type: int
+        * * Description: Optional per-page crawl delay in milliseconds derived from robots.txt or site policy.`),
+    CrawlStatus: z.union([z.literal('Active'), z.literal('Failing'), z.literal('Paused'), z.literal('Pending'), z.literal('QuarantinedMemberBoard'), z.literal('RobotsBlocked')]).describe(`
+        * * Field Name: CrawlStatus
+        * * Display Name: Crawl Status
+        * * SQL Data Type: nvarchar(30)
+        * * Default Value: Pending
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Active
+    *   * Failing
+    *   * Paused
+    *   * Pending
+    *   * QuarantinedMemberBoard
+    *   * RobotsBlocked
+        * * Description: Operational crawl state: Pending, Active, RobotsBlocked, QuarantinedMemberBoard, Failing, or Paused.`),
+    ConsecutiveFailureCount: z.number().describe(`
+        * * Field Name: ConsecutiveFailureCount
+        * * Display Name: Consecutive Failure Count
+        * * SQL Data Type: int
+        * * Default Value: 0
+        * * Description: Count of consecutive failed crawl attempts for backoff and alerting.`),
+    LastCrawledAt: z.date().nullable().describe(`
+        * * Field Name: LastCrawledAt
+        * * Display Name: Last Crawled At
+        * * SQL Data Type: datetimeoffset
+        * * Description: UTC timestamp of the most recent crawl attempt regardless of outcome.`),
+    LastSuccessfulCrawlAt: z.date().nullable().describe(`
+        * * Field Name: LastSuccessfulCrawlAt
+        * * Display Name: Last Successful Crawl At
+        * * SQL Data Type: datetimeoffset
+        * * Description: UTC timestamp of the most recent successful crawl run.`),
+    NextCrawlAfter: z.date().nullable().describe(`
+        * * Field Name: NextCrawlAfter
+        * * Display Name: Next Crawl After
+        * * SQL Data Type: datetimeoffset
+        * * Description: Earliest UTC timestamp when this page is eligible for its next scheduled crawl.`),
+    LastError: z.string().nullable().describe(`
+        * * Field Name: LastError
+        * * Display Name: Last Error
+        * * SQL Data Type: nvarchar(1000)
+        * * Description: Summary of the most recent error encountered while crawling this page.`),
+    IsActive: z.boolean().describe(`
+        * * Field Name: IsActive
+        * * Display Name: Is Active
+        * * SQL Data Type: bit
+        * * Default Value: 1
+        * * Description: Indicates whether this organization jobs page is active for monitoring.`),
+    Notes: z.string().nullable().describe(`
+        * * Field Name: Notes
+        * * Display Name: Notes
+        * * SQL Data Type: nvarchar(MAX)
+        * * Description: Optional administrative or classification notes about this careers page.`),
+    __mj_CreatedAt: z.date().describe(`
+        * * Field Name: __mj_CreatedAt
+        * * Display Name: Created At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+    __mj_UpdatedAt: z.date().describe(`
+        * * Field Name: __mj_UpdatedAt
+        * * Display Name: Updated At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+    Organization: z.string().nullable().describe(`
+        * * Field Name: Organization
+        * * Display Name: Organization
+        * * SQL Data Type: nvarchar(255)`),
+});
+
+export type mjBizAppsCommonOrganizationJobsPageEntityType = z.infer<typeof mjBizAppsCommonOrganizationJobsPageSchema>;
 
 /**
  * zod schema definition for the entity MJ_BizApps_Common: Organization Types
@@ -2498,6 +3186,271 @@ export const mjBizAppsCommonPersonJobFunctionSchema = z.object({
 });
 
 export type mjBizAppsCommonPersonJobFunctionEntityType = z.infer<typeof mjBizAppsCommonPersonJobFunctionSchema>;
+
+/**
+ * zod schema definition for the entity MJ_BizApps_Common: Person Position Change Events
+ */
+export const mjBizAppsCommonPersonPositionChangeEventSchema = z.object({
+    ID: z.string().describe(`
+        * * Field Name: ID
+        * * Display Name: ID
+        * * SQL Data Type: uniqueidentifier
+        * * Default Value: newsequentialid()
+        * * Description: Unique identifier for the person position change event.`),
+    IdempotencyKey: z.string().describe(`
+        * * Field Name: IdempotencyKey
+        * * Display Name: Idempotency Key
+        * * SQL Data Type: nvarchar(150)
+        * * Description: Deterministic unique key ensuring repeated detection runs do not emit duplicate position change events.`),
+    PositionChangeEventTypeID: z.string().describe(`
+        * * Field Name: PositionChangeEventTypeID
+        * * Display Name: Position Change Event Type ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: Position Change Event Types (vwPositionChangeEventTypes.ID)
+        * * Description: Foreign key to PositionChangeEventType identifying the kind of transition.`),
+    PositionChangeMatchMethodID: z.string().describe(`
+        * * Field Name: PositionChangeMatchMethodID
+        * * Display Name: Position Change Match Method ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: Position Change Match Methods (vwPositionChangeMatchMethods.ID)
+        * * Description: Foreign key to PositionChangeMatchMethod indicating how the Person record was matched.`),
+    ExternalIdentityID: z.string().nullable().describe(`
+        * * Field Name: ExternalIdentityID
+        * * Display Name: External Identity ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: External Identities (vwExternalIdentities.ID)
+        * * Description: Optional foreign key to ExternalIdentity when the person was matched through an external identity link.`),
+    PersonID: z.string().describe(`
+        * * Field Name: PersonID
+        * * Display Name: Person ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: People (vwPeople.ID)
+        * * Description: Foreign key to the Person whose position changed.`),
+    PreviousOrganizationID: z.string().nullable().describe(`
+        * * Field Name: PreviousOrganizationID
+        * * Display Name: Previous Organization ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: Organizations (vwOrganizations.ID)
+        * * Description: Optional foreign key to the Person's previous Organization.`),
+    NewOrganizationID: z.string().nullable().describe(`
+        * * Field Name: NewOrganizationID
+        * * Display Name: New Organization ID
+        * * SQL Data Type: uniqueidentifier
+        * * Related Entity/Foreign Key: MJ_BizApps_Common: Organizations (vwOrganizations.ID)
+        * * Description: Optional foreign key to the Person's new Organization.`),
+    PreviousTitle: z.string().nullable().describe(`
+        * * Field Name: PreviousTitle
+        * * Display Name: Previous Title
+        * * SQL Data Type: nvarchar(255)
+        * * Description: Person's previous role title prior to this change.`),
+    NewTitle: z.string().nullable().describe(`
+        * * Field Name: NewTitle
+        * * Display Name: New Title
+        * * SQL Data Type: nvarchar(255)
+        * * Description: Person's new role title after this change.`),
+    IsNewTopExecutive: z.boolean().describe(`
+        * * Field Name: IsNewTopExecutive
+        * * Display Name: Is New Top Executive
+        * * SQL Data Type: bit
+        * * Default Value: 0
+        * * Description: True when the new position represents the destination organization's top staff executive role.`),
+    EffectiveDate: z.date().describe(`
+        * * Field Name: EffectiveDate
+        * * Display Name: Effective Date
+        * * SQL Data Type: date
+        * * Description: Effective date of the position or employer change.`),
+    MaxMeaningfulnessScore: z.number().nullable().describe(`
+        * * Field Name: MaxMeaningfulnessScore
+        * * Display Name: Max Meaningfulness Score
+        * * SQL Data Type: decimal(3, 2)
+        * * Description: Highest Activity.MeaningfulnessScore (0.00 to 5.00) observed for this person within the warmth lookback window.`),
+    MeaningfulActivityCount: z.number().describe(`
+        * * Field Name: MeaningfulActivityCount
+        * * Display Name: Meaningful Activity Count
+        * * SQL Data Type: int
+        * * Default Value: 0
+        * * Description: Count of activities meeting the meaningfulness threshold within the warmth lookback window.`),
+    Priority: z.union([z.literal('Critical'), z.literal('High'), z.literal('Low'), z.literal('Medium')]).describe(`
+        * * Field Name: Priority
+        * * Display Name: Priority
+        * * SQL Data Type: nvarchar(20)
+        * * Default Value: Medium
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Critical
+    *   * High
+    *   * Low
+    *   * Medium
+        * * Description: Evaluated alert priority: Critical, High, Medium, or Low.`),
+    AlertStatus: z.union([z.literal('Actioned'), z.literal('Dismissed'), z.literal('Pending'), z.literal('Suppressed'), z.literal('TaskCreated')]).describe(`
+        * * Field Name: AlertStatus
+        * * Display Name: Alert Status
+        * * SQL Data Type: nvarchar(30)
+        * * Default Value: Pending
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Actioned
+    *   * Dismissed
+    *   * Pending
+    *   * Suppressed
+    *   * TaskCreated
+        * * Description: Alert workflow status: Pending, TaskCreated, Suppressed, Dismissed, or Actioned.`),
+    TaskID: z.string().nullable().describe(`
+        * * Field Name: TaskID
+        * * Display Name: Task ID
+        * * SQL Data Type: uniqueidentifier
+        * * Description: Optional soft reference UUID to a downstream Task created for this position change alert.`),
+    StandingOrderSignalID: z.string().nullable().describe(`
+        * * Field Name: StandingOrderSignalID
+        * * Display Name: Standing Order Signal ID
+        * * SQL Data Type: nvarchar(150)
+        * * Description: Optional correlation identifier for downstream standing-order or workflow signal dispatch.`),
+    DetectedAt: z.date().describe(`
+        * * Field Name: DetectedAt
+        * * Display Name: Detected At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()
+        * * Description: UTC timestamp when this position change event was detected and recorded.`),
+    __mj_CreatedAt: z.date().describe(`
+        * * Field Name: __mj_CreatedAt
+        * * Display Name: Created At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+    __mj_UpdatedAt: z.date().describe(`
+        * * Field Name: __mj_UpdatedAt
+        * * Display Name: Updated At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+    PositionChangeEventType: z.string().nullable().describe(`
+        * * Field Name: PositionChangeEventType
+        * * Display Name: Position Change Event Type
+        * * SQL Data Type: nvarchar(100)`),
+    PositionChangeMatchMethod: z.string().nullable().describe(`
+        * * Field Name: PositionChangeMatchMethod
+        * * Display Name: Position Change Match Method
+        * * SQL Data Type: nvarchar(100)`),
+    Person: z.string().nullable().describe(`
+        * * Field Name: Person
+        * * Display Name: Person
+        * * SQL Data Type: nvarchar(250)`),
+    PreviousOrganization: z.string().nullable().describe(`
+        * * Field Name: PreviousOrganization
+        * * Display Name: Previous Organization
+        * * SQL Data Type: nvarchar(255)`),
+    NewOrganization: z.string().nullable().describe(`
+        * * Field Name: NewOrganization
+        * * Display Name: New Organization
+        * * SQL Data Type: nvarchar(255)`),
+});
+
+export type mjBizAppsCommonPersonPositionChangeEventEntityType = z.infer<typeof mjBizAppsCommonPersonPositionChangeEventSchema>;
+
+/**
+ * zod schema definition for the entity MJ_BizApps_Common: Position Change Event Types
+ */
+export const mjBizAppsCommonPositionChangeEventTypeSchema = z.object({
+    ID: z.string().describe(`
+        * * Field Name: ID
+        * * Display Name: ID
+        * * SQL Data Type: uniqueidentifier
+        * * Default Value: newsequentialid()
+        * * Description: Unique identifier for the position change event type.`),
+    Name: z.string().describe(`
+        * * Field Name: Name
+        * * Display Name: Name
+        * * SQL Data Type: nvarchar(100)
+        * * Description: Human-readable display name for the position change event type.`),
+    Code: z.string().describe(`
+        * * Field Name: Code
+        * * Display Name: Code
+        * * SQL Data Type: nvarchar(50)
+        * * Description: Stable programmatic code for the event type (MovedOrganization, ChangedTitle, NewTopExecutive).`),
+    Description: z.string().nullable().describe(`
+        * * Field Name: Description
+        * * Display Name: Description
+        * * SQL Data Type: nvarchar(500)
+        * * Description: Optional description of when this position change event type is emitted.`),
+    IconClass: z.string().nullable().describe(`
+        * * Field Name: IconClass
+        * * Display Name: Icon Class
+        * * SQL Data Type: nvarchar(100)
+        * * Description: Font Awesome icon class displayed alongside events of this type.`),
+    DefaultPriority: z.union([z.literal('Critical'), z.literal('High'), z.literal('Low'), z.literal('Medium')]).describe(`
+        * * Field Name: DefaultPriority
+        * * Display Name: Default Priority
+        * * SQL Data Type: nvarchar(20)
+        * * Default Value: Medium
+    * * Value List Type: List
+    * * Possible Values 
+    *   * Critical
+    *   * High
+    *   * Low
+    *   * Medium
+        * * Description: Default alert priority for events of this type: Critical, High, Medium, or Low.`),
+    IsActive: z.boolean().describe(`
+        * * Field Name: IsActive
+        * * Display Name: Is Active
+        * * SQL Data Type: bit
+        * * Default Value: 1
+        * * Description: Indicates whether this event type is active.`),
+    __mj_CreatedAt: z.date().describe(`
+        * * Field Name: __mj_CreatedAt
+        * * Display Name: Created At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+    __mj_UpdatedAt: z.date().describe(`
+        * * Field Name: __mj_UpdatedAt
+        * * Display Name: Updated At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+});
+
+export type mjBizAppsCommonPositionChangeEventTypeEntityType = z.infer<typeof mjBizAppsCommonPositionChangeEventTypeSchema>;
+
+/**
+ * zod schema definition for the entity MJ_BizApps_Common: Position Change Match Methods
+ */
+export const mjBizAppsCommonPositionChangeMatchMethodSchema = z.object({
+    ID: z.string().describe(`
+        * * Field Name: ID
+        * * Display Name: ID
+        * * SQL Data Type: uniqueidentifier
+        * * Default Value: newsequentialid()
+        * * Description: Unique identifier for the position change match method.`),
+    Name: z.string().describe(`
+        * * Field Name: Name
+        * * Display Name: Name
+        * * SQL Data Type: nvarchar(100)
+        * * Description: Human-readable name for the match method.`),
+    Code: z.string().describe(`
+        * * Field Name: Code
+        * * Display Name: Code
+        * * SQL Data Type: nvarchar(50)
+        * * Description: Stable programmatic code for the match method (ExternalIdentity, Email, HistoricalEmail, Manual).`),
+    Description: z.string().nullable().describe(`
+        * * Field Name: Description
+        * * Display Name: Description
+        * * SQL Data Type: nvarchar(500)
+        * * Description: Optional description of how this match method resolves a person record.`),
+    IsActive: z.boolean().describe(`
+        * * Field Name: IsActive
+        * * Display Name: Is Active
+        * * SQL Data Type: bit
+        * * Default Value: 1
+        * * Description: Indicates whether this match method is active.`),
+    __mj_CreatedAt: z.date().describe(`
+        * * Field Name: __mj_CreatedAt
+        * * Display Name: Created At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+    __mj_UpdatedAt: z.date().describe(`
+        * * Field Name: __mj_UpdatedAt
+        * * Display Name: Updated At
+        * * SQL Data Type: datetimeoffset
+        * * Default Value: getutcdate()`),
+});
+
+export type mjBizAppsCommonPositionChangeMatchMethodEntityType = z.infer<typeof mjBizAppsCommonPositionChangeMatchMethodSchema>;
 
 /**
  * zod schema definition for the entity MJ_BizApps_Common: Relationship Types
