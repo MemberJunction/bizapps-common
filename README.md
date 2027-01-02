@@ -141,7 +141,7 @@ flowchart TB
 |---|---|---|
 | `packages/Entities` | `@mj-biz-apps/common-entities` | Generated `BaseEntity` subclasses, Zod schemas, `ReportingChain`, `ContactPreferenceEngine`, `PersonUserLink` |
 | `packages/CoreEntitiesServer` | `@mj-biz-apps/common-core-entities-server` | Server-authoritative entity subclasses (`Activity` immutability, consent history auditing, primary invariants) |
-| `packages/ActivitySync` | `@mj-biz-apps/common-activity-sync` | Pluggable mailbox/calendar ingestion contracts, rule-set evaluation, and exclusion filters |
+| `packages/ActivitySync` | `@mj-biz-apps/common-activity-sync` | Pluggable mailbox/calendar ingestion contracts, rule-set evaluation, exclusion filters, and [content redaction and withdrawal](docs/activity-sync-privacy.md) |
 | `packages/Actions` | `@mj-biz-apps/common-actions` | Generated typed action wrappers |
 | `packages/Server` | `@mj-biz-apps/common-server` | Server bootstrap (`LoadBizAppsCommonServer`), GraphQL resolvers, `Common.GetPartySignals`, `Common.LogActivity` |
 | `packages/Angular` | `@mj-biz-apps/common-ng` | Explorer `Common` application (5 tabs), custom forms, and 15+ standalone reusable UI widgets |

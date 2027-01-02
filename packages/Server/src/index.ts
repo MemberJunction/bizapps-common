@@ -20,6 +20,7 @@ import { LoadGetPartySignalsAction } from './custom/get-party-signals.action.js'
 import { LoadGraphTransportFactory } from './custom/graph-transport-factory.js';
 import { LoadLiveMailboxPolicyFromEnv } from './custom/live-mailbox-policy.js';
 import { LoadActivitySyncSandboxFromEnv } from './custom/activity-sync-sandbox.js';
+import { LoadActivityRedactionRulesFromEnv } from './custom/activity-redaction-policy.js';
 import { LoadActivityContentCipher } from './custom/activity-content-cipher.js';
 import { LoadBizAppsCommonInboxMessageActions } from './custom/inbox-message-actions.js';
 import { LoadJobFunctionSeniorityInferProcessor } from './custom/job-function-seniority.processor.js';
@@ -52,6 +53,7 @@ export const RESOLVER_PATHS = [resolve(__dirname, 'generated/generated.{js,ts}')
 export function LoadBizAppsCommonServer(): void {
     // Static imports above ensure all classes are registered.
     // This function exists as the startupExport entry point for DynamicPackageLoader.
+    LoadActivityRedactionRulesFromEnv();
     LoadActivitySyncEngine();
     LoadSyncActivitiesAction();
     LoadLogActivityAction();

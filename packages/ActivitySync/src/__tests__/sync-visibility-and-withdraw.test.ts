@@ -7,13 +7,10 @@
  * defaults to today's `Private` and refuses anything it does not know, before a row is written.
  *
  * Withdrawal: a withdrawn activity keeps its row for the links and notes on it, but none of the content
- * the sync wrote. `Location` is a meeting's address or online-meeting link, so it is content too. This is
- * the ROW only: Activities track record changes, so the Record Changes history still holds the original
- * values, and `SentimentScore` (derived from the content by the tagging pipeline, not by the writer) is
- * kept. Both predate #518; tracked in #521.
+ * the sync wrote. This includes meeting locations, derived scores and the withdrawal diff (#521).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { IMetadataProvider, UserInfo } from '@memberjunction/core';
+import type { EntitySaveOptions, IMetadataProvider, UserInfo } from '@memberjunction/core';
 
 const H = vi.hoisted(() => ({
     links: [] as Array<{ ID: string; Delete: () => Promise<boolean> }>,
@@ -45,14 +42,18 @@ import { ActivityWriter, SyncVisibilityFromSettings } from '../writer.js';
 const USER = { ID: '77777777-7777-7777-7777-777777777777' } as UserInfo;
 const ACTIVITY_ID = '66666666-6666-6666-6666-666666666666';
 
-type Row = Record<string, unknown> & { Save: () => Promise<boolean>; Load: (id: string) => Promise<boolean>; NewRecord: () => void };
+type StoredFields = Record<string, string | number | boolean | Date | null | undefined>;
+type Row = { ID: string; Save: (options?: EntitySaveOptions) => Promise<boolean>; Load: (id: string) => Promise<boolean>; NewRecord: () => void };
 
-function fakeProvider(stored: Record<string, unknown> = {}): { provider: IMetadataProvider; saved: Array<Record<string, unknown>> } {
-    const saved: Array<Record<string, unknown>> = [];
+function fakeProvider(stored: StoredFields = {}, saveSucceeds = true) {
+    const saveOptions: (EntitySaveOptions | undefined)[] = [];
+    const commit = vi.fn(async () => undefined);
+    const rollback = vi.fn(async () => undefined);
+    const saved: StoredFields[] = [];
     const provider = {
         Entities: [],
         EntityByName: () => undefined,
-        BeginEntityTransaction: async () => ({ Commit: async () => undefined, Rollback: async () => undefined }),
+        BeginEntityTransaction: async () => ({ Commit: commit, Rollback: rollback }),
         GetEntityObject: async () => {
             const row: Row = {
                 ID: ACTIVITY_ID,
@@ -61,15 +62,17 @@ function fakeProvider(stored: Record<string, unknown> = {}): { provider: IMetada
                     Object.assign(row, stored);
                     return true;
                 },
-                Save: async () => {
-                    saved.push({ ...row });
-                    return true;
+                Save: async (options) => {
+                    saveOptions.push(options);
+                    const { Save, Load, NewRecord, ...fields } = row;
+                    saved.push(fields);
+                    return saveSucceeds;
                 },
             };
             return row;
         },
     } as unknown as IMetadataProvider;
-    return { provider, saved };
+    return { provider, saved, saveOptions, commit, rollback };
 }
 
 const MEETING: NormalizedItem = {
@@ -168,14 +171,29 @@ describe('DatabaseConsentStore.Withdraw', () => {
             written.provider,
             USER,
         );
-        const asWritten = Object.fromEntries(Object.entries(written.saved[0]).filter(([k, v]) => typeof v !== 'function' && k !== 'ID'));
+        const { ID, ...asWritten } = written.saved[0];
 
-        const withdrawn = fakeProvider(asWritten);
+        expect(written.saveOptions[0]?.SkipRecordChanges).not.toBe(true);
+        const withdrawn = fakeProvider({ ...asWritten, SentimentScore: 0.9, MeaningfulnessScore: 4,
+            MeaningfulnessScoredAt: new Date('2026-11-11'), MeaningfulnessReason: 'Confidential' });
         expect(await new DatabaseConsentStore(withdrawn.provider, USER).Withdraw(ACTIVITY_ID)).toBeNull();
         const after = withdrawn.saved[0];
+        expect(after).toMatchObject({ SentimentScore: null, MeaningfulnessScore: null, MeaningfulnessScoredAt: null, MeaningfulnessReason: null });
+        expect(withdrawn.saveOptions).toEqual([{ SkipRecordChanges: true }]);
+        expect(withdrawn.commit).toHaveBeenCalledOnce();
 
         const survived = Object.keys(asWritten).filter((field) => !(field in KEPT) && after[field] === asWritten[field] && asWritten[field] !== null);
         expect(survived, 'fields the writer set that withdrawal left as they were').toEqual([]);
+    });
+
+    it('rolls back the link deletion when the history scrub or activity save is refused', async () => {
+        const { provider, commit, rollback } = fakeProvider({}, false);
+        const remove = vi.fn(async () => true);
+        H.links = [{ ID: 'link', Delete: remove }];
+        expect(await new DatabaseConsentStore(provider, USER).Withdraw(ACTIVITY_ID)).toMatch(/rolled back/);
+        expect(remove).toHaveBeenCalledOnce();
+        expect(commit).not.toHaveBeenCalled();
+        expect(rollback).toHaveBeenCalledOnce();
     });
 
     it('clears Location with the other content, and keeps the row Private', async () => {

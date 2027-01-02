@@ -88,6 +88,7 @@ import {
 } from './watermark.js';
 import { ExclusionsExtraFilter, FromRunView, RulesExtraFilter, type ViewLoad } from './load.js';
 import { DEFAULT_ACTIVITY_SYNC_LIMITS, ResolveActivitySyncLimits } from './limits.config.js';
+import { RedactIncludedItem, RedactionPhrases } from './content-redaction.js';
 import { ActivityWriter, StoreBodyFromSettings, SyncVisibilityFromSettings } from './writer.js';
 import {
     AcquireConnectionLock,
@@ -739,8 +740,9 @@ export class ActivitySyncEngine {
                       tagged.StandingIgnoresSensitivity,
                   )
                 : null;
+        const phrases = RedactionPhrases(bound.Rows);
         const stages = tagged ? ConsentStages() : this.stages;
-        for (const item of batch.Items) {
+        for (const original of batch.Items) {
             if (!(await ensureLockHeld(false))) {
                 return this.failClosed(connection, options, result, since, provider, contextUser, lockLostIssue, false);
             }
@@ -752,7 +754,7 @@ export class ActivitySyncEngine {
             try {
                 verdict = await RunQualificationCascade(
                     stages,
-                    item,
+                    original,
                     ctx,
                     defaultPolicy,
                 );
@@ -760,7 +762,7 @@ export class ActivitySyncEngine {
                 result.Failed++;
                 result.Issues.push(String(err));
                 details.push({
-                    Item: item,
+                    Item: original,
                     Decision: 'Failed',
                     Stage: 'Qualification',
                     Reason: String(err),
@@ -771,7 +773,7 @@ export class ActivitySyncEngine {
             if (verdict.Decision === 'Exclude') {
                 result.Excluded++;
                 details.push({
-                    Item: item,
+                    Item: original,
                     Decision: options.DryRun ? 'WouldExclude' : 'Excluded',
                     Stage: verdict.StageName,
                     Reason: verdict.Reason,
@@ -784,7 +786,7 @@ export class ActivitySyncEngine {
             if (verdict.Decision !== 'Include') {
                 result.Excluded++;
                 details.push({
-                    Item: item,
+                    Item: original,
                     Decision: options.DryRun ? 'WouldExclude' : 'Excluded',
                     Stage: verdict.StageName,
                     Reason: verdict.Reason,
@@ -792,13 +794,16 @@ export class ActivitySyncEngine {
                 continue;
             }
 
+            // Keep the provider batch intact for consent withdrawal. Only this copy may reach
+            // the writer, extensions, or skipped-content encryption after a failed write.
+            const { Item: item, Reason: inclusionReason } = RedactIncludedItem(original, phrases, verdict, options.DryRun);
             if (options.DryRun) {
                 result.Included++;
                 details.push({
                     Item: item,
                     Decision: 'WouldInclude',
                     Stage: verdict.StageName,
-                    Reason: verdict.Reason,
+                    Reason: inclusionReason,
                     RuleID: verdict.ActivitySyncRuleID,
                 });
                 continue;
@@ -904,7 +909,7 @@ export class ActivitySyncEngine {
                     // connection's run, or their consent would be invisible to proof and to withdrawal.
                     Stage: tagged ? verdict.StageName : 'Write',
                     Reason: tagged
-                        ? verdict.Reason
+                        ? inclusionReason
                         : written.DedupeMatch === 'ICalUID'
                           ? 'ICalUID already present'
                           : 'SourceSystem+ExternalID already present',
@@ -917,7 +922,7 @@ export class ActivitySyncEngine {
                 Item: item,
                 Decision: 'Included',
                 Stage: verdict.StageName,
-                Reason: verdict.Reason,
+                Reason: inclusionReason,
                 RuleID: verdict.ActivitySyncRuleID,
                 ActivityID: written.ActivityID,
             });
@@ -1567,6 +1572,7 @@ export class ActivitySyncEngine {
                 ExtraFilter: `ActivitySyncConnectionID = '${RequireUUID(connectionID, 'ActivitySyncConnectionID')}'`,
                 Fields: ['ActivitySyncRuleSetID'],
                 ResultType: 'simple',
+                CacheLocal: false,
             },
             user,
         );

@@ -240,7 +240,7 @@ describe('load-bearing engine rules', () => {
     it('stamps extension LastRunAt once per row after the item loop', () => {
         const engine = readFileSync(join(SRC, 'ActivitySyncEngine.ts'), 'utf8');
         expect(engine).toMatch(/collapseExtensionStamps\(extensionStamps\)/);
-        const loop = engine.match(/for \(const item of batch\.Items\) \{([\s\S]*?)\n        \}/);
+        const loop = engine.match(/for \(const \w+ of batch\.Items\) \{([\s\S]*?)\n        \}/);
         expect(loop?.[1]).toBeTruthy();
         expect(loop![1]).not.toMatch(/stampExtensions/);
     });

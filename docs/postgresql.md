@@ -16,24 +16,25 @@ PostgreSQL set lives under `migrations-pg/`. A single environment variable selec
 export DB_PLATFORM=postgresql
 # DB_HOST/DB_PORT(5432)/DB_DATABASE/DB_USERNAME/DB_PASSWORD + CODEGEN_DB_* as usual
 
-# 2. three-stage install (same shape as MemberJunction core on PG)
-npm run mj:migrate            # DDL — runs migrations-pg/ automatically (folder auto-swap)
-npm run mj:codegen            # regenerates CRUD functions, views, triggers as native PG
-npx mj sync push --dir ./metadata   # seeds reference data (AddressTypes, etc.)
-
-# 3. build + start
-npm run build
-npm run start
+# 2. apply the app migrations to a host with MJ core already installed
+pnpm run mj:migrate:pg
 ```
 
-On SQL Server the flow is identical without `DB_PLATFORM` (defaults to `sqlserver`) and runs
-`migrations/`.
+Use MJ CLI and core **6.3.0-edge.8 or later on the 6.3 line**. On managed PostgreSQL,
+the database owner must be a member of `mj_rls_bypass`. MJ temporarily grants the
+role schema `CREATE` for trigger ownership transfers and removes only the grant it
+added. No default privilege change is needed. See the [verification runbook](../migrations-pg/docs/PG_INSTALL_VERIFICATION.md).
+
+The PostgreSQL script uses lowercase `__mj_bizappscommon` for Skyway history.
+The SQL Server script (`pnpm run mj:migrate`) uses `__mj_BizAppsCommon`. If an
+existing PostgreSQL development database has its history in the quoted mixed-case
+schema, continue using the original command until its history is moved.
 
 ---
 
 ## How platform selection works (inherited from the MJ CLI — no custom code)
 
-The mechanism is entirely provided by `@memberjunction/cli` (declared at `^6.2.1`, the repo's MJ floor).
+The mechanism is entirely provided by `@memberjunction/cli`.
 BizApps Common does **not** reimplement any of it:
 
 - **`DB_PLATFORM`** (`sqlserver` | `postgresql`) is read by the CLI. There is no new config key to set
@@ -43,7 +44,7 @@ BizApps Common does **not** reimplement any of it:
   `DB_PLATFORM=postgresql`, and dispatches to the PostgreSQL Skyway provider. The `.pg.sql` /
   `.pg-only.sql` suffix is cosmetic — dialect selection is purely by folder.
 - The swap applies only to `migrationsLocation` from `mj.config.cjs`, never to an explicit `--dir`.
-  So `npm run mj:migrate` passes no `--dir`, and `mj.config.cjs` sets
+  So `pnpm run mj:migrate` passes no `--dir`, and `mj.config.cjs` sets
   `migrationsLocation: 'filesystem:./migrations'`. Running `mj migrate --dir ./migrations` by hand
   runs the T‑SQL set on either platform; on PostgreSQL pass `--dir ./migrations-pg` instead.
 - `mj.config.cjs` must not set `mjRepoVersion`: with it set and no `--dir`, `mj migrate` fetches MJ
@@ -52,7 +53,7 @@ BizApps Common does **not** reimplement any of it:
   `DB_PLATFORM` env var. That provider ships transitively with `@memberjunction/server`, so no extra
   runtime dependency is required.
 
-`npm run mj:migrate` passes `--schema __mj_BizAppsCommon` so the app's `${flyway:defaultSchema}`
+`pnpm run mj:migrate` passes `--schema __mj_BizAppsCommon` so the app's `${flyway:defaultSchema}`
 placeholder resolves to the app schema (and `${mjSchema}` → core `__mj`), exactly as the OpenApp
 installer does.
 
@@ -63,7 +64,7 @@ installer does.
 When you add or change a SQL Server migration under `migrations/`, regenerate its PostgreSQL twin:
 
 ```bash
-npm run mj:migrate:convert      # mj migrate convert — converts only NEW/missing migrations
+pnpm run mj:migrate:convert      # mj migrate convert — converts only NEW/missing migrations
 node scripts/pg-finalize.mjs    # deterministic post-conversion fixups (idempotent)
 ```
 
